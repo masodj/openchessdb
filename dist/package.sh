@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+#
+# Builds Tabiya as a self-contained application for the system this script runs on (macOS or
+# Linux). The Java runtime is packed inside, so the user does not need Java installed.
+#
+#   dist/package.sh              the application, zipped (macOS) or as a .tar.gz (Linux)
+#   dist/package.sh installer    a .dmg (macOS), a .deb or an .rpm (Linux) in addition
+#
+# Needs a JDK 25 with jpackage on the PATH (or in JAVA_HOME) and Maven. A package can only be built
+# on the system it is for; for Windows see package.ps1. The result is in dist/out.
+#
+# Environment:  MVN_ARGS  extra arguments for Maven, e.g. "-o -DskipTests"
+#               SKIP_BUILD=1  package what is in tabiya-ui/target without running Maven
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+ROOT=$PWD
+OUT=$ROOT/dist/out
+WORK=$ROOT/dist/work
+WANT=${1:-app}
+
+JAVA_BIN=${JAVA_HOME:+$JAVA_HOME/bin/}
+command -v "${JAVA_BIN}jpackage" >/dev/null || { echo "jpackage not found: install a JDK 25 and put it on the PATH or set JAVA_HOME" >&2; exit 1; }
+
+if [ -z "${SKIP_BUILD:-}" ]; then
+    # shellcheck disable=SC2086
+    mvn -q ${MVN_ARGS:-} package
+fi
+
+JAR=$(ls "$ROOT"/tabiya-ui/target/tabiya-ui-*.jar | head -n 1)
+VERSION=$(basename "$JAR" .jar); VERSION=${VERSION#tabiya-ui-}; VERSION=${VERSION%-SNAPSHOT}
+
+rm -rf "$WORK" "$OUT"
+mkdir -p "$WORK/input" "$WORK/icons" "$OUT"
+cp "$JAR" "$WORK/input/"
+cp "$ROOT"/tabiya-ui/target/lib/*.jar "$WORK/input/"
+"${JAVA_BIN}java" -cp "$WORK/input/*" cz.technecium.tabiya.ui.IconExport "$WORK/icons"
+
+# what goes into the packed Java runtime: only the modules the application uses
+MODULES=java.base,java.desktop,java.prefs,java.logging,java.management
+COMMON=(--name Tabiya --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.technecium.tabiya.Tabiya
+    --add-modules "$MODULES" --java-options "--enable-native-access=ALL-UNNAMED"
+    --vendor "Martin Sobek" --copyright "Copyright (c) 2026 Martin Sobek"
+    --description "Chess database" --dest "$OUT")
+
+case "$(uname -s)" in
+Darwin)
+    ARCH=$(uname -m)
+    # macOS does not accept a version that starts with 0
+    MAC_VERSION=$VERSION; [ "${VERSION%%.*}" = 0 ] && MAC_VERSION=1.${VERSION#*.}
+    MAC=(--app-version "$MAC_VERSION" --icon "$WORK/icons/tabiya.icns" --mac-package-identifier cz.technecium.tabiya
+        --mac-package-name Tabiya)
+    "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${MAC[@]}"
+    (cd "$OUT" && ditto -c -k --keepParent Tabiya.app "Tabiya-$VERSION-macos-$ARCH.zip")
+    if [ "$WANT" = installer ]; then
+        "${JAVA_BIN}jpackage" --type dmg "${COMMON[@]}" "${MAC[@]}"
+        mv "$OUT/Tabiya-$MAC_VERSION.dmg" "$OUT/Tabiya-$VERSION-macos-$ARCH.dmg"
+    fi
+    ;;
+Linux)
+    ARCH=$(uname -m)
+    LINUX=(--app-version "$VERSION" --icon "$WORK/icons/tabiya.png")
+    "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${LINUX[@]}"
+    tar -C "$OUT" -czf "$OUT/Tabiya-$VERSION-linux-$ARCH.tar.gz" Tabiya
+    if [ "$WANT" = installer ]; then
+        INSTALLER=(--license-file "$ROOT/LICENSE" --linux-shortcut --linux-menu-group "Game;BoardGame" --linux-app-category games --linux-package-name tabiya)
+        if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
+            "${JAVA_BIN}jpackage" --type deb "${COMMON[@]}" "${LINUX[@]}" "${INSTALLER[@]}"
+        elif command -v rpmbuild >/dev/null; then
+            "${JAVA_BIN}jpackage" --type rpm "${COMMON[@]}" "${LINUX[@]}" "${INSTALLER[@]}"
+        else
+            echo "no installer was built: it needs dpkg-deb with fakeroot (.deb) or rpmbuild (.rpm)" >&2
+        fi
+    fi
+    ;;
+*)
+    echo "unsupported system $(uname -s): on Windows run dist\\package.ps1" >&2
+    exit 1
+    ;;
+esac
+
+rm -rf "$WORK"
+echo "Done:"
+ls -1 "$OUT"
