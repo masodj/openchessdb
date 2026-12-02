@@ -2,15 +2,6 @@
 
 All notable changes to Tabiya are listed here, newest first.
 
-## Unreleased
-
-### Added
-- **Log file.** Tabiya writes a log of what it does: start, databases opened and closed, imports
-  and exports, engines, and every error. *Settings → Log* opens the folder with the log files, so
-  that they can be sent along with a problem report.
-- **Unexpected errors are reported.** If something goes wrong that the application did not expect,
-  a dialog says so and names the log file, instead of the error passing unnoticed.
-
 ## 1.0.2 – 2026-12-02
 
 ### Added
@@ -23,6 +14,11 @@ All notable changes to Tabiya are listed here, newest first.
   English notation of PGN.
 - **Click a comment to edit it.** A click on a comment in the notation opens it for editing and
   goes to its move.
+- **Log file.** Tabiya writes a log of what it does: start, databases opened and closed, imports
+  and exports, engines, and every error. *Settings → Log* opens the folder with the log files, so
+  that they can be sent along with a problem report.
+- **Unexpected errors are reported.** If something goes wrong that the application did not expect,
+  a dialog says so and names the log file, instead of the error passing unnoticed.
 
 ### Fixed
 - The `.deb` package could not be installed on systems where the ALSA sound library has a different
