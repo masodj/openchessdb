@@ -445,7 +445,9 @@ class MainViewTest {
             // the window's background, the notation and the game list are dark now; the board keeps its colours
             Point notation = javax.swing.SwingUtilities.convertPoint(view.notation(), view.notation().getWidth() - 20, view.notation().getHeight() - 20, view);
             Point list = javax.swing.SwingUtilities.convertPoint(view.games().table(), 300, view.games().table().getHeight() - 10, view);
-            for (Point p : new Point[] {new Point(640, 100), notation, list}) {
+            // in the empty margin left of the board: nothing is drawn there whatever the fonts of the system
+            Point margin = new Point(3, javax.swing.SwingUtilities.convertPoint(board, 0, board.getHeight() / 2, view).y);
+            for (Point p : new Point[] {margin, notation, list}) {
                 assertTrue(brightness(light.getRGB(p.x, p.y)) > 200, "light at " + p);
                 assertTrue(brightness(dark.getRGB(p.x, p.y)) < 90, "dark at " + p);
             }
