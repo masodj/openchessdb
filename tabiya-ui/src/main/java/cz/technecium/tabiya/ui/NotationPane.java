@@ -1,0 +1,178 @@
+package cz.technecium.tabiya.ui;
+
+import cz.technecium.tabiya.model.GameTree;
+import cz.technecium.tabiya.model.MoveNode;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Point;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.awt.geom.Rectangle2D;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.JTextPane;
+import javax.swing.text.BadLocationException;
+import javax.swing.text.DefaultHighlighter;
+import javax.swing.text.DefaultStyledDocument;
+import javax.swing.text.SimpleAttributeSet;
+import javax.swing.text.StyleConstants;
+
+/**
+ * The game's notation: main line in bold, variations in parentheses, comments in colour. Clicking
+ * a move selects it; the right mouse button asks the {@link Listener} for a menu on that move.
+ */
+public final class NotationPane extends JTextPane {
+    public interface Listener {
+        void moveSelected(MoveNode node);
+
+        void menuRequested(MoveNode node, Component on, int x, int y);
+    }
+
+    /** Symbols for the position-evaluation NAGs; others are shown as "$n". */
+    private static final String[] EVALUATIONS = new String[20];
+
+    static {
+        EVALUATIONS[10] = "=";
+        EVALUATIONS[13] = "∞";
+        EVALUATIONS[14] = "+=";
+        EVALUATIONS[15] = "=+";
+        EVALUATIONS[16] = "±";
+        EVALUATIONS[17] = "∓";
+        EVALUATIONS[18] = "+-";
+        EVALUATIONS[19] = "-+";
+    }
+
+    private record Span(int start, int end, MoveNode node) {}
+
+    private final SimpleAttributeSet mainStyle = new SimpleAttributeSet();
+    private final SimpleAttributeSet variationStyle = new SimpleAttributeSet();
+    private final SimpleAttributeSet commentStyle = new SimpleAttributeSet();
+    private final DefaultHighlighter.DefaultHighlightPainter currentPainter =
+            new DefaultHighlighter.DefaultHighlightPainter(new Color(0xFFD866));
+    private final List<Span> spans = new ArrayList<>();
+    private Listener listener;
+    private Object currentTag;
+    private DefaultStyledDocument building;
+
+    public NotationPane() {
+        setEditable(false);
+        setFocusable(false);
+        Color paper = javax.swing.UIManager.getColor("List.background");
+        setBackground(paper != null ? paper : Color.WHITE); // a read-only text pane would otherwise look disabled
+        StyleConstants.setBold(mainStyle, true);
+        StyleConstants.setForeground(variationStyle, new Color(0x4A5A78));
+        StyleConstants.setForeground(commentStyle, new Color(0x1E7A46));
+        StyleConstants.setItalic(commentStyle, true);
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                MoveNode node = nodeAt(e.getPoint());
+                if (node == null || listener == null) {
+                    return;
+                }
+                listener.moveSelected(node);
+                if (e.isPopupTrigger() || e.getButton() == MouseEvent.BUTTON3) {
+                    listener.menuRequested(node, NotationPane.this, e.getX(), e.getY());
+                }
+            }
+        });
+    }
+
+    public void setListener(Listener listener) {
+        this.listener = listener;
+    }
+
+    /** Lays the whole game out again and marks the current move. Call after any change to the tree. */
+    public void showGame(GameTree tree, MoveNode current) {
+        spans.clear();
+        building = new DefaultStyledDocument();
+        MoveNode root = tree.root();
+        if (root.comment() != null) {
+            append(root.comment() + "\n", commentStyle);
+        }
+        if (root.next() != null) {
+            line(root.next(), 0);
+        }
+        getHighlighter().removeAllHighlights(); // they belong to the pane, not to the document being replaced
+        setDocument(building);
+        building = null;
+        currentTag = null;
+        setCurrent(current);
+    }
+
+    /** Moves the highlight; the layout stays as it is. */
+    public void setCurrent(MoveNode current) {
+        if (currentTag != null) {
+            getHighlighter().removeHighlight(currentTag);
+            currentTag = null;
+        }
+        for (Span s : spans) {
+            if (s.node == current) {
+                try {
+                    currentTag = getHighlighter().addHighlight(s.start, s.end, currentPainter);
+                    Rectangle2D r = modelToView2D(s.start);
+                    if (r != null) {
+                        scrollRectToVisible(r.getBounds());
+                    }
+                } catch (BadLocationException | RuntimeException e) {
+                    // not laid out yet: the highlight appears with the first paint
+                }
+                return;
+            }
+        }
+    }
+
+    private void line(MoveNode first, int depth) {
+        SimpleAttributeSet style = depth == 0 ? mainStyle : variationStyle;
+        boolean needNumber = true;
+        for (MoveNode n = first; n != null; n = n.next()) {
+            if (n.commentBefore() != null) {
+                append(n.commentBefore() + " ", commentStyle);
+                needNumber = true;
+            }
+            String number = n.white() ? n.moveNumber() + ". " : needNumber ? n.moveNumber() + "... " : "";
+            int start = building.getLength();
+            append(number + n.san() + n.symbol(), style);
+            spans.add(new Span(start, building.getLength(), n));
+            needNumber = false;
+            for (int nag : n.nags()) {
+                if (nag > 6) {
+                    append(" " + (nag < EVALUATIONS.length && EVALUATIONS[nag] != null ? EVALUATIONS[nag] : "$" + nag), style);
+                }
+            }
+            append(" ", style);
+            if (n.comment() != null) {
+                append(n.comment() + " ", commentStyle);
+                needNumber = true;
+            }
+            if (!n.startsVariation()) {
+                List<MoveNode> siblings = n.parent().children();
+                for (int i = 1; i < siblings.size(); i++) {
+                    // variations of the main line get a line of their own; deeper ones stay inline
+                    append(depth == 0 ? "\n    ( " : "( ", variationStyle);
+                    line(siblings.get(i), depth + 1);
+                    append(depth == 0 ? ")\n" : ") ", variationStyle);
+                    needNumber = true;
+                }
+            }
+        }
+    }
+
+    private void append(String text, SimpleAttributeSet style) {
+        try {
+            building.insertString(building.getLength(), text, style);
+        } catch (BadLocationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private MoveNode nodeAt(Point p) {
+        int pos = viewToModel2D(p);
+        for (Span s : spans) {
+            if (pos >= s.start && pos <= s.end) {
+                return s.node;
+            }
+        }
+        return null;
+    }
+}

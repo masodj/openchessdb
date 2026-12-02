@@ -1,0 +1,156 @@
+package cz.technecium.tabiya.db;
+
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Command-line front end; everything goes through {@link ChessDatabase}. */
+public final class Main {
+    private static final String USAGE = """
+            Usage:
+              import <db> <file.pgn>... [--charset NAME]   import PGN files, creating the database if needed
+              index  <db>                                  rebuild the position index from scratch
+              info   <db>                                  number of games
+              show   <db> <id>                             print one game as PGN
+              search <db> [filters] [--limit N]            list games (default limit 50)
+                 --fen "FEN"                                   main line reaches this exact position
+                 --player TEXT | --white TEXT | --black TEXT   name contains every word of TEXT (case and accents ignored)
+                 --event TEXT
+                 --year Y | --year Y1-Y2
+                 --result 1-0 | 0-1 | 1/2-1/2 | *
+                 --eco B33 | --eco B30-B39
+                 --sort id|date|white|black|event|result|eco|white_elo|black_elo|ply_count [--desc]
+            """;
+
+    public static void main(String[] args) throws IOException {
+        if (args.length < 2) {
+            System.err.print(USAGE);
+            System.exit(2);
+        }
+        Path dir = Path.of(args[1]);
+        try (ChessDatabase db = args[0].equals("import") && !ChessDatabase.isDatabase(dir)
+                ? ChessDatabase.create(dir) : ChessDatabase.open(dir)) {
+            switch (args[0]) {
+                case "import" -> importPgn(db, args);
+                case "index" -> {
+                    long start = System.nanoTime();
+                    db.rebuildPositionIndex();
+                    System.out.printf(Locale.ROOT, "position index of %d games rebuilt in %.1f s%n",
+                            db.gameCount(), (System.nanoTime() - start) / 1e9);
+                }
+                case "info" -> System.out.println("games: " + db.gameCount());
+                case "show" -> System.out.print(db.game(Integer.parseInt(value(args, 2))).pgn());
+                case "search" -> search(db, args);
+                default -> {
+                    System.err.print(USAGE);
+                    System.exit(2);
+                }
+            }
+        } catch (IllegalArgumentException | IndexOutOfBoundsException | IOException e) {
+            System.err.println("Error: " + e.getMessage());
+            System.exit(2);
+        }
+    }
+
+    private static void importPgn(ChessDatabase db, String[] args) throws IOException {
+        Charset charset = StandardCharsets.UTF_8;
+        List<Path> files = new ArrayList<>();
+        for (int i = 2; i < args.length; i++) {
+            if (args[i].equals("--charset")) {
+                charset = Charset.forName(value(args, ++i));
+            } else {
+                files.add(Path.of(args[i]));
+            }
+        }
+        if (files.isEmpty()) {
+            throw new IllegalArgumentException("No PGN file given");
+        }
+        for (Path file : files) {
+            long start = System.nanoTime();
+            ImportResult r = db.importPgn(file, charset, new ImportListener() {
+                @Override
+                public void gamesProcessed(long count) {
+                    System.err.println("  " + count + " games");
+                }
+
+                @Override
+                public void indexingPositions() {
+                    System.err.println("  indexing positions");
+                }
+            });
+            System.out.printf(Locale.ROOT, "%s: imported %d, rejected %d in %.1f s%n", file, r.imported(), r.rejected(),
+                    (System.nanoTime() - start) / 1e9);
+            if (r.gamesWithTruncatedVariations() > 0) {
+                System.out.printf("  %d games had a variation cut short at an illegal move%n", r.gamesWithTruncatedVariations());
+            }
+            for (String error : r.errors()) {
+                System.out.println("  " + error);
+            }
+            if (r.rejected() > r.errors().size()) {
+                System.out.println("  ... and " + (r.rejected() - r.errors().size()) + " more rejected");
+            }
+        }
+    }
+
+    private static void search(ChessDatabase db, String[] args) throws IOException {
+        GameFilter filter = GameFilter.all();
+        String fen = null;
+        SortBy sort = null;
+        boolean ascending = true;
+        int limit = 50;
+        for (int i = 2; i < args.length; i++) {
+            if (args[i].equals("--desc")) {
+                ascending = false;
+                continue;
+            }
+            String v = value(args, i + 1);
+            switch (args[i++]) {
+                case "--fen" -> filter = filter.position(fen = v);
+                case "--player" -> filter = filter.player(v);
+                case "--white" -> filter = filter.white(v);
+                case "--black" -> filter = filter.black(v);
+                case "--event" -> filter = filter.event(v);
+                case "--year" -> {
+                    String[] p = v.split("-", 2);
+                    filter = filter.years(Integer.parseInt(p[0]), Integer.parseInt(p[p.length - 1]));
+                }
+                case "--eco" -> {
+                    String[] p = v.split("-", 2);
+                    filter = filter.eco(p[0], p[p.length - 1]);
+                }
+                case "--result" -> filter = filter.result(Result.fromPgn(v));
+                case "--sort" -> sort = SortBy.valueOf(v.toUpperCase(Locale.ROOT));
+                case "--limit" -> limit = Integer.parseInt(v);
+                default -> throw new IllegalArgumentException("Unknown option: " + args[i - 1]);
+            }
+        }
+        long start = System.nanoTime();
+        GameList list = db.find(filter);
+        if (sort != null) {
+            list = list.sorted(sort, ascending);
+        }
+        double ms = (System.nanoTime() - start) / 1e6;
+        for (GameInfo g : list.page(0, limit)) {
+            String where = "";
+            if (fen != null) {
+                int ply = db.game(g.id()).plyOfPosition(fen);
+                where = ply < 0 ? "  (hash collision, position not in game)" : "  after ply " + ply;
+            }
+            System.out.printf("%8d  %s  %s - %s  %s  %s  %d plies%s%n", g.id(), g.date(), g.white(), g.black(),
+                    g.result(), g.eco() == null ? "---" : g.eco(), g.plyCount(), where);
+        }
+        System.out.printf(Locale.ROOT, "%d games found in %.1f ms%s%n", list.size(), ms,
+                list.size() > limit ? ", first " + limit + " shown" : "");
+    }
+
+    private static String value(String[] args, int i) {
+        if (i >= args.length) {
+            throw new IllegalArgumentException("Missing value for " + args[i - 1]);
+        }
+        return args[i];
+    }
+}

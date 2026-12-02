@@ -1,0 +1,299 @@
+package cz.technecium.tabiya.ui;
+
+import java.awt.BasicStroke;
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Insets;
+import java.awt.RenderingHints;
+import java.awt.geom.Arc2D;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import javax.swing.BorderFactory;
+import javax.swing.Icon;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JSeparator;
+import javax.swing.JTabbedPane;
+import javax.swing.SwingConstants;
+import javax.swing.UIManager;
+
+/**
+ * A ribbon: tabs, each holding captioned groups of large buttons with an icon above the text.
+ *
+ * <pre>
+ * Ribbon ribbon = new Ribbon();
+ * ribbon.tab("Home").group("Game")
+ *         .button("Save", Ribbon.Glyph.SAVE, "Save the game (Ctrl+S)", this::save);
+ * </pre>
+ */
+final class Ribbon extends JTabbedPane {
+    /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
+    enum Glyph {
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT
+    }
+
+    Ribbon() {
+        setFocusable(false);
+    }
+
+    Tab tab(String title) {
+        Tab tab = new Tab();
+        addTab(title, tab);
+        return tab;
+    }
+
+    static final class Tab extends JPanel {
+        private Tab() {
+            super(new FlowLayout(FlowLayout.LEFT, 0, 0));
+            setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
+        }
+
+        Group group(String caption) {
+            if (getComponentCount() > 0) {
+                JSeparator line = new JSeparator(SwingConstants.VERTICAL);
+                line.setPreferredSize(new java.awt.Dimension(9, 78));
+                add(line);
+            }
+            Group group = new Group(caption);
+            add(group);
+            return group;
+        }
+    }
+
+    static final class Group extends JPanel {
+        private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 2, 0));
+
+        private Group(String caption) {
+            super(new BorderLayout(0, 0));
+            JLabel label = new JLabel(caption, SwingConstants.CENTER);
+            label.setFont(label.getFont().deriveFont(label.getFont().getSize2D() - 1.5f));
+            Color faded = UIManager.getColor("Label.disabledForeground");
+            if (faded != null) {
+                label.setForeground(faded);
+            }
+            add(buttons, BorderLayout.CENTER);
+            add(label, BorderLayout.SOUTH);
+        }
+
+        Group button(String text, Glyph glyph, String tip, Runnable action) {
+            return add(text, new GlyphIcon(glyph, null), tip, action);
+        }
+
+        /** A button whose picture is a short text, e.g. an annotation symbol. */
+        Group button(String text, String symbol, String tip, Runnable action) {
+            return add(text, new GlyphIcon(null, symbol), tip, action);
+        }
+
+        private Group add(String text, Icon icon, String tip, Runnable action) {
+            JButton b = new JButton(text, icon);
+            b.setVerticalTextPosition(SwingConstants.BOTTOM);
+            b.setHorizontalTextPosition(SwingConstants.CENTER);
+            b.setToolTipText(tip);
+            b.setFocusable(false);
+            b.setMargin(new Insets(4, 6, 3, 6));
+            b.putClientProperty("JButton.buttonType", "toolBarButton"); // FlatLaf: flat until hovered
+            b.addActionListener(e -> action.run());
+            buttons.add(b);
+            return this;
+        }
+    }
+
+    private static final class GlyphIcon implements Icon {
+        private static final int SIZE = 28;
+        private static final Color INK = new Color(0x3A4A66), ACCENT = new Color(0x2F7D4F), WARN = new Color(0xB3402E);
+        private final Glyph glyph;
+        private final String symbol;
+
+        GlyphIcon(Glyph glyph, String symbol) {
+            this.glyph = glyph;
+            this.symbol = symbol;
+        }
+
+        @Override
+        public int getIconWidth() {
+            return SIZE;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return SIZE;
+        }
+
+        @Override
+        public void paintIcon(Component c, Graphics graphics, int x, int y) {
+            Graphics2D g = (Graphics2D) graphics.create();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g.translate(x, y);
+            if (symbol != null) {
+                try {
+                    g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+                    g.setFont(c.getFont().deriveFont(Font.BOLD, 19f));
+                    g.setColor(INK);
+                    int w = g.getFontMetrics().stringWidth(symbol);
+                    g.drawString(symbol, (SIZE - w) / 2f, 21f);
+                } catch (RuntimeException | Error e) {
+                    // no fonts: an empty picture
+                }
+                g.dispose();
+                return;
+            }
+            g.scale(SIZE / 24.0, SIZE / 24.0); // the pictures are drawn in a 24 x 24 box
+            g.setStroke(new BasicStroke(1.7f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g.setColor(INK);
+            switch (glyph) {
+                case DATABASE_NEW -> {
+                    cylinder(g);
+                    plus(g, 18, 18);
+                }
+                case DATABASE_OPEN -> g.draw(path(3, 6, 9, 6, 11, 9, 21, 9, 21, 19, 3, 19, 3, 6));
+                case IMPORT -> {
+                    g.draw(path(4, 14, 4, 20, 20, 20, 20, 14));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(12, 3, 12, 14));
+                    g.draw(path(8, 10, 12, 14, 16, 10));
+                }
+                case GAME_NEW -> {
+                    page(g);
+                    plus(g, 12, 14);
+                }
+                case SAVE -> {
+                    g.draw(path(4, 4, 17, 4, 20, 7, 20, 20, 4, 20, 4, 4));
+                    g.draw(path(8, 20, 8, 13, 16, 13, 16, 20));
+                    g.draw(path(8, 4, 8, 8, 14, 8, 14, 4));
+                }
+                case GAME_DATA -> {
+                    page(g);
+                    for (int y2 = 11; y2 <= 17; y2 += 3) {
+                        g.draw(new Line2D.Double(9, y2, 16, y2));
+                    }
+                }
+                case DELETE -> {
+                    g.setColor(WARN);
+                    g.draw(new Line2D.Double(5, 7, 19, 7));
+                    g.draw(path(10, 7, 10, 4, 14, 4, 14, 7));
+                    g.draw(path(7, 7, 8, 20, 16, 20, 17, 7));
+                    g.draw(new Line2D.Double(10.5, 10, 10.5, 17));
+                    g.draw(new Line2D.Double(13.5, 10, 13.5, 17));
+                }
+                case SEARCH -> {
+                    g.draw(new Ellipse2D.Double(4, 4, 11, 11));
+                    g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.draw(new Line2D.Double(14, 14, 20, 20));
+                }
+                case COMMENT -> {
+                    g.draw(new RoundRectangle2D.Double(3, 4, 18, 12, 4, 4));
+                    g.draw(path(8, 16, 8, 20, 12, 16));
+                    g.draw(new Line2D.Double(7, 8.5, 17, 8.5));
+                    g.draw(new Line2D.Double(7, 11.5, 14, 11.5));
+                }
+                case PROMOTE -> {
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(12, 20, 12, 5));
+                    g.draw(path(7, 10, 12, 5, 17, 10));
+                }
+                case ENGINE -> {
+                    g.draw(new RoundRectangle2D.Double(7, 7, 10, 10, 2, 2));
+                    for (double k : new double[] {10, 14}) { // the pins of a chip
+                        g.draw(new Line2D.Double(k, 3.5, k, 7));
+                        g.draw(new Line2D.Double(k, 17, k, 20.5));
+                        g.draw(new Line2D.Double(3.5, k, 7, k));
+                        g.draw(new Line2D.Double(17, k, 20.5, k));
+                    }
+                }
+                case FLIP -> { // one arrow up, one down: the board turned around
+                    g.draw(new Line2D.Double(8, 19, 8, 5));
+                    g.draw(path(4.5, 8.5, 8, 5, 11.5, 8.5));
+                    g.draw(new Line2D.Double(16, 5, 16, 19));
+                    g.draw(path(12.5, 15.5, 16, 19, 19.5, 15.5));
+                }
+                case LANGUAGE -> { // a globe
+                    g.draw(new Ellipse2D.Double(4, 4, 16, 16));
+                    g.draw(new Ellipse2D.Double(8.5, 4, 7, 16));
+                    g.draw(new Line2D.Double(4, 12, 20, 12));
+                }
+                case DATABASE_CLOSE -> {
+                    cylinder(g);
+                    g.setColor(WARN);
+                    g.draw(new Line2D.Double(15.5, 15.5, 20.5, 20.5));
+                    g.draw(new Line2D.Double(20.5, 15.5, 15.5, 20.5));
+                }
+                case COPY -> { // two sheets, one behind the other
+                    g.draw(new RoundRectangle2D.Double(9, 8, 11, 13, 2, 2));
+                    g.draw(path(15, 4.5, 15, 3, 4, 3, 4, 17, 6, 17));
+                }
+                case PASTE -> { // a clipboard with a sheet coming onto it
+                    g.draw(path(8, 5, 5, 5, 5, 21, 19, 21, 19, 5, 16, 5));
+                    g.draw(new RoundRectangle2D.Double(8, 3, 8, 4, 1.5, 1.5));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(12, 10, 12, 17));
+                    g.draw(path(9, 14, 12, 17, 15, 14));
+                }
+                case START_STOP -> { // "play" and "pause"
+                    g.draw(path(4, 6, 12, 12, 4, 18, 4, 6));
+                    g.draw(new Line2D.Double(16, 6.5, 16, 17.5));
+                    g.draw(new Line2D.Double(20, 6.5, 20, 17.5));
+                }
+                case ENGINES -> { // three sliders
+                    double[] knob = {15, 8, 13};
+                    for (int i = 0; i < 3; i++) {
+                        double at = 6 + i * 6;
+                        g.draw(new Line2D.Double(4, at, 20, at));
+                        g.setColor(ACCENT);
+                        g.fill(new Ellipse2D.Double(knob[i] - 2.2, at - 2.2, 4.4, 4.4));
+                        g.setColor(INK);
+                    }
+                }
+                case ABOUT -> { // an "i" in a circle
+                    g.draw(new Ellipse2D.Double(3.5, 3.5, 17, 17));
+                    g.draw(new Line2D.Double(12, 11, 12, 16.5));
+                    g.fill(new Ellipse2D.Double(11, 6.8, 2, 2));
+                }
+                case CUT -> {
+                    g.setColor(WARN);
+                    g.draw(new Line2D.Double(6, 6, 18, 18));
+                    g.draw(new Line2D.Double(18, 6, 6, 18));
+                }
+            }
+            g.dispose();
+        }
+
+        private static Path2D path(double... xy) {
+            Path2D p = new Path2D.Double();
+            p.moveTo(xy[0], xy[1]);
+            for (int i = 2; i < xy.length; i += 2) {
+                p.lineTo(xy[i], xy[i + 1]);
+            }
+            return p;
+        }
+
+        private static void page(Graphics2D g) {
+            g.draw(path(6, 3, 15, 3, 19, 7, 19, 21, 6, 21, 6, 3));
+            g.draw(path(15, 3, 15, 7, 19, 7));
+        }
+
+        private static void cylinder(Graphics2D g) {
+            g.draw(new Ellipse2D.Double(4, 3, 14, 5));
+            g.draw(new Line2D.Double(4, 5.5, 4, 16));
+            g.draw(new Line2D.Double(18, 5.5, 18, 12));
+            g.draw(new Arc2D.Double(4, 13.5, 14, 5, 180, 100, Arc2D.OPEN));
+            g.draw(new Arc2D.Double(4, 8, 14, 5, 180, 180, Arc2D.OPEN));
+        }
+
+        private static void plus(Graphics2D g, double cx, double cy) {
+            Color before = g.getColor();
+            g.setColor(ACCENT);
+            g.draw(new Line2D.Double(cx - 3, cy, cx + 3, cy));
+            g.draw(new Line2D.Double(cx, cy - 3, cx, cy + 3));
+            g.setColor(before);
+        }
+    }
+}

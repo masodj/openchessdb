@@ -1,0 +1,1117 @@
+package cz.technecium.tabiya.ui;
+
+import static cz.technecium.tabiya.Texts.t;
+
+import cz.technecium.tabiya.Texts;
+import cz.technecium.tabiya.db.ChessDatabase;
+import cz.technecium.tabiya.db.Game;
+import cz.technecium.tabiya.db.GameFilter;
+import cz.technecium.tabiya.db.ImportListener;
+import cz.technecium.tabiya.db.ImportResult;
+import cz.technecium.tabiya.db.InvalidGameException;
+import cz.technecium.tabiya.engine.EngineConfig;
+import cz.technecium.tabiya.engine.EngineList;
+import cz.technecium.tabiya.model.GameTree;
+import cz.technecium.tabiya.model.MoveNode;
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Component;
+import java.awt.Cursor;
+import java.awt.Dialog;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.awt.KeyEventDispatcher;
+import java.awt.KeyboardFocusManager;
+import java.awt.Toolkit;
+import java.awt.Window;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
+import java.awt.datatransfer.UnsupportedFlavorException;
+import java.awt.event.KeyEvent;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import javax.swing.BorderFactory;
+import javax.swing.Box;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JMenu;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JProgressBar;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.MenuSelectionManager;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.filechooser.FileFilter;
+import javax.swing.text.JTextComponent;
+
+/**
+ * The whole content of the main window and the logic behind it: the open databases (one tab each),
+ * one game being edited, and the actions on them. The game in the editor stays there when another
+ * database's tab is chosen; it belongs to the database it was loaded from or first saved into. The window frame only hosts it and its menu bar.
+ */
+public final class MainView extends JPanel {
+    /** The move symbols by NAG number; index 0 stands for "no symbol". */
+    private static final String[] GLYPHS = {"", "!", "?", "!!", "??", "!?", "?!"};
+
+    private final BoardPanel board = new BoardPanel();
+    private final NotationPane notation = new NotationPane();
+    /** One tab per open database; each tab's component is the {@link DatabaseTab#games} of its entry in {@link #open}. */
+    private final JTabbedPane databases = new JTabbedPane();
+    private final List<DatabaseTab> open = new ArrayList<>();
+    private final CardLayout listCards = new CardLayout();
+    private final JPanel listArea = new JPanel(listCards);
+    private final KibitzerArea kibitzers = new KibitzerArea();
+    private JSplitPane analysis;
+    private final JLabel header = new JLabel(" ");
+    private final JLabel details = new JLabel(" ");
+    private final JLabel status = new JLabel(t("status.noDatabase"));
+    private Consumer<String> titleListener = title -> {};
+    private Runnable languageListener = () -> {};
+
+    /** The database the edited game is stored in; null for a game that was never saved. */
+    private DatabaseTab gameTab;
+    private GameTree tree = GameTree.newGame();
+    private MoveNode current = tree.root();
+    /** Id of the edited game in the database, or -1 for a game that was never saved. */
+    private int gameId = -1;
+    private boolean dirty;
+
+    public MainView() {
+        super(new BorderLayout());
+        header.setFont(header.getFont().deriveFont(Font.BOLD, header.getFont().getSize2D() + 3f));
+
+        JPanel navigation = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 4));
+        navigation.add(button("|<", t("nav.start.tip"), this::goToStart));
+        navigation.add(button("<", t("nav.back.tip"), this::goBack));
+        navigation.add(button(">", t("nav.forward.tip"), this::goForward));
+        navigation.add(button(">|", t("nav.end.tip"), this::goToEnd));
+        navigation.add(Box.createHorizontalStrut(12));
+        navigation.add(button(t("nav.flip"), t("nav.flip.tip"), this::flipBoard));
+        JPanel boardArea = new JPanel(new BorderLayout());
+        boardArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
+        boardArea.add(board, BorderLayout.CENTER);
+        boardArea.add(navigation, BorderLayout.SOUTH);
+
+        JPanel headerPanel = new JPanel(new BorderLayout(8, 2));
+        headerPanel.setBorder(BorderFactory.createEmptyBorder(8, 8, 6, 8));
+        headerPanel.add(header, BorderLayout.CENTER);
+        headerPanel.add(details, BorderLayout.SOUTH);
+        headerPanel.add(button(t("header.gameData"), t("header.gameData.tip"), this::editGameData), BorderLayout.EAST);
+        JScrollPane notationScroll = new JScrollPane(notation);
+        notationScroll.setBorder(BorderFactory.createEmptyBorder());
+        notation.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        JPanel gameArea = new JPanel(new BorderLayout());
+        kibitzers.setMinimumSize(new Dimension(0, 0));
+        kibitzers.onCountChange(this::fitKibitzers);
+        analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, notationScroll, kibitzers);
+        analysis.setResizeWeight(1.0); // extra height goes to the notation
+        analysis.setBorder(null);
+        gameArea.add(headerPanel, BorderLayout.NORTH);
+        gameArea.add(analysis, BorderLayout.CENTER);
+        gameArea.setPreferredSize(new Dimension(560, 520));
+
+        JSplitPane top = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, boardArea, gameArea);
+        top.setResizeWeight(0.5);
+        top.setBorder(null);
+        JLabel none = new JLabel(t("list.noDatabase"), JLabel.CENTER);
+        none.setEnabled(false);
+        listArea.add(none, "none");
+        listArea.add(databases, "tabs");
+        listArea.setPreferredSize(new Dimension(1100, 260));
+        databases.putClientProperty("JTabbedPane.tabClosable", true);
+        databases.putClientProperty("JTabbedPane.tabCloseToolTipText", t("action.db.close.tip"));
+        databases.putClientProperty("JTabbedPane.tabCloseCallback",
+                (java.util.function.IntConsumer) index -> closeDatabase(open.get(index)));
+        databases.addChangeListener(e -> activeChanged());
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, listArea);
+        split.setResizeWeight(0.72);
+        split.setBorder(null);
+        add(createRibbon(), BorderLayout.NORTH);
+        add(split, BorderLayout.CENTER);
+        status.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
+        add(status, BorderLayout.SOUTH);
+
+        board.setListener(this::movePlayed);
+        notation.setListener(new NotationPane.Listener() {
+            @Override
+            public void moveSelected(MoveNode node) {
+                select(node);
+            }
+
+            @Override
+            public void menuRequested(MoveNode node, Component on, int x, int y) {
+                moveMenu(node).show(on, x, y);
+            }
+        });
+
+        showGame();
+    }
+
+    /**
+     * Arrow keys replay the game wherever the keyboard focus is - the game list and the buttons
+     * would otherwise keep them for themselves. Only a text field being typed into, an open menu
+     * and other windows (dialogs) are left alone.
+     */
+    private final KeyEventDispatcher replayKeys = this::replayKey;
+
+    boolean replayKey(KeyEvent e) {
+        Component target = e.getComponent();
+        if (e.getID() != KeyEvent.KEY_PRESSED || target == null
+                || MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
+            return false;
+        }
+        Window mine = window();
+        boolean inThisWindow = mine != null
+                ? target == mine || SwingUtilities.getWindowAncestor(target) == mine
+                : SwingUtilities.isDescendingFrom(target, this);
+        if (!inThisWindow) {
+            return false;
+        }
+        if (e.getModifiersEx() == shortcutMask()) {
+            // the ribbon has no menu accelerators, so its keyboard shortcuts live here
+            Runnable command = switch (e.getKeyCode()) {
+                case KeyEvent.VK_N -> this::newGame;
+                case KeyEvent.VK_S -> this::saveGame;
+                case KeyEvent.VK_D -> this::editGameData;
+                case KeyEvent.VK_O -> this::openDatabase;
+                case KeyEvent.VK_I -> this::importPgn;
+                case KeyEvent.VK_F -> this::searchPosition;
+                case KeyEvent.VK_K -> () -> editComment(current);
+                case KeyEvent.VK_E -> this::toggleKibitzers;
+                case KeyEvent.VK_B -> this::flipBoard;
+                default -> null;
+            };
+            if (command != null) {
+                SwingUtilities.invokeLater(command); // may open a dialog: not from inside key dispatching
+            }
+            return command != null;
+        }
+        if (e.getModifiersEx() != 0 || target instanceof JTextComponent) {
+            return false;
+        }
+        // Up and Down belong to a list that has the focus; elsewhere they switch between variations.
+        boolean list = target instanceof JTable || target instanceof JList || target instanceof JComboBox;
+        Runnable action = switch (e.getKeyCode()) {
+            case KeyEvent.VK_LEFT -> this::goBack;
+            case KeyEvent.VK_RIGHT -> this::goForward;
+            case KeyEvent.VK_HOME -> this::goToStart;
+            case KeyEvent.VK_END -> this::goToEnd;
+            case KeyEvent.VK_UP -> list ? null : this::previousVariation;
+            case KeyEvent.VK_DOWN -> list ? null : this::nextVariation;
+            default -> null;
+        };
+        if (action == null) {
+            return false;
+        }
+        action.run();
+        return true;
+    }
+
+    /** Ctrl, or Command on a Mac. */
+    private static int shortcutMask() {
+        try {
+            return Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        } catch (RuntimeException e) {
+            return KeyEvent.CTRL_DOWN_MASK; // no screen: there is no platform to ask
+        }
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(replayKeys);
+    }
+
+    @Override
+    public void removeNotify() {
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(replayKeys);
+        super.removeNotify();
+    }
+
+    /** Puts the keyboard focus on the board, away from the search field. */
+    public void focusBoard() {
+        board.requestFocusInWindow();
+    }
+
+    private static JButton button(String text, String tip, Runnable action) {
+        JButton b = new JButton(text);
+        b.setToolTipText(tip);
+        b.setFocusable(false);
+        b.addActionListener(e -> action.run());
+        return b;
+    }
+
+    /** Receives the window title whenever it changes. */
+    public void onTitle(Consumer<String> listener) {
+        titleListener = listener;
+        updateTitle();
+    }
+
+    private Ribbon createRibbon() {
+        String key = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "⌘" : "Ctrl+";
+        Ribbon ribbon = new Ribbon();
+        Ribbon.Tab home = ribbon.tab(t("ribbon.home"));
+        home.group(t("group.database"))
+                .button(t("action.db.new"), Ribbon.Glyph.DATABASE_NEW, t("action.db.new.tip"), this::newDatabase)
+                .button(t("action.db.open"), Ribbon.Glyph.DATABASE_OPEN, t("action.db.open.tip", key), this::openDatabase)
+                .button(t("action.db.close"), Ribbon.Glyph.DATABASE_CLOSE, t("action.db.close.tip"), this::closeActiveDatabase)
+                .button(t("action.import"), Ribbon.Glyph.IMPORT, t("action.import.tip", key), this::importPgn);
+        home.group(t("group.clipboard"))
+                .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyGames)
+                .button(t("action.paste"), Ribbon.Glyph.PASTE, t("action.paste.tip", key), this::pasteGames);
+        home.group(t("group.game"))
+                .button(t("action.game.new"), Ribbon.Glyph.GAME_NEW, t("action.game.new.tip", key), this::newGame)
+                .button(t("action.save"), Ribbon.Glyph.SAVE, t("action.save.tip", key), this::saveGame)
+                .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), this::editGameData)
+                .button(t("action.delete"), Ribbon.Glyph.DELETE, t("action.delete.tip"), this::deleteGame);
+        home.group(t("group.search"))
+                .button(t("action.position"), Ribbon.Glyph.SEARCH, t("action.position.tip", key), this::searchPosition);
+        home.group(t("group.board"))
+                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), this::flipBoard);
+        home.group(t("group.engine"))
+                .button(t("action.kibitzer"), Ribbon.Glyph.ENGINE, t("action.kibitzer.tip"), this::addKibitzer)
+                .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
+                        this::toggleKibitzers)
+                .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), this::manageEngines);
+        home.group(t("group.settings"))
+                .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
+                .button(t("action.about"), Ribbon.Glyph.ABOUT, t("action.about.tip"), () -> AboutDialog.show(window()));
+        Ribbon.Tab annotate = ribbon.tab(t("ribbon.annotate"));
+        annotate.group(t("group.text"))
+                .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), () -> editComment(current));
+        Ribbon.Group symbols = annotate.group(t("group.symbol"));
+        for (int nag = 1; nag < GLYPHS.length; nag++) {
+            int n = nag;
+            symbols.button(t("symbol." + nag + ".label"), GLYPHS[nag],
+                    t("symbol.tip", t("symbol." + nag + ".meaning"), GLYPHS[nag]), () -> setSymbol(current, n));
+        }
+        symbols.button(t("symbol.none"), "\u2013", t("symbol.none.tip"), () -> setSymbol(current, 0));
+        annotate.group(t("group.variation"))
+                .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), () -> promote(current))
+                .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), () -> deleteMove(current));
+        return ribbon;
+    }
+
+    private static JMenuItem item(String text, Runnable action) {
+        JMenuItem item = new JMenuItem(text);
+        item.addActionListener(e -> action.run());
+        return item;
+    }
+
+    private JPopupMenu moveMenu(MoveNode node) {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(item(t("menu.comment"), () -> editComment(node)));
+        JMenu symbols = new JMenu(t("menu.symbol"));
+        for (int nag = 0; nag < GLYPHS.length; nag++) {
+            int n = nag;
+            String label = nag == 0 ? t("symbol.menuNone") : GLYPHS[nag] + "  " + t("symbol." + nag + ".meaning");
+            symbols.add(item(label, () -> setSymbol(node, n)));
+        }
+        menu.add(symbols);
+        JMenuItem promote = item(t("menu.promote"), () -> promote(node));
+        promote.setEnabled(!tree.isMainLine(node));
+        menu.add(promote);
+        menu.addSeparator();
+        menu.add(item(t("menu.deleteMove"), () -> deleteMove(node)));
+        return menu;
+    }
+
+    // --- the game being edited ---
+
+    /** Shows the whole current game again: header, notation and board. */
+    private void showGame() {
+        Map<String, String> tags = tree.tags();
+        header.setText(player(tags, "White", "WhiteElo", t("header.white")) + "  \u2013  "
+                + player(tags, "Black", "BlackElo", t("header.black")) + "    " + tags.getOrDefault("Result", "*"));
+        StringBuilder d = new StringBuilder();
+        for (String tag : new String[] {"Event", "Site", "Round", "Date", "ECO"}) {
+            String v = tags.get(tag);
+            if (v != null && !v.isEmpty() && !v.equals("?") && !v.equals("????.??.??")) {
+                d.append(d.isEmpty() ? "" : "  ·  ")
+                        .append(tag.equals("Round") ? t("header.round", v) : tag.equals("Date") ? v.replace(".??", "") : v);
+            }
+        }
+        details.setText(d.isEmpty() ? " " : d.toString());
+        notation.showGame(tree, current);
+        showPosition();
+        updateTitle();
+    }
+
+    private static String player(Map<String, String> tags, String name, String elo, String unknown) {
+        String n = tags.getOrDefault(name, "?");
+        String e = tags.get(elo);
+        return (n.equals("?") ? unknown : n) + (e == null || e.isEmpty() ? "" : " (" + e + ")");
+    }
+
+    private void showPosition() {
+        board.setPosition(current.board(), current.fromSquare(), current.toSquare());
+        kibitzers.setPosition(current.board());
+    }
+
+    private void updateTitle() {
+        String game = gameId < 0 ? t("title.newGame") : t("title.game", gameId + 1);
+        DatabaseTab of = gameTab != null ? gameTab : active(); // a saved game names its own database
+        titleListener.accept("Tabiya \u2013 " + (of == null ? t("title.noDatabase") : of.name()) + " \u2013 " + game
+                + (dirty ? " *" : ""));
+    }
+
+    void select(MoveNode node) {
+        current = node;
+        notation.setCurrent(node);
+        showPosition();
+    }
+
+    private void changed() {
+        dirty = true;
+        showGame();
+    }
+
+    /** A move entered on the board: follow it if it is already in the game, otherwise add it. */
+    private void movePlayed(int move) {
+        boolean existed = tree.childPlaying(current, move) != null;
+        current = tree.play(current, move);
+        if (existed) {
+            select(current);
+        } else {
+            changed();
+        }
+    }
+
+    // --- for tests in this package ---
+
+    BoardPanel board() {
+        return board;
+    }
+
+    GameTree tree() {
+        return tree;
+    }
+
+    /** The game list of the database whose tab is chosen, or null without a database. */
+    GameListPanel games() {
+        DatabaseTab tab = active();
+        return tab == null ? null : tab.games;
+    }
+
+    JTabbedPane databaseTabs() {
+        return databases;
+    }
+
+    /** The database whose tab is chosen, or null when none is open. */
+    private DatabaseTab active() {
+        int i = databases.getSelectedIndex();
+        return i < 0 || i >= open.size() ? null : open.get(i);
+    }
+
+    KibitzerArea kibitzers() {
+        return kibitzers;
+    }
+
+    // --- kibitzers ---
+
+    /** Opens one more kibitzer and starts it; asks which engine if several are set up, and for one if none is. */
+    private void addKibitzer() {
+        List<EngineConfig> engines = EngineList.load();
+        if (engines.isEmpty()) {
+            JOptionPane.showMessageDialog(window(), t("engines.none"), t("action.kibitzer"), JOptionPane.INFORMATION_MESSAGE);
+            EngineDialog.show(window());
+            engines = EngineList.load();
+            if (engines.isEmpty()) {
+                return;
+            }
+        }
+        EngineConfig engine = engines.get(0);
+        if (engines.size() > 1) {
+            // offer first an engine that is not running yet
+            List<String> open = kibitzers.kibitzers().stream().map(k -> k.config().name()).toList();
+            EngineConfig suggested = engines.stream().filter(e -> !open.contains(e.name())).findFirst().orElse(engine);
+            engine = (EngineConfig) JOptionPane.showInputDialog(window(), t("engines.choose"), t("action.kibitzer"),
+                    JOptionPane.PLAIN_MESSAGE, null, engines.toArray(), suggested);
+            if (engine == null) {
+                return;
+            }
+        }
+        kibitzers.add(engine).setRunning(true);
+    }
+
+    /** Starts all kibitzers, or stops them if any is running; without a kibitzer, opens one. */
+    private void toggleKibitzers() {
+        if (kibitzers.kibitzers().isEmpty()) {
+            addKibitzer();
+        } else {
+            kibitzers.setAllRunning(!kibitzers.anyRunning());
+        }
+    }
+
+    private void manageEngines() {
+        EngineDialog.show(window());
+    }
+
+    /** Gives the kibitzers the room they want, up to half of the height they share with the notation. */
+    private void fitKibitzers() {
+        int height = analysis.getHeight();
+        if (height > 0) {
+            int wanted = Math.min(kibitzers.wantedHeight(), height / 2);
+            analysis.setDividerLocation(height - wanted - analysis.getDividerSize());
+        }
+        kibitzers.setPreferredSize(new Dimension(560, kibitzers.wantedHeight()));
+    }
+
+    MoveNode current() {
+        return current;
+    }
+
+    boolean isDirty() {
+        return dirty;
+    }
+
+    int gameId() {
+        return gameId;
+    }
+
+    /** Turns the board around: Black's side at the bottom, or White's again. */
+    void flipBoard() {
+        board.setFlipped(!board.isFlipped());
+    }
+
+    void goToStart() {
+        select(tree.root());
+    }
+
+    void goBack() {
+        if (!current.isRoot()) {
+            select(current.parent());
+        }
+    }
+
+    void goForward() {
+        if (current.next() != null) {
+            select(current.next());
+        }
+    }
+
+    void goToEnd() {
+        MoveNode n = current;
+        while (n.next() != null) {
+            n = n.next();
+        }
+        select(n);
+    }
+
+    /** Switches to the alternative listed before the current move (towards the main move). */
+    void previousVariation() {
+        switchVariation(-1);
+    }
+
+    /** Switches to the next alternative to the current move, i.e. into the next variation. */
+    void nextVariation() {
+        switchVariation(1);
+    }
+
+    private void switchVariation(int step) {
+        if (current.isRoot()) {
+            return;
+        }
+        List<MoveNode> alternatives = current.parent().children();
+        int i = alternatives.indexOf(current) + step;
+        if (i >= 0 && i < alternatives.size()) {
+            select(alternatives.get(i));
+        }
+    }
+
+    private void editComment(MoveNode node) {
+        JTextArea after = new JTextArea(node.comment() == null ? "" : node.comment(), 6, 44);
+        JTextArea before = new JTextArea(node.commentBefore() == null ? "" : node.commentBefore(), 3, 44);
+        for (JTextArea a : new JTextArea[] {after, before}) {
+            a.setLineWrap(true);
+            a.setWrapStyleWord(true);
+        }
+        JPanel p = new JPanel(new BorderLayout(0, 6));
+        String heading = node.isRoot() ? t("comment.afterStart")
+                : t("comment.after", node.moveNumber() + (node.white() ? ". " : "... ") + node.san());
+        JPanel top = new JPanel(new BorderLayout(0, 3));
+        top.add(new JLabel(heading), BorderLayout.NORTH);
+        top.add(new JScrollPane(after), BorderLayout.CENTER);
+        p.add(top, BorderLayout.CENTER);
+        if (!node.isRoot()) {
+            JPanel bottom = new JPanel(new BorderLayout(0, 3));
+            bottom.add(new JLabel(t("comment.before")), BorderLayout.NORTH);
+            bottom.add(new JScrollPane(before), BorderLayout.CENTER);
+            p.add(bottom, BorderLayout.SOUTH);
+        }
+        if (JOptionPane.showConfirmDialog(window(), p, t("comment.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                == JOptionPane.OK_OPTION) {
+            tree.setComments(node, node.isRoot() ? null : before.getText(), after.getText());
+            changed();
+        }
+    }
+
+    void setSymbol(MoveNode node, int nag) {
+        if (!node.isRoot()) {
+            tree.setSymbol(node, nag);
+            changed();
+        }
+    }
+
+    void promote(MoveNode node) {
+        if (!tree.isMainLine(node)) {
+            tree.promote(node);
+            changed();
+        }
+    }
+
+    void deleteMove(MoveNode node) {
+        if (node.isRoot()) {
+            return;
+        }
+        // stay where we are unless the current move is among the deleted ones
+        boolean currentDeleted = false;
+        for (MoveNode n = current; n != null; n = n.parent()) {
+            currentDeleted |= n == node;
+        }
+        MoveNode before = tree.delete(node);
+        if (currentDeleted) {
+            current = before;
+        }
+        changed();
+    }
+
+    private void editGameData() {
+        if (GameDataDialog.edit(window(), tree.tags())) {
+            changed();
+        }
+    }
+
+    private void newGame() {
+        if (confirmLeavingGame()) {
+            setGame(GameTree.newGame(), -1, null);
+        }
+    }
+
+    private void setGame(GameTree newTree, int id, DatabaseTab from) {
+        gameTab = from;
+        tree = newTree;
+        current = tree.root();
+        gameId = id;
+        dirty = false;
+        showGame();
+    }
+
+    /** Loads a game of the database whose tab is chosen into the editor (after asking about unsaved changes). */
+    public void openGame(int id) {
+        DatabaseTab tab = active();
+        if (tab == null || !confirmLeavingGame()) {
+            return;
+        }
+        try {
+            Game game = tab.db.game(id);
+            setGame(GameTree.of(game), id, tab);
+            if (tab.searchedPosition != null) {
+                // opened from a position search: go straight to that position
+                MoveNode at = tree.root();
+                for (int ply = game.plyOfPosition(tab.searchedPosition); ply > 0 && at.next() != null; ply--) {
+                    at = at.next();
+                }
+                select(at);
+            }
+            focusBoard();
+        } catch (IOException | RuntimeException e) {
+            error(t("error.gameOpen"), e);
+        }
+    }
+
+    /**
+     * Saves the game: back into the database it comes from, or - a game that was never saved - into
+     * the database whose tab is chosen. Returns false if it was not saved.
+     */
+    boolean saveGame() {
+        DatabaseTab target = gameId >= 0 ? gameTab : active();
+        if (target == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"),
+                    t("save.title"), JOptionPane.INFORMATION_MESSAGE);
+            return false;
+        }
+        try {
+            String pgn = tree.toPgn();
+            gameId = gameId < 0 ? target.db.addGame(pgn) : target.db.replaceGame(gameId, pgn);
+            gameTab = target;
+            dirty = false;
+            reloadList(target);
+            updateTitle();
+            return true;
+        } catch (InvalidGameException | IOException | RuntimeException e) {
+            error(t("error.gameSave"), e);
+            return false;
+        }
+    }
+
+    private void deleteGame() {
+        DatabaseTab from = gameTab;
+        if (from == null || gameId < 0) {
+            return;
+        }
+        if (JOptionPane.showConfirmDialog(window(), t("delete.confirm", gameId + 1), t("delete.title"),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        try {
+            from.db.deleteGame(gameId);
+            setGame(GameTree.newGame(), -1, null);
+            reloadList(from);
+        } catch (IOException | RuntimeException e) {
+            error(t("error.gameDelete"), e);
+        }
+    }
+
+    /** Asks what to do with unsaved changes; false means "stay here". */
+    public boolean confirmLeavingGame() {
+        if (!dirty) {
+            return true;
+        }
+        int answer = JOptionPane.showConfirmDialog(window(), t("unsaved"), "Tabiya",
+                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (answer == JOptionPane.YES_OPTION) {
+            return saveGame();
+        }
+        return answer == JOptionPane.NO_OPTION;
+    }
+
+    // --- the database ---
+
+    private void newDatabase() {
+        JFileChooser chooser = new JFileChooser(startDirectory());
+        chooser.setDialogTitle(t("db.new.title"));
+        chooser.setSelectedFile(new File(t("db.new.defaultName") + "." + ChessDatabase.FILE_EXTENSION));
+        if (chooser.showSaveDialog(window()) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        Path dir = chooser.getSelectedFile().toPath();
+        if (!dir.getFileName().toString().endsWith("." + ChessDatabase.FILE_EXTENSION)) {
+            dir = dir.resolveSibling(dir.getFileName() + "." + ChessDatabase.FILE_EXTENSION);
+        }
+        if (select(dir)) {
+            return; // an open database was picked as the name of the new one
+        }
+        try {
+            useDatabase(ChessDatabase.create(dir));
+        } catch (IOException | RuntimeException e) {
+            error(t("error.dbCreate"), e);
+        }
+    }
+
+    private void openDatabase() {
+        JFileChooser chooser = new JFileChooser(startDirectory());
+        chooser.setDialogTitle(t("db.open.title"));
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        chooser.setFileFilter(new FileFilter() {
+            @Override
+            public boolean accept(File f) {
+                return f.isDirectory();
+            }
+
+            @Override
+            public String getDescription() {
+                return t("db.filter", ChessDatabase.FILE_EXTENSION);
+            }
+        });
+        if (chooser.showOpenDialog(window()) == JFileChooser.APPROVE_OPTION) {
+            openDatabase(chooser.getSelectedFile().toPath());
+        }
+    }
+
+    /**
+     * Opens the database in the directory in a tab of its own and shows its games; a database that
+     * is open already only gets its tab chosen. Reports a failure to the user.
+     */
+    public void openDatabase(Path dir) {
+        if (select(dir)) {
+            return;
+        }
+        try {
+            useDatabase(ChessDatabase.open(dir));
+        } catch (IOException | RuntimeException e) {
+            error(t("error.dbOpen"), e);
+        }
+    }
+
+    private File startDirectory() {
+        DatabaseTab tab = active();
+        return tab != null && tab.path().getParent() != null ? tab.path().getParent().toFile() : null;
+    }
+
+    /** Chooses the tab of the database in the directory; false if that database is not open. */
+    public boolean select(Path dir) {
+        for (int i = 0; i < open.size(); i++) {
+            if (open.get(i).isAt(dir)) {
+                databases.setSelectedIndex(i);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void useDatabase(ChessDatabase opened) {
+        DatabaseTab tab = new DatabaseTab(opened);
+        tab.games.onFilter(text -> reloadList(tab));
+        tab.games.onPosition(this::searchPosition);
+        tab.games.onShowAll(() -> {
+            tab.searchedPosition = null;
+            reloadList(tab);
+        });
+        tab.games.onOpen(this::openGame);
+        tab.games.onCopy(this::copyGames);
+        tab.games.onPaste(this::pasteGames);
+        open.add(tab);
+        databases.addTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString());
+        databases.setSelectedIndex(open.size() - 1);
+        listCards.show(listArea, "tabs");
+        reloadList(tab);
+        activeChanged();
+    }
+
+    /** Another tab was chosen, or the tabs changed. */
+    private void activeChanged() {
+        showStatus();
+        updateTitle();
+    }
+
+    /** The directory of the database whose tab is chosen, or null. */
+    public Path databasePath() {
+        DatabaseTab tab = active();
+        return tab == null ? null : tab.path();
+    }
+
+    /** The directories of all open databases, in the order of their tabs. */
+    public List<Path> databasePaths() {
+        return open.stream().map(DatabaseTab::path).toList();
+    }
+
+    /** The directory of the database the game in the editor is stored in, or null for a game never saved. */
+    public Path gameDatabasePath() {
+        return gameTab == null ? null : gameTab.path();
+    }
+
+    private void closeActiveDatabase() {
+        DatabaseTab tab = active();
+        if (tab != null) {
+            closeDatabase(tab);
+        }
+    }
+
+    /** Closes one database on the user's request: asks first if the game in the editor would go with it. */
+    private void closeDatabase(DatabaseTab tab) {
+        if (tab == gameTab && !confirmLeavingGame()) {
+            return;
+        }
+        close(tab);
+    }
+
+    private void close(DatabaseTab tab) {
+        int index = open.indexOf(tab);
+        if (index < 0) {
+            return;
+        }
+        if (tab == gameTab) {
+            setGame(GameTree.newGame(), -1, null); // its game cannot be saved back any more
+        }
+        open.remove(index);
+        databases.removeTabAt(index);
+        try {
+            tab.db.close();
+        } catch (IOException | RuntimeException e) {
+            error(t("error.dbClose"), e);
+        }
+        if (open.isEmpty()) {
+            listCards.show(listArea, "none");
+        }
+        activeChanged();
+    }
+
+    /** Stops what runs in the background (the engine); call when the application ends. */
+    public void shutdown() {
+        kibitzers.shutdown();
+    }
+
+    /** Closes all open databases, without asking about the game in the editor. */
+    public void closeDatabase() {
+        while (!open.isEmpty()) {
+            close(open.get(open.size() - 1));
+        }
+    }
+
+    /** Called after the user chose another language: the window's content has to be built again. */
+    public void onLanguageChange(Runnable listener) {
+        languageListener = listener;
+    }
+
+    /** The id of the game in the editor, or -1 if it is not in the database. */
+    public int openGameId() {
+        return gameId;
+    }
+
+    private void chooseLanguage() {
+        String[] names = Texts.LANGUAGES.stream().map(Texts::nameOf).toArray(String[]::new);
+        Object chosen = JOptionPane.showInputDialog(window(), t("language.choose"), t("action.language"),
+                JOptionPane.PLAIN_MESSAGE, null, names, Texts.nameOf(Texts.language()));
+        if (chosen == null) {
+            return;
+        }
+        java.util.Locale picked = Texts.LANGUAGES.get(java.util.Arrays.asList(names).indexOf(chosen));
+        // Existing components keep their texts, so the window is rebuilt - and the game reloaded.
+        if (!picked.equals(Texts.language()) && confirmLeavingGame()) {
+            Texts.saveLanguage(picked);
+            languageListener.run();
+        }
+    }
+
+    /** Asks for a position (starting from the one on the main board) and lists the games that reach it. */
+    private void searchPosition() {
+        if (active() == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"),
+                    t("search.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String fen = PositionSearchDialog.ask(window(), current.board());
+        if (fen != null) {
+            searchPosition(fen);
+        }
+    }
+
+    /** Restricts the game list to the games whose main line reaches the position; null lifts the restriction. */
+    void searchPosition(String fen) {
+        DatabaseTab tab = active();
+        if (tab != null) {
+            tab.searchedPosition = fen;
+            reloadList(tab);
+        }
+    }
+
+    /** Runs the tab's search again and shows the result in its list. */
+    private void reloadList(DatabaseTab tab) {
+        tab.games.setPositionSearchActive(tab.searchedPosition != null);
+        try {
+            String name = tab.games.filterText();
+            GameFilter filter = switch (tab.games.playerSide()) {
+                case WHITE -> GameFilter.all().white(name);
+                case BLACK -> GameFilter.all().black(name);
+                case ANY -> GameFilter.all().player(name);
+            };
+            if (tab.searchedPosition != null) {
+                filter = filter.position(tab.searchedPosition);
+            }
+            tab.games.setGames(tab.db.find(filter));
+        } catch (IOException | RuntimeException e) {
+            error(t("error.list"), e);
+        }
+        showStatus();
+    }
+
+    private void showStatus() {
+        DatabaseTab tab = active();
+        status.setText(tab == null ? t("status.noDatabase")
+                : t("status.games", tab.path().toString(), tab.db.gameCount()));
+    }
+
+    // --- games through the clipboard ---
+
+    /** Above this many games the user is asked before they are all put on the clipboard. */
+    private static final int COPY_WITHOUT_ASKING = 20_000;
+
+    /** Puts the games selected in the list on the clipboard as PGN; without a selection, the game in the editor. */
+    private void copyGames() {
+        DatabaseTab tab = active();
+        int count = tab == null ? 0 : tab.games.selectedGames().length;
+        if (count > COPY_WITHOUT_ASKING && JOptionPane.showConfirmDialog(window(), t("copy.many", count), t("action.copy"),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        try {
+            String pgn = selectionAsPgn();
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(pgn), null);
+            status.setText(count == 0 ? t("copy.done.game") : t("copy.done", count));
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            error(t("error.copy"), e);
+        } finally {
+            setCursor(null);
+        }
+    }
+
+    /** The games selected in the chosen tab's list as PGN text; without a selection, the game in the editor. */
+    String selectionAsPgn() throws IOException {
+        DatabaseTab tab = active();
+        int[] ids = tab == null ? new int[0] : tab.games.selectedGames();
+        if (ids.length == 0) {
+            return tree.toPgn();
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int id : ids) {
+            sb.append(tab.db.game(id).pgn().strip()).append("\n\n");
+        }
+        return sb.toString();
+    }
+
+    /** Adds the games on the clipboard (PGN text) to the database whose tab is chosen. */
+    private void pasteGames() {
+        if (active() == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"),
+                    t("action.paste"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        String text;
+        try {
+            text = (String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor);
+        } catch (UnsupportedFlavorException | IOException | RuntimeException e) {
+            text = null; // the clipboard is empty or holds something else than text
+        }
+        if (text == null || text.isBlank()) {
+            status.setText(t("paste.nothing"));
+            return;
+        }
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        try {
+            ImportResult result = pasteGames(text);
+            if (result.rejected() > 0 || result.gamesWithTruncatedVariations() > 0) {
+                showImportResult(t("paste.source"), t("action.paste"), result);
+            }
+        } catch (IOException | RuntimeException e) {
+            error(t("error.paste"), e);
+        } finally {
+            setCursor(null);
+        }
+    }
+
+    /** Adds the games in the PGN text to the database whose tab is chosen. */
+    ImportResult pasteGames(String pgn) throws IOException {
+        DatabaseTab tab = active();
+        // through a file: the import reads files, and does so in parallel
+        Path file = Files.createTempFile("tabiya-paste", ".pgn");
+        try {
+            Files.writeString(file, pgn, StandardCharsets.UTF_8);
+            ImportResult result = tab.db.importPgn(file, StandardCharsets.UTF_8, null);
+            reloadList(tab);
+            status.setText(t("paste.done", result.imported(), tab.name()));
+            return result;
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    private void importPgn() {
+        DatabaseTab target = active();
+        if (target == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"),
+                    t("import.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        JFileChooser chooser = new JFileChooser(startDirectory());
+        chooser.setDialogTitle(t("import.title"));
+        JComboBox<String> encoding = new JComboBox<>(new String[] {"UTF-8", "windows-1250", "ISO-8859-1"});
+        JPanel accessory = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        accessory.add(new JLabel(t("import.encoding")));
+        accessory.add(encoding);
+        chooser.setAccessory(accessory);
+        if (chooser.showOpenDialog(window()) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        Path file = chooser.getSelectedFile().toPath();
+        Charset charset = Charset.forName((String) encoding.getSelectedItem());
+
+        JDialog progress = new JDialog(window(), t("import.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel label = new JLabel(t("import.reading", file.getFileName().toString()));
+        JProgressBar bar = new JProgressBar();
+        bar.setIndeterminate(true);
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        p.add(label, BorderLayout.NORTH);
+        p.add(bar, BorderLayout.CENTER);
+        progress.setContentPane(p);
+        progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        progress.setSize(380, 120);
+        progress.setLocationRelativeTo(window());
+
+        SwingWorker<ImportResult, String> worker = new SwingWorker<>() {
+            @Override
+            protected ImportResult doInBackground() throws IOException {
+                return target.db.importPgn(file, charset, new ImportListener() {
+                    @Override
+                    public void gamesProcessed(long n) {
+                        publish(t("import.games", n));
+                    }
+
+                    @Override
+                    public void indexingPositions() {
+                        publish(t("import.indexing"));
+                    }
+                });
+            }
+
+            @Override
+            protected void process(List<String> messages) {
+                label.setText(messages.get(messages.size() - 1));
+            }
+
+            @Override
+            protected void done() {
+                progress.dispose();
+                try {
+                    showImportResult(file.getFileName().toString(), t("import.title"), get());
+                } catch (Exception e) {
+                    error(t("error.import"), e.getCause() != null ? e.getCause() : e);
+                }
+                reloadList(target);
+            }
+        };
+        worker.execute();
+        progress.setVisible(true);
+    }
+
+    private void showImportResult(String source, String title, ImportResult r) {
+        StringBuilder sb = new StringBuilder(source + "\n\n" + t("import.result.imported", r.imported()) + "\n");
+        if (r.gamesWithTruncatedVariations() > 0) {
+            sb.append(t("import.result.truncated", r.gamesWithTruncatedVariations())).append('\n');
+        }
+        if (r.rejected() > 0) {
+            sb.append('\n').append(t("import.result.rejected", r.rejected())).append('\n');
+            for (String e : r.errors()) {
+                sb.append("  ").append(e).append('\n');
+            }
+            if (r.rejected() > r.errors().size()) {
+                sb.append("  …\n");
+            }
+        }
+        JTextArea text = new JTextArea(sb.toString(), Math.min(18, 6 + r.errors().size()), 60);
+        text.setEditable(false);
+        JOptionPane.showMessageDialog(window(), new JScrollPane(text), title,
+                r.rejected() > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private Window window() {
+        return SwingUtilities.getWindowAncestor(this);
+    }
+
+    private void error(String what, Throwable e) {
+        String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        JOptionPane.showMessageDialog(window(), what + ":\n" + message, "Tabiya", JOptionPane.ERROR_MESSAGE);
+    }
+}

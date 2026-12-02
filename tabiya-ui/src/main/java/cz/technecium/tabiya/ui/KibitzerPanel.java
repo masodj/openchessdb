@@ -1,0 +1,302 @@
+package cz.technecium.tabiya.ui;
+
+import static cz.technecium.tabiya.Texts.t;
+
+import cz.technecium.tabiya.db.chess.Board;
+import cz.technecium.tabiya.db.chess.Move;
+import cz.technecium.tabiya.db.chess.San;
+import cz.technecium.tabiya.engine.EngineConfig;
+import cz.technecium.tabiya.engine.EngineLine;
+import cz.technecium.tabiya.engine.UciEngine;
+import java.awt.BorderLayout;
+import java.awt.FlowLayout;
+import java.awt.Font;
+import java.io.IOException;
+import java.util.List;
+import java.util.Locale;
+import java.util.TreeMap;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
+import javax.swing.JTextArea;
+import javax.swing.JToggleButton;
+import javax.swing.SpinnerNumberModel;
+import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+
+/**
+ * A kibitzer: one chess engine (Stockfish or any other UCI engine) that analyses whatever position
+ * is on the board and shows its best lines with their evaluation. Evaluations are from White's
+ * point of view: +1.00 means White is a pawn better. Several of them can run side by side, see
+ * {@link KibitzerArea}.
+ */
+public final class KibitzerPanel extends JPanel {
+    private static final int SHOWN_PLIES = 14;
+
+    private final EngineConfig config;
+
+    private final JToggleButton run = new JToggleButton(t("kib.analyse"));
+    private final JSpinner lineCount = new JSpinner(new SpinnerNumberModel(1, 1, 5, 1));
+    private final JLabel info = new JLabel(t("kib.off"));
+    private final JLabel title = new JLabel();
+    private final JTextArea output = new JTextArea();
+    private final Timer refresh = new Timer(120, e -> render());
+
+    private Board position = Board.start();
+    private volatile String fen = position.toFen();
+    private UciEngine engine;
+    private boolean starting;
+    /** The engine's newest line per rank for {@link #fen}; written by the engine thread. */
+    private final TreeMap<Integer, EngineLine> lines = new TreeMap<>();
+    private volatile boolean changed;
+
+    /**
+     * @param config  the engine to run
+     * @param onClose called when the user closes this kibitzer; the engine is stopped by then
+     */
+    public KibitzerPanel(EngineConfig config, Runnable onClose) {
+        super(new BorderLayout());
+        this.config = config;
+        run.setToolTipText(t("kib.analyse.tip"));
+        run.setFocusable(false);
+        run.addActionListener(e -> setRunning(run.isSelected()));
+        lineCount.setToolTipText(t("kib.lines.tip"));
+        lineCount.addChangeListener(e -> {
+            if (engine != null) {
+                clearLines();
+                engine.setLines((Integer) lineCount.getValue());
+            }
+        });
+        title.setText(config.name());
+        title.setFont(title.getFont().deriveFont(Font.BOLD));
+        title.setToolTipText(config.path());
+        JButton close = new JButton("\u2715");
+        close.setToolTipText(t("kib.close.tip"));
+        close.setFocusable(false);
+        close.putClientProperty("JButton.buttonType", "toolBarButton");
+        close.addActionListener(e -> {
+            shutdown();
+            onClose.run();
+        });
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 3));
+        controls.add(run);
+        controls.add(title);
+        controls.add(new JLabel(t("kib.lines")));
+        controls.add(lineCount);
+        controls.add(info);
+        JPanel bar = new JPanel(new BorderLayout());
+        bar.add(controls, BorderLayout.CENTER);
+        bar.add(close, BorderLayout.EAST);
+        output.setEditable(false);
+        output.setFocusable(false);
+        output.setLineWrap(true);
+        output.setWrapStyleWord(true);
+        output.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        output.setFont(output.getFont().deriveFont(Font.PLAIN));
+        JScrollPane scroll = new JScrollPane(output);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        add(bar, BorderLayout.NORTH);
+        add(scroll, BorderLayout.CENTER);
+        setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, javax.swing.UIManager.getColor("Separator.foreground")));
+    }
+
+    /** The position to analyse from now on. */
+    public void setPosition(Board board) {
+        position = board;
+        fen = board.toFen();
+        clearLines();
+        if (engine != null) {
+            analyseCurrent();
+        }
+    }
+
+    public boolean isRunning() {
+        return run.isSelected();
+    }
+
+    /** The engine this kibitzer runs. */
+    public EngineConfig config() {
+        return config;
+    }
+
+    /** Switches the analysis on or off, starting the engine if necessary. */
+    public void setRunning(boolean on) {
+        run.setSelected(on);
+        if (!on) {
+            if (engine != null) {
+                engine.analyse(null);
+            }
+            refresh.stop();
+            info.setText(engine == null ? t("kib.off") : t("kib.paused"));
+            return;
+        }
+        if (engine != null) {
+            analyseCurrent();
+            return;
+        }
+        startEngine(List.of(config.path()));
+    }
+
+    /** Starts the engine program in the background and begins to analyse once it has answered. */
+    void startEngine(List<String> command) {
+        if (starting) {
+            return;
+        }
+        starting = true;
+        run.setSelected(true);
+        info.setText(t("kib.starting"));
+        Thread starter = new Thread(() -> {
+            try {
+                UciEngine started = UciEngine.start(command, config.threads(), config.hashMb(), new UciEngine.Listener() {
+                    @Override
+                    public void line(String forFen, EngineLine line) {
+                        if (forFen.equals(fen)) {
+                            synchronized (lines) {
+                                lines.put(line.rank(), line);
+                            }
+                            changed = true;
+                        }
+                    }
+
+                    @Override
+                    public void died(String reason) {
+                        SwingUtilities.invokeLater(() -> engineGone(reason));
+                    }
+                });
+                SwingUtilities.invokeLater(() -> {
+                    starting = false;
+                    engine = started;
+                    // the name the user gave it is on show; what the program calls itself is a hover away
+                    title.setToolTipText(engine.name() + "  \u2013  " + config.path());
+                    engine.setLines((Integer) lineCount.getValue());
+                    if (run.isSelected()) {
+                        analyseCurrent();
+                    } else {
+                        info.setText(t("kib.paused"));
+                    }
+                });
+            } catch (IOException | RuntimeException e) {
+                SwingUtilities.invokeLater(() -> {
+                    starting = false;
+                    engineGone(t("kib.startFailed", String.valueOf(e.getMessage())));
+                });
+            }
+        }, "engine-starter");
+        starter.setDaemon(true);
+        starter.start();
+    }
+
+    private void analyseCurrent() {
+        refresh.start();
+        if (position.legalMoves(new int[Board.MAX_MOVES]) == 0) {
+            engine.analyse(null);
+            output.setText(position.inCheck() ? t("kib.checkmate") : t("kib.stalemate"));
+            info.setText(" ");
+        } else {
+            output.setText("");
+            info.setText(t("kib.thinking"));
+            engine.analyse(fen);
+        }
+    }
+
+    private void engineGone(String reason) {
+        engine = null;
+        run.setSelected(false);
+        refresh.stop();
+        info.setText(reason);
+    }
+
+    private void stopEngine() {
+        if (engine != null) {
+            engine.close();
+            engine = null;
+        }
+    }
+
+    /** Stops the engine process; call when the application ends. */
+    public void shutdown() {
+        refresh.stop();
+        stopEngine();
+    }
+
+    private void clearLines() {
+        synchronized (lines) {
+            lines.clear();
+        }
+        changed = false;
+    }
+
+    /** Puts the engine's newest lines on screen. Runs on a timer: engines report far faster than anyone reads. */
+    private void render() {
+        if (!changed || engine == null) {
+            return;
+        }
+        changed = false;
+        StringBuilder sb = new StringBuilder();
+        EngineLine best = null;
+        synchronized (lines) {
+            for (EngineLine line : lines.values()) {
+                if (best == null) {
+                    best = line;
+                }
+                sb.append(score(line, position.whiteToMove())).append("   ")
+                        .append(san(position, line.moves(), SHOWN_PLIES)).append('\n');
+            }
+        }
+        output.setText(sb.toString());
+        output.setCaretPosition(0);
+        if (best != null) {
+            info.setText(t("kib.info", best.depth(), best.nps() / 1000));
+        }
+    }
+
+    /** What the panel shows, for tests. */
+    String text() {
+        render();
+        return output.getText();
+    }
+
+    String infoText() {
+        return info.getText();
+    }
+
+    /** The evaluation from White's point of view: "+0.35", "-1.20", "#3" (White mates in 3), "#-2". */
+    static String score(EngineLine line, boolean whiteToMove) {
+        int sign = whiteToMove ? 1 : -1;
+        if (line.mate() != null) {
+            return "#" + sign * line.mate();
+        }
+        return String.format(Locale.ROOT, "%+.2f", sign * line.cp() / 100.0);
+    }
+
+    /** An engine line in coordinate notation as numbered SAN, cut at {@code maxPlies} or at the first move that is not legal. */
+    static String san(Board start, List<String> moves, int maxPlies) {
+        Board b = start.copy();
+        int[] legal = new int[Board.MAX_MOVES];
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(moves.size(), maxPlies); i++) {
+            String uci = moves.get(i);
+            int n = b.legalMoves(legal);
+            int move = -1;
+            for (int k = 0; k < n; k++) {
+                if (Move.uci(legal[k]).equals(uci)) {
+                    move = legal[k];
+                }
+            }
+            if (move < 0) {
+                break;
+            }
+            if (b.whiteToMove()) {
+                sb.append(b.fullmove()).append(". ");
+            } else if (i == 0) {
+                sb.append(b.fullmove()).append("... ");
+            }
+            sb.append(San.format(b, move, legal, n)).append(' ');
+            b.make(move);
+        }
+        return sb.toString().trim();
+    }
+}

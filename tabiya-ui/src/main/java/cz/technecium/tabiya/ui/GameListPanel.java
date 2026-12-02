@@ -1,0 +1,301 @@
+package cz.technecium.tabiya.ui;
+
+import static cz.technecium.tabiya.Texts.t;
+
+import cz.technecium.tabiya.db.GameInfo;
+import cz.technecium.tabiya.db.GameList;
+import cz.technecium.tabiya.db.SortBy;
+import java.awt.BorderLayout;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+import javax.swing.table.AbstractTableModel;
+
+/**
+ * The list of games: a table that reads its rows from a {@link GameList} only when they are shown,
+ * a field to filter by player name, and sorting by clicking a column header.
+ */
+public final class GameListPanel extends JPanel {
+    private static String[] columnNames() {
+        return new String[] {t("list.column.number"), t("list.column.white"), t("list.column.elo"), t("list.column.black"),
+                t("list.column.elo"), t("list.column.result"), t("list.column.date"), t("list.column.event"),
+                t("list.column.eco"), t("list.column.moves"), ""};
+    }
+
+    private static final SortBy[] SORT = {SortBy.ID, SortBy.WHITE, SortBy.WHITE_ELO, SortBy.BLACK, SortBy.BLACK_ELO,
+            SortBy.RESULT, SortBy.DATE, SortBy.EVENT, SortBy.ECO, SortBy.PLY_COUNT, null};
+    private static final int[] WIDTHS = {60, 190, 50, 190, 50, 60, 90, 260, 45, 50, 40};
+
+    private final Model model = new Model();
+    private final JTable table = new JTable(model);
+    private final JTextField filter = new JTextField(22);
+    /** Which side the searched player has; the items are in the order of {@link PlayerSide}. */
+    private final JComboBox<String> side = new JComboBox<>(
+            new String[] {t("list.side.any"), t("list.side.white"), t("list.side.black")});
+    private final JLabel count = new JLabel(" ");
+    private final JLabel positionNote = new JLabel("  " + t("list.positionActive"));
+    private Consumer<String> onFilter = text -> {};
+    private Runnable onPosition = () -> {};
+    private Runnable onShowAll = () -> {};
+    private IntConsumer onOpen = id -> {};
+    private Runnable onCopy = () -> {};
+    private Runnable onPaste = () -> {};
+    private SortBy sortedBy = SortBy.ID;
+    private boolean ascending = true;
+
+    public GameListPanel() {
+        super(new BorderLayout());
+        table.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        // Ctrl+C and Ctrl+V in the list mean whole games, not the text of the cells
+        table.getActionMap().put("copy", action(() -> onCopy.run()));
+        table.getActionMap().put("paste", action(() -> onPaste.run()));
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(t("list.copy")).addActionListener(e -> onCopy.run());
+        menu.add(t("list.paste")).addActionListener(e -> onPaste.run());
+        table.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                popup(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                popup(e);
+            }
+
+            private void popup(MouseEvent e) {
+                if (!e.isPopupTrigger()) {
+                    return;
+                }
+                int row = table.rowAtPoint(e.getPoint());
+                if (row >= 0 && !table.isRowSelected(row)) {
+                    table.setRowSelectionInterval(row, row);
+                }
+                menu.show(table, e.getX(), e.getY());
+            }
+        });
+        table.setFillsViewportHeight(true);
+        for (int i = 0; i < WIDTHS.length; i++) {
+            table.getColumnModel().getColumn(i).setPreferredWidth(WIDTHS[i]);
+        }
+        table.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int row = table.rowAtPoint(e.getPoint());
+                if (e.getClickCount() == 2 && row >= 0 && model.list != null) {
+                    onOpen.accept(model.list.id(row));
+                }
+            }
+        });
+        table.getTableHeader().addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int column = table.columnAtPoint(e.getPoint());
+                if (column >= 0 && SORT[column] != null && model.list != null) {
+                    ascending = sortedBy != SORT[column] || !ascending;
+                    sortedBy = SORT[column];
+                    try {
+                        model.setList(model.list.sorted(sortedBy, ascending));
+                    } catch (IOException | RuntimeException ex) {
+                        model.setList(null);
+                    }
+                }
+            }
+        });
+
+        JPanel bar = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 4));
+        bar.add(new JLabel(t("list.player")));
+        bar.add(filter);
+        side.setToolTipText(t("list.side.tip"));
+        bar.add(side);
+        JButton search = new JButton(t("list.search"));
+        JButton position = new JButton(t("list.position"));
+        position.setToolTipText(t("list.position.tip"));
+        JButton all = new JButton(t("list.showAll"));
+        bar.add(search);
+        bar.add(position);
+        bar.add(all);
+        bar.add(count);
+        bar.add(positionNote);
+        positionNote.setForeground(new java.awt.Color(0x1E6FB8));
+        positionNote.setVisible(false);
+        position.addActionListener(e -> onPosition.run());
+        filter.addActionListener(e -> onFilter.accept(filter.getText()));
+        search.addActionListener(e -> onFilter.accept(filter.getText()));
+        side.addActionListener(e -> {
+            if (!filter.getText().isBlank()) { // without a name the side changes nothing
+                onFilter.accept(filter.getText());
+            }
+        });
+        all.addActionListener(e -> {
+            filter.setText("");
+            side.setSelectedIndex(0); // after the text: this runs no search of its own then
+            onShowAll.run();
+        });
+        bar.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
+        add(bar, BorderLayout.NORTH);
+        add(new JScrollPane(table), BorderLayout.CENTER);
+    }
+
+    /** Called with the text of the player field when the user asks for a search. */
+    public void onFilter(Consumer<String> handler) {
+        this.onFilter = handler;
+    }
+
+    /** Called when the user asks for a position search. */
+    public void onPosition(Runnable handler) {
+        this.onPosition = handler;
+    }
+
+    /** Called when the user asks to drop all search conditions (the player field is already cleared). */
+    public void onShowAll(Runnable handler) {
+        this.onShowAll = handler;
+    }
+
+    /** Tells the user whether the list is restricted to games with a searched position. */
+    public void setPositionSearchActive(boolean active) {
+        positionNote.setVisible(active);
+    }
+
+    /** Called with the game id when a row is double-clicked. */
+    public void onOpen(IntConsumer handler) {
+        this.onOpen = handler;
+    }
+
+    /** Called when the user asks to copy the selected games (Ctrl+C or the list's menu). */
+    public void onCopy(Runnable handler) {
+        this.onCopy = handler;
+    }
+
+    /** Called when the user asks to paste games into this list's database. */
+    public void onPaste(Runnable handler) {
+        this.onPaste = handler;
+    }
+
+    private static javax.swing.Action action(Runnable r) {
+        return new javax.swing.AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                r.run();
+            }
+        };
+    }
+
+    JTable table() {
+        return table;
+    }
+
+    JTextField filterField() {
+        return filter;
+    }
+
+    /** The side the searched player is to have. */
+    public enum PlayerSide { ANY, WHITE, BLACK }
+
+    public PlayerSide playerSide() {
+        return PlayerSide.values()[side.getSelectedIndex()];
+    }
+
+    JComboBox<String> sideBox() {
+        return side;
+    }
+
+    public String filterText() {
+        return filter.getText();
+    }
+
+    /** Shows a search result (null: no database), in id order. */
+    public void setGames(GameList list) {
+        sortedBy = SortBy.ID;
+        ascending = true;
+        model.setList(list);
+        count.setText(list == null ? " " : t("list.count", list.size()));
+    }
+
+    /** The ids of the selected games, in the order of the list. */
+    public int[] selectedGames() {
+        if (model.list == null) {
+            return new int[0];
+        }
+        int[] rows = table.getSelectedRows();
+        int[] ids = new int[rows.length];
+        for (int i = 0; i < rows.length; i++) {
+            ids[i] = model.list.id(rows[i]);
+        }
+        return ids;
+    }
+
+    private static final class Model extends AbstractTableModel {
+        private static final int CACHE = 512;
+        private final String[] columns = columnNames();
+        GameList list;
+        /** The rows shown most recently: a table asks for every cell of a row separately. */
+        private final Map<Integer, GameInfo> cache = new LinkedHashMap<>(CACHE, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Integer, GameInfo> eldest) {
+                return size() > CACHE;
+            }
+        };
+
+        void setList(GameList list) {
+            this.list = list;
+            cache.clear();
+            fireTableDataChanged();
+        }
+
+        @Override
+        public int getRowCount() {
+            return list == null ? 0 : list.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return columns.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return columns[column];
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
+            GameInfo g = cache.get(row);
+            if (g == null) {
+                try {
+                    g = list.get(row);
+                } catch (IOException | RuntimeException e) {
+                    return "?";
+                }
+                cache.put(row, g);
+            }
+            return switch (column) {
+                case 0 -> g.id() + 1;
+                case 1 -> g.white();
+                case 2 -> g.whiteElo() == 0 ? "" : g.whiteElo();
+                case 3 -> g.black();
+                case 4 -> g.blackElo() == 0 ? "" : g.blackElo();
+                case 5 -> g.result() == cz.technecium.tabiya.db.Result.DRAW ? "½-½" : g.result().pgn();
+                case 6 -> g.date().replace(".??", "").replace("????", "");
+                case 7 -> g.event();
+                case 8 -> g.eco() == null ? "" : g.eco();
+                case 9 -> g.moveCount();
+                default -> (g.hasComments() ? "C" : "") + (g.hasVariations() ? "V" : "");
+            };
+        }
+    }
+}

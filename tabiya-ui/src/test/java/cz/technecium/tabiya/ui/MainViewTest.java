@@ -1,0 +1,618 @@
+package cz.technecium.tabiya.ui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import cz.technecium.tabiya.db.ChessDatabase;
+import cz.technecium.tabiya.model.MoveNode;
+import java.awt.Font;
+import java.awt.Point;
+import java.awt.event.MouseEvent;
+import java.awt.image.BufferedImage;
+import java.nio.file.Path;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * Drives the main view the way a user would - mouse on the board, actions on the game - without
+ * opening a window. Skipped on machines where Java cannot render text at all (no fonts installed).
+ */
+class MainViewTest {
+    @TempDir
+    Path tmp;
+    private Path dir;
+    private static final cz.technecium.tabiya.engine.EngineConfig FAKE =
+            new cz.technecium.tabiya.engine.EngineConfig("Fake", "no-such-engine-program-xyz", 1, 16);
+
+    private MainView view;
+    private BoardPanel board;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        assumeTrue(canRenderText(), "no fonts available to Java on this machine");
+        cz.technecium.tabiya.Texts.setLanguage(java.util.Locale.ENGLISH); // the assertions quote English texts
+        dir = tmp.resolve("games.tby");
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.addGame("[White \"Karpov, Anatoly\"]\n[Black \"Kasparov, Garry\"]\n[Result \"0-1\"]\n\n"
+                    + "1. e4 c5 2. Nf3 e6 3. d4 cxd4 4. Nxd4 Nc6 0-1");
+        }
+        view = new MainView();
+        view.openDatabase(dir);
+        view.addNotify();
+        view.setSize(1280, 860);
+        view.validate();
+        board = view.board();
+    }
+
+    private static boolean canRenderText() {
+        try {
+            new BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).createGraphics()
+                    .getFontMetrics(new Font(Font.SANS_SERIF, Font.PLAIN, 12)).stringWidth("x");
+            return true;
+        } catch (RuntimeException | Error e) {
+            return false;
+        }
+    }
+
+    private Point center(String square) {
+        int sq = Math.min(board.getWidth(), board.getHeight()) / 8;
+        int ox = (board.getWidth() - sq * 8) / 2, oy = (board.getHeight() - sq * 8) / 2;
+        int file = square.charAt(0) - 'a', rank = square.charAt(1) - '1';
+        if (board.isFlipped()) {
+            return new Point(ox + (7 - file) * sq + sq / 2, oy + rank * sq + sq / 2);
+        }
+        return new Point(ox + file * sq + sq / 2, oy + (7 - rank) * sq + sq / 2);
+    }
+
+    private void mouse(int id, Point p) {
+        boolean drag = id == MouseEvent.MOUSE_DRAGGED;
+        board.dispatchEvent(new MouseEvent(board, id, 0, drag ? MouseEvent.BUTTON1_DOWN_MASK : 0, p.x, p.y, p.x, p.y,
+                1, false, drag ? MouseEvent.NOBUTTON : MouseEvent.BUTTON1));
+    }
+
+    private void drag(String from, String to) {
+        mouse(MouseEvent.MOUSE_PRESSED, center(from));
+        mouse(MouseEvent.MOUSE_DRAGGED, center(to));
+        mouse(MouseEvent.MOUSE_RELEASED, center(to));
+    }
+
+    private void click(String square) {
+        mouse(MouseEvent.MOUSE_PRESSED, center(square));
+        mouse(MouseEvent.MOUSE_RELEASED, center(square));
+    }
+
+    private String movetext() {
+        String pgn = view.tree().toPgn();
+        return pgn.substring(pgn.indexOf("\n\n") + 2).trim().replace('\n', ' ');
+    }
+
+    @Test
+    void enteringANewGameWithVariationsAndSavingIt() throws Exception {
+        drag("e2", "e4");
+        drag("e7", "e5");
+        click("g1");
+        click("f3"); // click the piece, then the square
+        drag("e4", "e6"); // not a legal move: nothing happens
+        drag("a2", "a3"); // not this side's turn: nothing happens
+        assertEquals("1. e4 e5 2. Nf3 *", movetext());
+        assertTrue(view.isDirty());
+
+        view.goBack();
+        view.goBack();
+        assertEquals("e4", view.current().san());
+        drag("c7", "c5"); // the game already continues with 1...e5: this becomes a variation
+        drag("g1", "f3");
+        assertEquals("1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *", movetext());
+
+        MoveNode c5 = view.current().parent();
+        view.setSymbol(c5, 5);
+        view.tree().setComments(c5, null, "The Sicilian.");
+        board.setFlipped(true);
+        drag("d7", "d6"); // the flipped board maps the mouse to the right squares
+        assertEquals("1. e4 e5 (1... c5!? {The Sicilian.} 2. Nf3 d6) 2. Nf3 *", movetext());
+
+        view.promote(view.current());
+        assertEquals("1. e4 c5!? {The Sicilian.} (1... e5 2. Nf3) 2. Nf3 d6 *", movetext());
+        view.deleteMove(view.current());
+        assertEquals("Nf3", view.current().san(), "after deleting the current move the view steps back");
+
+        assertEquals(-1, view.gameId());
+        assertTrue(view.saveGame());
+        assertFalse(view.isDirty());
+        assertEquals(1, view.gameId());
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals(2, db.gameCount());
+            assertEquals("The Sicilian.", db.game(1).moves().get(1).comment());
+            assertEquals("e5", db.game(1).moves().get(1).variations().get(0).moves().get(0).san());
+        }
+    }
+
+    @Test
+    void editingAnExistingGame() throws Exception {
+        view.openGame(0);
+        assertEquals(0, view.gameId());
+        drag("e2", "e4");
+        drag("c7", "c5"); // moves that are already in the game only walk along it
+        assertFalse(view.isDirty());
+        assertEquals("c5", view.current().san());
+
+        drag("b1", "c3"); // 2.Nc3 instead of 2.Nf3
+        assertTrue(view.isDirty());
+        assertEquals("1. e4 c5 2. Nf3 (2. Nc3) 2... e6 3. d4 cxd4 4. Nxd4 Nc6 0-1", movetext());
+        assertTrue(view.saveGame());
+        assertEquals(0, view.gameId(), "a new variation does not change which game it is");
+
+        view.goToEnd();
+        assertEquals("Nc3", view.current().san(), "End goes to the end of the line the view is in");
+        view.goToStart();
+        assertNull(view.current().san());
+        view.goForward();
+        view.goToEnd();
+        assertEquals("Nc6", view.current().san());
+        drag("f1", "b5"); // a move at the end of the main line changes the game itself
+        assertTrue(view.saveGame());
+        assertEquals(1, view.gameId(), "the edited game replaced the old one under a new id");
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals(1, db.gameCount());
+            assertEquals(9, db.game(1).plyCount());
+            assertEquals("Karpov, Anatoly", db.game(1).info().white());
+        }
+    }
+
+    private boolean press(java.awt.Component focused, int keyCode, int modifiers) {
+        return view.replayKey(new java.awt.event.KeyEvent(focused, java.awt.event.KeyEvent.KEY_PRESSED, 0, modifiers,
+                keyCode, java.awt.event.KeyEvent.CHAR_UNDEFINED));
+    }
+
+    @Test
+    void arrowKeysReplayTheGameWhereverTheFocusIs() {
+        final int left = java.awt.event.KeyEvent.VK_LEFT, right = java.awt.event.KeyEvent.VK_RIGHT;
+        view.openGame(0);
+        assertTrue(press(board, right, 0));
+        assertEquals("e4", view.current().san());
+        // with the focus in the game list or on a button the arrows still replay
+        assertTrue(press(view.games().table(), right, 0));
+        assertEquals("c5", view.current().san());
+        assertTrue(press(view.games().table(), left, 0));
+        assertEquals("e4", view.current().san());
+        assertTrue(press(view.games().table(), java.awt.event.KeyEvent.VK_END, 0));
+        assertEquals("Nc6", view.current().san());
+        assertTrue(press(board, java.awt.event.KeyEvent.VK_HOME, 0));
+        assertNull(view.current().san());
+        assertTrue(press(board, left, 0), "at the start the key is still taken, it just has nowhere to go");
+        assertNull(view.current().san());
+
+        // typing in the search field keeps its own arrow keys
+        assertFalse(press(view.games().filterField(), right, 0));
+        assertNull(view.current().san());
+        // other keys, key combinations and other windows are none of its business
+        assertFalse(press(view.games().table(), java.awt.event.KeyEvent.VK_DOWN, 0), "Down in the list moves the selection");
+        assertFalse(press(board, right, java.awt.event.KeyEvent.SHIFT_DOWN_MASK));
+        assertFalse(press(new javax.swing.JButton("in a dialog"), right, 0));
+        assertFalse(view.replayKey(new java.awt.event.KeyEvent(board, java.awt.event.KeyEvent.KEY_RELEASED, 0, 0,
+                right, java.awt.event.KeyEvent.CHAR_UNDEFINED)));
+        assertNull(view.current().san());
+    }
+
+    @Test
+    void positionSearchListsTheGamesAndOpensThemAtThePosition() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.addGame("[White \"Morphy, Paul\"]\n[Black \"Anderssen, Adolf\"]\n\n1. e4 e5 2. Nf3 Nc6 *");
+            db.addGame("[White \"Kasparov, Garry\"]\n[Black \"Anand, Viswanathan\"]\n\n1. Nf3 c5 2. e4 e6 *"); // transposes
+        }
+        view.openDatabase(dir);
+        javax.swing.JTable table = view.games().table();
+        assertEquals(3, table.getRowCount());
+
+        // the user plays the position out on the main board and searches for it from there
+        drag("e2", "e4");
+        drag("c7", "c5");
+        drag("g1", "f3");
+        PositionEditor editor = new PositionEditor(view.current().board());
+        assertNull(editor.problem());
+        assertEquals("rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 0 1", editor.fen());
+        view.searchPosition(editor.fen());
+        assertEquals(2, table.getRowCount());
+        assertEquals("Karpov, Anatoly", table.getValueAt(0, 1));
+        assertEquals("Kasparov, Garry", table.getValueAt(1, 1));
+
+        // the player field narrows the same search further
+        view.games().filterField().setText("anand");
+        view.games().filterField().postActionEvent();
+        assertEquals(1, table.getRowCount());
+        view.games().filterField().setText("");
+        view.games().filterField().postActionEvent();
+        assertEquals(2, table.getRowCount());
+
+        // a game opened from the result shows the searched position, not move one
+        java.lang.reflect.Field dirty = MainView.class.getDeclaredField("dirty");
+        dirty.setAccessible(true);
+        dirty.set(view, false); // the moves played above are not worth a save prompt in this test
+        view.openGame(2);
+        assertEquals("e4", view.current().san(), "in this game the position arises after 2.e4");
+        assertEquals(3, plyOf(view.current()));
+        view.openGame(0);
+        assertEquals("Nf3", view.current().san());
+
+        view.searchPosition(null);
+        assertEquals(3, table.getRowCount());
+    }
+
+    private static int plyOf(MoveNode node) {
+        int ply = 0;
+        for (MoveNode n = node; !n.isRoot(); n = n.parent()) {
+            ply++;
+        }
+        return ply;
+    }
+
+    @Test
+    void settingUpAPosition() {
+        PositionEditor editor = new PositionEditor(cz.technecium.tabiya.db.chess.Board.start());
+        assertEquals("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", editor.fen());
+
+        editor.clear();
+        assertEquals("8/8/8/8/8/8/8/8 w - - 0 1", editor.fen());
+        assertTrue(editor.problem().contains("king"));
+
+        final int black = cz.technecium.tabiya.db.chess.Board.BLACK;
+        editor.selectTool(cz.technecium.tabiya.db.chess.Board.KING);
+        editor.click(4); // e1
+        editor.selectTool(cz.technecium.tabiya.db.chess.Board.KING | black);
+        editor.click(60); // e8
+        editor.selectTool(cz.technecium.tabiya.db.chess.Board.ROOK);
+        editor.click(0); // a1
+        editor.click(8); // a2
+        editor.click(8); // the same piece again takes it off
+        assertEquals("4k3/8/8/8/8/8/8/R3K3 w - - 0 1", editor.fen());
+        assertNull(editor.problem());
+
+        editor.drag(0, 56); // the rook to a8: it now checks the king of the side not to move
+        assertEquals("R3k3/8/8/8/8/8/8/4K3 w - - 0 1", editor.fen());
+        assertTrue(editor.problem().contains("in check"));
+        editor.drag(56, -1); // dragged off the board
+        assertEquals("4k3/8/8/8/8/8/8/4K3 w - - 0 1", editor.fen());
+
+        editor.selectTool(cz.technecium.tabiya.db.chess.Board.PAWN);
+        editor.click(3); // a pawn on d1
+        assertTrue(editor.problem().contains("pawn"));
+        editor.selectTool(0);
+        editor.click(3); // the eraser
+        assertNull(editor.problem());
+
+        // a pasted FEN fills the board and the controls; a broken one changes nothing
+        editor.setFen("r3k2r/8/8/3pP3/8/8/8/R3K2R w Kq d6 5 20");
+        assertEquals("r3k2r/8/8/3pP3/8/8/8/R3K2R w Kq d6 0 1", editor.fen());
+        editor.setFen("not a fen");
+        assertEquals("r3k2r/8/8/3pP3/8/8/8/R3K2R w Kq d6 0 1", editor.fen());
+    }
+
+    @Test
+    void upAndDownSwitchBetweenVariations() throws Exception {
+        final int up = java.awt.event.KeyEvent.VK_UP, down = java.awt.event.KeyEvent.VK_DOWN,
+                left = java.awt.event.KeyEvent.VK_LEFT, right = java.awt.event.KeyEvent.VK_RIGHT;
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.addGame("1. e4 e5 (1... c5 2. Nf3 (2. c3 d5) 2... d6) (1... e6 2. d4) 2. Nf3 Nc6 *");
+        }
+        view.openDatabase(dir);
+        view.openGame(1);
+        press(board, right, 0);
+        assertTrue(press(board, down, 0), "1.e4 has no alternative: the key is taken but nothing moves");
+        assertEquals("e4", view.current().san());
+
+        press(board, right, 0);
+        assertEquals("e5", view.current().san());
+        press(board, down, 0);
+        assertEquals("c5", view.current().san(), "first alternative to 1...e5");
+        press(board, down, 0);
+        assertEquals("e6", view.current().san(), "second alternative");
+        press(board, down, 0);
+        assertEquals("e6", view.current().san(), "no further alternative");
+        press(board, up, 0);
+        assertEquals("c5", view.current().san());
+
+        // Right continues inside the variation, where Down finds the nested one
+        press(board, right, 0);
+        assertEquals("Nf3", view.current().san());
+        press(board, down, 0);
+        assertEquals("c3", view.current().san());
+        press(board, right, 0);
+        assertEquals("d5", view.current().san());
+        press(board, left, 0);
+        press(board, up, 0);
+        assertEquals("Nf3", view.current().san());
+        press(board, left, 0);
+        press(board, up, 0);
+        assertEquals("e5", view.current().san(), "back on the main line");
+        press(board, up, 0);
+        assertEquals("e5", view.current().san());
+        assertFalse(view.isDirty(), "walking around changes nothing");
+
+        assertFalse(press(view.games().table(), up, 0), "in the game list Up and Down move the selection");
+        assertFalse(press(view.games().filterField(), down, 0));
+    }
+
+    /** Lets queued Swing events run, then checks the condition; engines answer from another process. */
+    private static void await(java.util.function.BooleanSupplier condition, String what) throws Exception {
+        long end = System.currentTimeMillis() + 10_000;
+        while (true) {
+            boolean[] ok = new boolean[1];
+            javax.swing.SwingUtilities.invokeAndWait(() -> ok[0] = condition.getAsBoolean());
+            if (ok[0]) {
+                return;
+            }
+            assertTrue(System.currentTimeMillis() < end, "timed out waiting for " + what);
+            Thread.sleep(20);
+        }
+    }
+
+    @Test
+    void kibitzerAnalysesThePositionOnTheBoard() throws Exception {
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        try {
+            assertFalse(kibitzer.isRunning());
+            assertEquals("Engine off", kibitzer.infoText());
+            kibitzer.startEngine(cz.technecium.tabiya.engine.FakeEngine.command());
+            // the fake engine "recommends" the first legal moves and calls the first line +0.30 for the side to move
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis of the start position");
+            assertTrue(kibitzer.infoText().startsWith("depth "), kibitzer.infoText());
+            assertTrue(kibitzer.isRunning());
+
+            // a move on the board: the analysis follows, and the score is shown from White's side
+            javax.swing.SwingUtilities.invokeAndWait(() -> drag("e2", "e4"));
+            await(() -> kibitzer.text().startsWith("-0.30   1... a5 "), "analysis after 1.e4");
+
+            // arrow keys too
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis back at the start");
+
+            // pausing stops the updates; resuming picks up the current position
+            javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.setRunning(false));
+            await(() -> kibitzer.infoText().contains("paused"), "pause");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.goForward();
+                kibitzer.setRunning(true);
+            });
+            await(() -> kibitzer.text().startsWith("-0.30   1... a5 "), "analysis after resuming");
+        } finally {
+            view.shutdown();
+        }
+    }
+
+    @Test
+    void severalKibitzersFollowTheBoardSideBySide() throws Exception {
+        KibitzerArea area = view.kibitzers();
+        assertEquals(KibitzerArea.EMPTY_HEIGHT, area.wantedHeight());
+        KibitzerPanel first = area.add(FAKE);
+        KibitzerPanel second = area.add(new cz.technecium.tabiya.engine.EngineConfig("Other", "x", 2, 64));
+        assertEquals(java.util.List.of(first, second), area.kibitzers());
+        assertEquals(2 * KibitzerArea.KIBITZER_HEIGHT, area.wantedHeight());
+        assertEquals("Other", second.config().name());
+        try {
+            first.startEngine(cz.technecium.tabiya.engine.FakeEngine.command());
+            second.startEngine(cz.technecium.tabiya.engine.FakeEngine.command());
+            await(() -> first.text().startsWith("+0.30   1. Na3 ") && second.text().startsWith("+0.30   1. Na3 "), "both analyse");
+            assertTrue(area.anyRunning());
+            javax.swing.SwingUtilities.invokeAndWait(() -> drag("e2", "e4"));
+            await(() -> first.text().startsWith("-0.30   1... a5 ") && second.text().startsWith("-0.30   1... a5 "), "both follow");
+
+            javax.swing.SwingUtilities.invokeAndWait(() -> area.setAllRunning(false));
+            assertFalse(first.isRunning() || second.isRunning());
+            assertFalse(area.anyRunning());
+
+            // a kibitzer opened later starts from the position on the board
+            KibitzerPanel third = area.add(FAKE);
+            third.startEngine(cz.technecium.tabiya.engine.FakeEngine.command());
+            await(() -> third.text().startsWith("-0.30   1... a5 "), "the late one sees the current position");
+
+            javax.swing.SwingUtilities.invokeAndWait(area::closeAll);
+            assertTrue(area.kibitzers().isEmpty());
+            assertEquals(KibitzerArea.EMPTY_HEIGHT, area.wantedHeight());
+        } finally {
+            view.shutdown();
+        }
+    }
+
+    @Test
+    void aboutNamesTheCopyrightHolder() {
+        java.util.List<String> texts = new java.util.ArrayList<>();
+        collectLabels(AboutDialog.content(), texts);
+        assertTrue(texts.contains("Tabiya"), texts.toString());
+        assertTrue(texts.contains("Copyright \u00a9 2026 masodj@centrum.cz"), texts.toString());
+    }
+
+    private static void collectLabels(java.awt.Container in, java.util.List<String> texts) {
+        for (java.awt.Component c : in.getComponents()) {
+            if (c instanceof javax.swing.JLabel label && label.getText() != null) {
+                texts.add(label.getText());
+            } else if (c instanceof java.awt.Container inner) {
+                collectLabels(inner, texts);
+            }
+        }
+    }
+
+    @Test
+    void engineSettings() {
+        assertEquals("Give the engine a name.", EngineDialog.problem(" ", "x"));
+        assertTrue(EngineDialog.problem("Stockfish", "/no/such/program").contains("not a program"));
+        String java = ProcessHandle.current().info().command().orElse(null);
+        if (java != null) {
+            assertNull(EngineDialog.problem("Java", java));
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> EngineDialog.probe("/no/such/program"));
+        }
+        assertTrue(EngineDialog.describe(new cz.technecium.tabiya.engine.EngineConfig("Stockfish 17", "/opt/sf", 4, 256))
+                .startsWith("Stockfish 17   ·   threads 4, hash 256 MB"));
+    }
+
+    @Test
+    void kibitzerReportsAnEngineThatCannotStart() throws Exception {
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        kibitzer.startEngine(java.util.List.of("no-such-engine-program-xyz"));
+        await(() -> kibitzer.infoText().startsWith("The engine could not be started"), "the failure message");
+        assertFalse(kibitzer.isRunning());
+    }
+
+    @Test
+    void engineLinesAsNotation() {
+        cz.technecium.tabiya.db.chess.Board start = cz.technecium.tabiya.db.chess.Board.start();
+        java.util.List<String> pv = java.util.List.of("e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5c6", "d7c6", "e1g1");
+        assertEquals("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. O-O", KibitzerPanel.san(start, pv, 20));
+        assertEquals("1. e4 e5 2. Nf3", KibitzerPanel.san(start, pv, 3));
+        assertEquals("1. e4", KibitzerPanel.san(start, java.util.List.of("e2e4", "e2e4"), 20), "stops at a move that is not legal");
+        cz.technecium.tabiya.db.chess.Board black = cz.technecium.tabiya.db.chess.Board.fromFen(
+                "8/5k2/8/8/8/8/p7/7K b - - 0 61");
+        assertEquals("61... a1=Q+ 62. Kh2", KibitzerPanel.san(black, java.util.List.of("a2a1q", "h1h2"), 20));
+
+        java.util.List<String> none = java.util.List.of("e2e4");
+        assertEquals("+0.35", KibitzerPanel.score(new cz.technecium.tabiya.engine.EngineLine(1, 20, 35, null, none, 0, 0), true));
+        assertEquals("-0.35", KibitzerPanel.score(new cz.technecium.tabiya.engine.EngineLine(1, 20, 35, null, none, 0, 0), false));
+        assertEquals("+12.00", KibitzerPanel.score(new cz.technecium.tabiya.engine.EngineLine(1, 20, -1200, null, none, 0, 0), false));
+        assertEquals("#3", KibitzerPanel.score(new cz.technecium.tabiya.engine.EngineLine(1, 20, null, 3, none, 0, 0), true));
+        assertEquals("#-3", KibitzerPanel.score(new cz.technecium.tabiya.engine.EngineLine(1, 20, null, 3, none, 0, 0), false));
+    }
+
+    @Test
+    void flippingTheBoardShowsItFromBlacksSide() {
+        assertFalse(board.isFlipped());
+        Point a1 = center("a1");
+        view.flipBoard();
+        assertTrue(board.isFlipped());
+        assertEquals(a1, center("h8"), "h8 is now where a1 was: bottom left");
+        drag("e2", "e4"); // moves are still entered on the squares the user sees
+        assertEquals("e4", view.current().san());
+        view.flipBoard();
+        assertFalse(board.isFlipped());
+        assertEquals("e4", view.current().san(), "flipping does not touch the game");
+    }
+
+    @Test
+    void theWholeWindowSpeaksCzechWhenAsked() throws Exception {
+        view.closeDatabase();
+        cz.technecium.tabiya.Texts.setLanguage(java.util.Locale.forLanguageTag("cs"));
+        try {
+            MainView czech = new MainView();
+            String[] title = {""};
+            czech.onTitle(t -> title[0] = t);
+            assertTrue(title[0].contains("žádná databáze") && title[0].contains("nová partie"), title[0]);
+            assertEquals("Motor je vypnutý", czech.kibitzers().add(FAKE).infoText());
+            assertEquals("Domů", ((javax.swing.JTabbedPane) czech.getComponent(0)).getTitleAt(0));
+            assertEquals("Komentování", ((javax.swing.JTabbedPane) czech.getComponent(0)).getTitleAt(1));
+
+            czech.openDatabase(dir);
+            assertEquals("Bílý", czech.games().table().getColumnName(1));
+            assertEquals("Turnaj", czech.games().table().getColumnName(7));
+            czech.addNotify();
+            czech.setSize(1280, 860);
+            czech.validate();
+            assertTrue(title[0].contains("games.tby"), title[0]);
+            czech.openGame(0);
+            assertTrue(title[0].endsWith("partie 1"), title[0]);
+            assertEquals("Datum musí vypadat jako 2024.05.17, 2024.05.?? nebo 2024.", GameDataDialog.problem("17.5.2024", "", "", ""));
+            PositionEditor editor = new PositionEditor(czech.current().board());
+            editor.clear();
+            assertEquals("Každá strana musí mít právě jednoho krále.", editor.problem());
+            assertEquals("Zrušit", javax.swing.UIManager.get("OptionPane.cancelButtonText"));
+            czech.closeDatabase();
+            czech.removeNotify();
+        } finally {
+            cz.technecium.tabiya.Texts.setLanguage(java.util.Locale.ENGLISH);
+        }
+        assertEquals("Cancel", javax.swing.UIManager.get("OptionPane.cancelButtonText"));
+    }
+
+    @Test
+    void gamesAreCopiedBetweenDatabasesInTabs() throws Exception {
+        Path other = tmp.resolve("other.tby");
+        ChessDatabase.create(other).close();
+        String[] title = {""};
+        view.onTitle(t -> title[0] = t);
+        view.openGame(0);
+        view.openDatabase(other);
+        assertEquals(2, view.databaseTabs().getTabCount());
+        assertEquals("other.tby", view.databaseTabs().getTitleAt(1));
+        assertEquals(other, view.databasePath(), "a newly opened database comes to the front");
+        assertEquals(0, view.gameId(), "the game in the editor stays");
+        assertTrue(title[0].contains("games.tby"), "the title names the database of the game: " + title[0]);
+        assertEquals(0, view.games().table().getRowCount());
+
+        view.openDatabase(dir);
+        assertEquals(2, view.databaseTabs().getTabCount(), "an open database is not opened twice");
+        assertEquals(dir, view.databasePath());
+        view.games().table().setRowSelectionInterval(0, 0);
+        String pgn = view.selectionAsPgn();
+        assertTrue(pgn.contains("[White \"Karpov, Anatoly\"]") && pgn.contains("4. Nxd4 Nc6 0-1"), pgn);
+
+        assertTrue(view.select(other));
+        assertEquals(2, view.pasteGames(pgn + pgn).imported());
+        assertEquals(2, view.games().table().getRowCount());
+        assertEquals("Kasparov, Garry", view.games().table().getValueAt(1, 3));
+        view.games().table().clearSelection();
+        assertTrue(view.selectionAsPgn().contains("Karpov"), "without a selection the game in the editor is copied");
+
+        assertTrue(view.saveGame(), "a game from the first database is saved back there, whichever tab is chosen");
+        assertEquals(0, view.gameId());
+        assertEquals(dir, view.gameDatabasePath());
+        assertEquals(java.util.List.of(dir, other), view.databasePaths());
+
+        view.closeDatabase();
+        assertEquals(0, view.databaseTabs().getTabCount());
+        assertNull(view.databasePath());
+        assertEquals(-1, view.gameId(), "the game went with its database");
+        try (ChessDatabase first = ChessDatabase.open(dir); ChessDatabase second = ChessDatabase.open(other)) {
+            assertEquals(1, first.gameCount());
+            assertEquals(2, second.gameCount());
+            assertEquals(first.game(0).pgn(), second.game(1).pgn());
+        }
+    }
+
+    @Test
+    void playerSearchCanBeLimitedToOneColour() {
+        GameListPanel list = view.games();
+        list.filterField().setText("karpov");
+        list.filterField().postActionEvent();
+        assertEquals(1, list.table().getRowCount());
+        list.sideBox().setSelectedIndex(2); // as Black: choosing it searches again
+        assertEquals(0, list.table().getRowCount(), "Karpov has White in the only game");
+        list.sideBox().setSelectedIndex(1);
+        assertEquals(1, list.table().getRowCount());
+        list.filterField().setText("kasparov");
+        list.filterField().postActionEvent();
+        assertEquals(0, list.table().getRowCount());
+        list.sideBox().setSelectedIndex(0);
+        assertEquals(1, list.table().getRowCount());
+    }
+
+    @Test
+    void paintsWithoutErrors() {
+        view.openGame(0);
+        view.goToEnd();
+        view.validate();
+        BufferedImage image = new BufferedImage(1280, 860, BufferedImage.TYPE_INT_RGB);
+        view.paint(image.createGraphics());
+        // the board's light and dark squares are there
+        int sq = Math.min(board.getWidth(), board.getHeight()) / 8;
+        Point boardAt = javax.swing.SwingUtilities.convertPoint(board, center("h1"), view);
+        Point darkAt = javax.swing.SwingUtilities.convertPoint(board, center("h4"), view);
+        assertEquals(0xF0D9B5, image.getRGB(boardAt.x + sq / 2 - 3, boardAt.y - sq / 2 + 3) & 0xFFFFFF, "h1 is a light square");
+        assertEquals(0xB58863, image.getRGB(darkAt.x + sq / 2 - 3, darkAt.y - sq / 2 + 3) & 0xFFFFFF, "h4 is a dark square");
+    }
+
+    @Test
+    void gameDataValidation() {
+        assertNull(GameDataDialog.problem("2024.05.17", "2700", "", "B33"));
+        assertNull(GameDataDialog.problem("2024.??.??", "", "", ""));
+        assertNull(GameDataDialog.problem("2024", "", "", "c41"));
+        assertNull(GameDataDialog.problem("", "", "", ""));
+        assertTrue(GameDataDialog.problem("17.5.2024", "", "", "").contains("date"));
+        assertTrue(GameDataDialog.problem("", "strong", "", "").contains("Elo"));
+        assertTrue(GameDataDialog.problem("", "", "", "Z99").contains("ECO"));
+    }
+}
