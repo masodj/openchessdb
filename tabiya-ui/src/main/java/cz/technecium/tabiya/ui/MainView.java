@@ -3,6 +3,7 @@ package cz.technecium.tabiya.ui;
 import static cz.technecium.tabiya.Texts.t;
 
 import cz.technecium.tabiya.Texts;
+import cz.technecium.tabiya.Theme;
 import cz.technecium.tabiya.db.ChessDatabase;
 import cz.technecium.tabiya.db.Game;
 import cz.technecium.tabiya.db.GameFilter;
@@ -293,9 +294,6 @@ public final class MainView extends JPanel {
                 .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
                         this::toggleKibitzers)
                 .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), this::manageEngines);
-        home.group(t("group.settings"))
-                .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
-                .button(t("action.about"), Ribbon.Glyph.ABOUT, t("action.about.tip"), () -> AboutDialog.show(window()));
         Ribbon.Tab annotate = ribbon.tab(t("ribbon.annotate"));
         annotate.group(t("group.text"))
                 .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), () -> editComment(current));
@@ -309,6 +307,13 @@ public final class MainView extends JPanel {
         annotate.group(t("group.variation"))
                 .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), () -> promote(current))
                 .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), () -> deleteMove(current));
+        // a tab of its own: the Home tab has no room left for it in a window of ordinary width
+        Ribbon.Tab settings = ribbon.tab(t("ribbon.settings"));
+        settings.group(t("group.appearance"))
+                .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
+                .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme);
+        settings.group(t("group.application"))
+                .button(t("action.about"), Ribbon.Glyph.ABOUT, t("action.about.tip"), () -> AboutDialog.show(window()));
         return ribbon;
     }
 
@@ -421,6 +426,10 @@ public final class MainView extends JPanel {
     private DatabaseTab active() {
         int i = databases.getSelectedIndex();
         return i < 0 || i >= open.size() ? null : open.get(i);
+    }
+
+    NotationPane notation() {
+        return notation;
     }
 
     KibitzerArea kibitzers() {
@@ -867,6 +876,25 @@ public final class MainView extends JPanel {
     /** The id of the game in the editor, or -1 if it is not in the database. */
     public int openGameId() {
         return gameId;
+    }
+
+    /** Switches between the light and the dark look; nothing else changes, the game and the kibitzers stay. */
+    void toggleTheme() {
+        Theme.save(Theme.isDark() ? Theme.LIGHT : Theme.DARK);
+        themeChanged();
+    }
+
+    /** Brings the parts with colours of their own in line with the theme that is on now. */
+    public void themeChanged() {
+        if (window() == null) {
+            SwingUtilities.updateComponentTreeUI(this); // not in a window: the look and feel does not know of it
+        }
+        for (DatabaseTab tab : open) {
+            SwingUtilities.updateComponentTreeUI(tab.games); // also the lists of the tabs that are not showing
+        }
+        notation.themeChanged();
+        notation.showGame(tree, current);
+        repaint();
     }
 
     private void chooseLanguage() {

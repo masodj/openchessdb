@@ -100,7 +100,7 @@ public final class KibitzerPanel extends JPanel {
         scroll.setBorder(BorderFactory.createEmptyBorder());
         add(bar, BorderLayout.NORTH);
         add(scroll, BorderLayout.CENTER);
-        setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, javax.swing.UIManager.getColor("Separator.foreground")));
+        setBorder(cz.technecium.tabiya.Theme.topLine());
     }
 
     /** The position to analyse from now on. */

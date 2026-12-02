@@ -1,5 +1,6 @@
 package cz.technecium.tabiya.ui;
 
+import cz.technecium.tabiya.Theme;
 import cz.technecium.tabiya.model.GameTree;
 import cz.technecium.tabiya.model.MoveNode;
 import java.awt.Color;
@@ -47,8 +48,7 @@ public final class NotationPane extends JTextPane {
     private final SimpleAttributeSet mainStyle = new SimpleAttributeSet();
     private final SimpleAttributeSet variationStyle = new SimpleAttributeSet();
     private final SimpleAttributeSet commentStyle = new SimpleAttributeSet();
-    private final DefaultHighlighter.DefaultHighlightPainter currentPainter =
-            new DefaultHighlighter.DefaultHighlightPainter(new Color(0xFFD866));
+    private DefaultHighlighter.DefaultHighlightPainter currentPainter;
     private final List<Span> spans = new ArrayList<>();
     private Listener listener;
     private Object currentTag;
@@ -57,12 +57,9 @@ public final class NotationPane extends JTextPane {
     public NotationPane() {
         setEditable(false);
         setFocusable(false);
-        Color paper = javax.swing.UIManager.getColor("List.background");
-        setBackground(paper != null ? paper : Color.WHITE); // a read-only text pane would otherwise look disabled
         StyleConstants.setBold(mainStyle, true);
-        StyleConstants.setForeground(variationStyle, new Color(0x4A5A78));
-        StyleConstants.setForeground(commentStyle, new Color(0x1E7A46));
         StyleConstants.setItalic(commentStyle, true);
+        themeChanged();
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -76,6 +73,18 @@ public final class NotationPane extends JTextPane {
                 }
             }
         });
+    }
+
+    /**
+     * Takes the colours of the theme that is on now. Text already laid out keeps its colours, so
+     * {@link #showGame} has to follow.
+     */
+    public void themeChanged() {
+        Color paper = javax.swing.UIManager.getColor("List.background");
+        setBackground(paper != null ? paper : Color.WHITE); // a read-only text pane would otherwise look disabled
+        StyleConstants.setForeground(variationStyle, Theme.variation());
+        StyleConstants.setForeground(commentStyle, Theme.comment());
+        currentPainter = new DefaultHighlighter.DefaultHighlightPainter(Theme.currentMove());
     }
 
     public void setListener(Listener listener) {

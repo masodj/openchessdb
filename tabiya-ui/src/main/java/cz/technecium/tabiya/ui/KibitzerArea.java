@@ -8,7 +8,6 @@ import java.awt.BorderLayout;
 import java.awt.GridLayout;
 import java.util.ArrayList;
 import java.util.List;
-import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 
@@ -26,7 +25,7 @@ public final class KibitzerArea extends JPanel {
     public KibitzerArea() {
         super(new BorderLayout());
         none.setEnabled(false);
-        setBorder(BorderFactory.createMatteBorder(1, 0, 0, 0, javax.swing.UIManager.getColor("Separator.foreground")));
+        setBorder(cz.technecium.tabiya.Theme.topLine());
         add(none, BorderLayout.CENTER);
     }
 

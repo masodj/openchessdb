@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME
     }
 
     Ribbon() {
@@ -73,12 +73,10 @@ final class Ribbon extends JTabbedPane {
 
         private Group(String caption) {
             super(new BorderLayout(0, 0));
-            JLabel label = new JLabel(caption, SwingConstants.CENTER);
+            // faded, in whatever that means in the theme of the moment
+            JLabel label = cz.technecium.tabiya.Theme.label(caption, () -> UIManager.getColor("Label.disabledForeground"));
+            label.setHorizontalAlignment(SwingConstants.CENTER);
             label.setFont(label.getFont().deriveFont(label.getFont().getSize2D() - 1.5f));
-            Color faded = UIManager.getColor("Label.disabledForeground");
-            if (faded != null) {
-                label.setForeground(faded);
-            }
             add(buttons, BorderLayout.CENTER);
             add(label, BorderLayout.SOUTH);
         }
@@ -108,7 +106,6 @@ final class Ribbon extends JTabbedPane {
 
     private static final class GlyphIcon implements Icon {
         private static final int SIZE = 28;
-        private static final Color INK = new Color(0x3A4A66), ACCENT = new Color(0x2F7D4F), WARN = new Color(0xB3402E);
         private final Glyph glyph;
         private final String symbol;
 
@@ -129,6 +126,9 @@ final class Ribbon extends JTabbedPane {
 
         @Override
         public void paintIcon(Component c, Graphics graphics, int x, int y) {
+            // asked for at every paint, so the pictures follow a change of theme
+            final Color INK = cz.technecium.tabiya.Theme.ink(), ACCENT = cz.technecium.tabiya.Theme.accent(),
+                    WARN = cz.technecium.tabiya.Theme.warning();
             Graphics2D g = (Graphics2D) graphics.create();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
@@ -257,6 +257,11 @@ final class Ribbon extends JTabbedPane {
                     g.draw(new Line2D.Double(12, 11, 12, 16.5));
                     g.fill(new Ellipse2D.Double(11, 6.8, 2, 2));
                 }
+                case THEME -> { // a crescent moon
+                    java.awt.geom.Area moon = new java.awt.geom.Area(new Ellipse2D.Double(4, 4, 16, 16));
+                    moon.subtract(new java.awt.geom.Area(new Ellipse2D.Double(9.5, 2, 14, 14)));
+                    g.draw(moon);
+                }
                 case CUT -> {
                     g.setColor(WARN);
                     g.draw(new Line2D.Double(6, 6, 18, 18));
@@ -290,7 +295,7 @@ final class Ribbon extends JTabbedPane {
 
         private static void plus(Graphics2D g, double cx, double cy) {
             Color before = g.getColor();
-            g.setColor(ACCENT);
+            g.setColor(cz.technecium.tabiya.Theme.accent());
             g.draw(new Line2D.Double(cx - 3, cy, cx + 3, cy));
             g.draw(new Line2D.Double(cx, cy - 3, cx, cy + 3));
             g.setColor(before);

@@ -1,6 +1,5 @@
 package cz.technecium.tabiya;
 
-import com.formdev.flatlaf.FlatLightLaf;
 import cz.technecium.tabiya.db.ChessDatabase;
 import static cz.technecium.tabiya.Texts.t;
 
@@ -40,7 +39,7 @@ public final class Tabiya {
     }
 
     private static void start(String[] args) {
-        FlatLightLaf.setup();
+        Theme.apply(Theme.load());
         Texts.setLanguage(Texts.language()); // again, now that the look and feel is in place: dialog button texts
         // the databases of the last session again, and the one named on the command line in front
         List<Path> databases = new ArrayList<>(rememberedDatabases());

@@ -422,6 +422,48 @@ class MainViewTest {
     }
 
     @Test
+    void darkModeSwitchesInPlace() throws Exception {
+        cz.technecium.tabiya.Theme.apply(cz.technecium.tabiya.Theme.LIGHT);
+        view.themeChanged();
+        view.openGame(0);
+        view.goForward();
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        BufferedImage light = new BufferedImage(1280, 860, BufferedImage.TYPE_INT_RGB);
+        view.paint(light.createGraphics());
+        try {
+            cz.technecium.tabiya.Theme.apply(cz.technecium.tabiya.Theme.DARK);
+            view.themeChanged();
+            view.validate();
+            assertTrue(cz.technecium.tabiya.Theme.isDark());
+            assertEquals("e4", view.current().san(), "the game and the place in it stay");
+            assertEquals(0, view.gameId());
+            assertEquals(java.util.List.of(kibitzer), view.kibitzers().kibitzers(), "the kibitzers stay");
+            assertEquals(1, view.games().table().getRowCount());
+
+            BufferedImage dark = new BufferedImage(1280, 860, BufferedImage.TYPE_INT_RGB);
+            view.paint(dark.createGraphics());
+            // the window's background, the notation and the game list are dark now; the board keeps its colours
+            Point notation = javax.swing.SwingUtilities.convertPoint(view.notation(), view.notation().getWidth() - 20, view.notation().getHeight() - 20, view);
+            Point list = javax.swing.SwingUtilities.convertPoint(view.games().table(), 300, view.games().table().getHeight() - 10, view);
+            for (Point p : new Point[] {new Point(640, 100), notation, list}) {
+                assertTrue(brightness(light.getRGB(p.x, p.y)) > 200, "light at " + p);
+                assertTrue(brightness(dark.getRGB(p.x, p.y)) < 90, "dark at " + p);
+            }
+            int sq = Math.min(board.getWidth(), board.getHeight()) / 8;
+            Point h1 = javax.swing.SwingUtilities.convertPoint(board, center("h1"), view);
+            assertEquals(0xF0D9B5, dark.getRGB(h1.x + sq / 2 - 3, h1.y - sq / 2 + 3) & 0xFFFFFF);
+            assertTrue(brightness(cz.technecium.tabiya.Theme.comment().getRGB()) > brightness(0x1E7A46), "text colours are lighter on dark");
+        } finally {
+            cz.technecium.tabiya.Theme.apply(cz.technecium.tabiya.Theme.LIGHT);
+            view.themeChanged();
+        }
+    }
+
+    private static int brightness(int rgb) {
+        return ((rgb >> 16 & 0xFF) + (rgb >> 8 & 0xFF) + (rgb & 0xFF)) / 3;
+    }
+
+    @Test
     void aboutNamesTheCopyrightHolder() {
         java.util.List<String> texts = new java.util.ArrayList<>();
         collectLabels(AboutDialog.content(), texts);

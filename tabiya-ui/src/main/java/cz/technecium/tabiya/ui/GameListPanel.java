@@ -47,7 +47,7 @@ public final class GameListPanel extends JPanel {
     private final JComboBox<String> side = new JComboBox<>(
             new String[] {t("list.side.any"), t("list.side.white"), t("list.side.black")});
     private final JLabel count = new JLabel(" ");
-    private final JLabel positionNote = new JLabel("  " + t("list.positionActive"));
+    private final JLabel positionNote = cz.technecium.tabiya.Theme.label("  " + t("list.positionActive"), cz.technecium.tabiya.Theme::note);
     private Consumer<String> onFilter = text -> {};
     private Runnable onPosition = () -> {};
     private Runnable onShowAll = () -> {};
@@ -131,7 +131,6 @@ public final class GameListPanel extends JPanel {
         bar.add(all);
         bar.add(count);
         bar.add(positionNote);
-        positionNote.setForeground(new java.awt.Color(0x1E6FB8));
         positionNote.setVisible(false);
         position.addActionListener(e -> onPosition.run());
         filter.addActionListener(e -> onFilter.accept(filter.getText()));

@@ -52,7 +52,7 @@ final class PositionEditor extends JPanel {
     private final JCheckBox blackShort = new JCheckBox(t("pos.castle.blackShort")), blackLong = new JCheckBox(t("pos.castle.blackLong"));
     private final JComboBox<String> enPassant = new JComboBox<>(epFiles);
     private final JTextField fenField = new JTextField(34);
-    private final JLabel message = new JLabel(" ");
+    private final JLabel message = cz.technecium.tabiya.Theme.label(" ", cz.technecium.tabiya.Theme::warning);
     /** True while the controls are being filled from a position, so that they do not react to it. */
     private boolean loading;
 
@@ -122,7 +122,6 @@ final class PositionEditor extends JPanel {
         bottom.add(new JLabel(t("pos.fen")), BorderLayout.WEST);
         bottom.add(fenField, BorderLayout.CENTER);
         bottom.add(message, BorderLayout.SOUTH);
-        message.setForeground(new Color(0xB3261E));
 
         add(board, BorderLayout.CENTER);
         add(controls, BorderLayout.EAST);

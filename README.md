@@ -33,7 +33,7 @@ engines kibitz along.
   if you like, each with its own thread and hash settings.
 - **Open source.** MIT licensed, the database library included.
 - **Small and self-contained.** One dependency (the look and feel), no database server, no
-  installation of Java needed for the packaged application. English and Czech user interface.
+  installation of Java needed for the packaged application. English and Czech user interface, light and dark mode.
 
 ## Speed
 
@@ -75,7 +75,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar tabiya-ui/target/tabiya-ui-1.0.0.jar [database.tby]
+java -jar tabiya-ui/target/tabiya-ui-1.0.1.jar [database.tby]
 ```
 
 ## A short tour
