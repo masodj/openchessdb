@@ -16,6 +16,8 @@ import cz.technecium.tabiya.db.store.HeaderTable;
 import cz.technecium.tabiya.db.store.NameDictionary;
 import cz.technecium.tabiya.db.store.PgnImporter;
 import java.io.IOException;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
 import java.io.InputStreamReader;
 import java.io.Reader;
 import java.io.StringReader;
@@ -187,10 +189,11 @@ public final class ChessDatabase implements AutoCloseable {
     }
 
     /**
-     * Replaces a game with an edited version given as PGN text, and returns the id it has afterwards.
-     * If the main line and start position are unchanged - only tags, comments or variations were
-     * edited - the game keeps its id. Otherwise the old game is deleted and the new one gets a new id.
+     * Replaces a game with an edited version given as PGN text. The game keeps its id, whatever
+     * was edited - tags, comments, variations or the moves of the main line - and position search
+     * finds it by its new moves from then on.
      *
+     * @return the id of the game, which is the one passed in
      * @throws InvalidGameException if the text holds no game, or the game has an illegal move or a bad start position
      */
     public synchronized int replaceGame(int id, String pgn) throws IOException, InvalidGameException {
@@ -216,11 +219,15 @@ public final class ChessDatabase implements AutoCloseable {
                 && java.util.Objects.equals(GameCodec.startFen(oldRecord, plies), GameCodec.startFen(e.movesRecord(), plies));
         if (sameLine) {
             store.replace(id, e.header(), e.movesRecord());
+            store.commit();
         } else {
-            store.delete(id);
-            id = store.add(e.header(), e.movesRecord());
+            // other positions under the same id: the position index has to know, before and after
+            PositionIndex positions = index();
+            positions.gameWillChange(id);
+            store.replace(id, e.header(), e.movesRecord());
+            store.commit();
+            positions.gameChanged(id);
         }
-        store.commit();
         return id;
     }
 
@@ -244,6 +251,9 @@ public final class ChessDatabase implements AutoCloseable {
     /** The games matching the filter, in id order. */
     public synchronized GameList find(GameFilter f) throws IOException {
         checkOpen();
+        if (f.and != null) {
+            return new GameList(this, inBoth(find(f.withoutAnd()).ids(), find(f.and).ids()));
+        }
         HeaderTable t = store.headers();
         int[] candidates = f.fen == null ? null : index().lookup(Board.fromFen(f.fen).hash());
         int n = candidates == null ? t.count() : candidates.length;
@@ -251,33 +261,77 @@ public final class ChessDatabase implements AutoCloseable {
         BitSet black = matching(NameDictionary.PLAYER, f.black);
         BitSet either = matching(NameDictionary.PLAYER, f.player);
         BitSet event = matching(NameDictionary.EVENT, f.event);
-        boolean yearFilter = f.yearFrom != 0 || f.yearTo != Integer.MAX_VALUE;
-        int resultCode = f.result == null ? -1 : f.result.ordinal();
+        BitSet site = matching(NameDictionary.SITE, f.site);
+        boolean names = white != null || black != null;
+        boolean dates = f.hasDates(), elo = f.hasElo(), rounds = f.hasRounds(), moves = f.hasMoves();
 
         int[] out = new int[Math.min(n, 1 << 16)];
         int found = 0;
         for (int k = 0; k < n; k++) {
             int id = candidates == null ? k : candidates[k];
-            if (t.deleted(id)) continue;
-            if (white != null && !white.get(t.whiteId(id))) continue;
-            if (black != null && !black.get(t.blackId(id))) continue;
+            int flags = t.flags(id);
+            if ((flags & GameHeader.FLAG_DELETED) != 0 || (flags & f.flags) != f.flags) continue;
+            if (names) {
+                int w = t.whiteId(id), b = t.blackId(id);
+                boolean asGiven = (white == null || white.get(w)) && (black == null || black.get(b));
+                if (!asGiven && !(f.ignoreColours && (white == null || white.get(b)) && (black == null || black.get(w)))) continue;
+            }
             if (either != null && !either.get(t.whiteId(id)) && !either.get(t.blackId(id))) continue;
             if (event != null && !event.get(t.eventId(id))) continue;
-            if (yearFilter) {
-                int year = t.year(id);
-                if (year < f.yearFrom || year > f.yearTo) continue;
+            if (site != null && !site.get(t.siteId(id))) continue;
+            if (dates) {
+                int date = t.date(id);
+                if (date < f.dateFrom || date > f.dateTo) continue;
             }
             if (f.ecoFrom >= 0) {
                 int eco = t.eco(id);
                 if (eco < f.ecoFrom || eco > f.ecoTo) continue;
             }
-            if (resultCode >= 0 && t.result(id) != resultCode) continue;
+            if (f.results != 0 && (f.results & 1 << t.result(id)) == 0) continue;
+            if (elo && !eloMatches(f, t.whiteElo(id), t.blackElo(id))) continue;
+            if (moves) {
+                int plies = t.plyCount(id);
+                if (plies < f.pliesFrom || plies > f.pliesTo) continue;
+            }
+            if (rounds) { // last: in databases of earlier versions this may have to read the game
+                long round = roundOf(t, id);
+                if (round < f.roundFrom || round > f.roundTo) continue;
+            }
             if (found == out.length) {
                 out = Arrays.copyOf(out, (int) Math.min(n, out.length * 2L));
             }
             out[found++] = id;
         }
         return new GameList(this, found == out.length ? out : Arrays.copyOf(out, found));
+    }
+
+    /** The ids found in both of two ascending lists. */
+    private static int[] inBoth(int[] a, int[] b) {
+        int[] out = new int[Math.min(a.length, b.length)];
+        int n = 0;
+        for (int i = 0, k = 0; i < a.length && k < b.length;) {
+            if (a[i] < b[k]) {
+                i++;
+            } else if (a[i] > b[k]) {
+                k++;
+            } else {
+                out[n++] = a[i++];
+                k++;
+            }
+        }
+        return n == out.length ? out : Arrays.copyOf(out, n);
+    }
+
+    private static boolean eloMatches(GameFilter f, int white, int black) {
+        boolean w = white >= f.eloFrom && white <= f.eloTo, b = black >= f.eloFrom && black <= f.eloTo;
+        return switch (f.eloOf) {
+            case BOTH -> w && b;
+            case ONE -> w || b;
+            case AVERAGE -> {
+                int average = white == 0 ? black : black == 0 ? white : (white + black) / 2;
+                yield average >= f.eloFrom && average <= f.eloTo;
+            }
+        };
     }
 
     /** Ids of the dictionary entries that match the text (see {@link NameQuery}), or null for "no condition". */
@@ -340,6 +394,10 @@ public final class ChessDatabase implements AutoCloseable {
                 case WHITE_ELO -> t.whiteElo(id);
                 case BLACK_ELO -> t.blackElo(id);
                 case PLY_COUNT -> t.plyCount(id);
+                case ROUND -> {
+                    long round = roundOf(t, id);
+                    yield Math.min(round >>> 16, 0x7FFF) << 16 | (round & 0xFFFF); // the key has 31 bits
+                }
             };
             keyed[i] = (ascending ? key : Integer.MAX_VALUE - key) << 32 | id;
         }
@@ -380,12 +438,34 @@ public final class ChessDatabase implements AutoCloseable {
         return info(id, store.headers().get(checkId(id)));
     }
 
-    private GameInfo info(int id, GameHeader h) {
+    /**
+     * The round of a game as {@code round << 16 | subround}, 0 if unknown. Databases written
+     * before the header had a field for the sub-round hold a round like "3.2" only as a tag in the
+     * game's record; it is read from there, so that such databases need not be imported again.
+     */
+    private long roundOf(HeaderTable t, int id) throws IOException {
+        int round = t.round(id);
+        if (round != 0) {
+            return (long) round << 16 | t.subround(id);
+        }
+        MemorySegment moves = store.moves();
+        long offset = t.movesOffset(id);
+        int plies = t.plyCount(id);
+        if (!GameCodec.hasExtraTags(moves.get(ValueLayout.JAVA_BYTE, offset + plies))) {
+            return 0; // nearly always: no tags, no need to read the record
+        }
+        byte[] record = new byte[t.movesLen(id)];
+        MemorySegment.copy(moves, ValueLayout.JAVA_BYTE, offset, record, 0, record.length);
+        return GameHeader.parseRound(GameCodec.extraTag(record, plies, "Round")) & 0xFFFFFFFFL;
+    }
+
+    private GameInfo info(int id, GameHeader h) throws IOException {
         NameDictionary names = store.names();
+        long round = roundOf(store.headers(), id);
         return new GameInfo(id,
                 names.get(NameDictionary.PLAYER, h.whiteId()), names.get(NameDictionary.PLAYER, h.blackId()),
                 names.get(NameDictionary.EVENT, h.eventId()), names.get(NameDictionary.SITE, h.siteId()),
-                GameHeader.formatDate(h.date()), h.year(), h.round() == 0 ? "?" : Integer.toString(h.round()),
+                GameHeader.formatDate(h.date()), h.year(), GameHeader.formatRound((int) (round >>> 16), (int) (round & 0xFFFF)),
                 Result.values()[h.result() & 3], GameHeader.formatEco(h.eco()),
                 h.whiteElo(), h.blackElo(), h.plyCount(),
                 (h.flags() & GameHeader.FLAG_HAS_COMMENTS) != 0, (h.flags() & GameHeader.FLAG_HAS_VARIATIONS) != 0);

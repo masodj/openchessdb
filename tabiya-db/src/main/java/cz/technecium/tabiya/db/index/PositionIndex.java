@@ -57,6 +57,12 @@ public final class PositionIndex implements AutoCloseable {
     private int[] memIds = new int[1024];
     private int memLen;
     private int nextSeq = 1;
+    /**
+     * Games whose moves were replaced after they went into a segment. Their entries in the segments
+     * describe the old moves and are ignored; the positions of their current moves are kept in the
+     * memtable instead. Always ids below {@link #indexed}; emptied by {@link #rebuild()}.
+     */
+    private final java.util.TreeSet<Integer> replaced = new java.util.TreeSet<>();
 
     private PositionIndex(GameStore store, Config config) {
         this.store = store;
@@ -86,6 +92,8 @@ public final class PositionIndex implements AutoCloseable {
                     indexed = Integer.parseInt(line.substring(8));
                 } else if (line.startsWith("segment=")) {
                     segmentNames.add(line.substring(8));
+                } else if (line.startsWith("replaced=")) {
+                    replaced.add(Integer.parseInt(line.substring(9)));
                 }
             }
         }
@@ -93,6 +101,7 @@ public final class PositionIndex implements AutoCloseable {
             // The store lost games after a crash and their ids may get reused: start over.
             indexed = 0;
             segmentNames.clear();
+            replaced.clear();
             saveState();
         }
         try (Stream<Path> files = Files.list(dir)) {
@@ -115,6 +124,63 @@ public final class PositionIndex implements AutoCloseable {
             reset();
         }
         covered = indexed;
+        addReplacedToMemtable();
+    }
+
+    /**
+     * Tells the index that the moves of a game are about to be replaced under the same id. Call it
+     * before the store is changed: what it writes down makes the index right whether the change
+     * then happens or not.
+     */
+    public void gameWillChange(int id) throws IOException {
+        refresh();
+        if (id < indexed && replaced.add(id)) {
+            saveState();
+        }
+    }
+
+    /** Tells the index that the moves of the game were replaced; {@link #gameWillChange} must have been called before. */
+    public void gameChanged(int id) throws IOException {
+        if (id >= covered) {
+            return; // not hashed yet: refresh() will take its moves as they are now
+        }
+        int kept = 0;
+        for (int i = 0; i < memLen; i++) { // the positions of its old moves
+            if (memIds[i] != id) {
+                memKeys[kept] = memKeys[i];
+                memIds[kept++] = memIds[i];
+            }
+        }
+        memLen = kept;
+        append(hashGames(store.headers(), store.moves(), id, id + 1));
+        // Replaced games stay in the memtable and are hashed at every start. A few thousand are
+        // nothing; beyond that it is cheaper to build the index once more, which takes them all in.
+        if (replaced.size() > Math.max(8, config.memtablePairs / 256)) {
+            rebuild();
+        }
+    }
+
+    /** The current positions of the replaced games go into the memtable: at a start, and whenever it was emptied. */
+    private void addReplacedToMemtable() throws IOException {
+        if (replaced.isEmpty()) {
+            return;
+        }
+        HeaderTable t = store.headers();
+        MemorySegment moves = store.moves();
+        for (int id : replaced) {
+            append(hashGames(t, moves, id, id + 1));
+        }
+    }
+
+    private void append(Pairs p) {
+        if (memLen + p.n > memKeys.length) {
+            int cap = Math.max(memLen + p.n, memKeys.length * 2);
+            memKeys = Arrays.copyOf(memKeys, cap);
+            memIds = Arrays.copyOf(memIds, cap);
+        }
+        System.arraycopy(p.keys, 0, memKeys, memLen, p.n);
+        System.arraycopy(p.ids, 0, memIds, memLen, p.n);
+        memLen += p.n;
     }
 
     /** Releases the mapped segment files. The store does this when it is closed. */
@@ -132,6 +198,7 @@ public final class PositionIndex implements AutoCloseable {
     }
 
     private void reset() throws IOException {
+        replaced.clear();
         closeSegments();
         segmentNames.clear();
         indexed = 0;
@@ -158,6 +225,9 @@ public final class PositionIndex implements AutoCloseable {
         StringBuilder sb = new StringBuilder("indexed=" + indexed + "\n");
         for (String name : segmentNames) {
             sb.append("segment=").append(name).append('\n');
+        }
+        for (int id : replaced) {
+            sb.append("replaced=").append(id).append('\n');
         }
         Path tmp = dir.resolve("index.tmp");
         Files.writeString(tmp, sb);
@@ -193,19 +263,12 @@ public final class PositionIndex implements AutoCloseable {
             memLen = 0;
             indexed = covered = count;
             saveState();
+            addReplacedToMemtable(); // they are in no segment
             if (segments.size() > config.maxSegments) {
                 compact();
             }
         } else {
-            Pairs p = hashGames(t, store.moves(), covered, count);
-            if (memLen + p.n > memKeys.length) {
-                int cap = Math.max(memLen + p.n, memKeys.length * 2);
-                memKeys = Arrays.copyOf(memKeys, cap);
-                memIds = Arrays.copyOf(memIds, cap);
-            }
-            System.arraycopy(p.keys, 0, memKeys, memLen, p.n);
-            System.arraycopy(p.ids, 0, memIds, memLen, p.n);
-            memLen += p.n;
+            append(hashGames(t, store.moves(), covered, count));
             covered = count;
         }
     }
@@ -214,6 +277,7 @@ public final class PositionIndex implements AutoCloseable {
     public void rebuild() throws IOException {
         List<String> old = new ArrayList<>(segmentNames);
         segmentNames.clear();
+        replaced.clear(); // everything is hashed anew from the moves as they are
         closeSegments();
         memLen = 0;
         indexed = covered = 0;
@@ -257,7 +321,7 @@ public final class PositionIndex implements AutoCloseable {
                 if (min < 0) {
                     break;
                 }
-                if (!t.deleted(cursors[min].id)) {
+                if (!t.deleted(cursors[min].id) && !replaced.contains(cursors[min].id)) {
                     w.add(cursors[min].hash, cursors[min].id);
                 }
                 live[min] = cursors[min].next();
@@ -283,6 +347,15 @@ public final class PositionIndex implements AutoCloseable {
         IntList out = new IntList();
         for (SegmentReader s : segments) {
             s.lookup(hash, out);
+        }
+        if (!replaced.isEmpty()) { // what the segments say about replaced games is about their old moves
+            int n = 0;
+            for (int i = 0; i < out.n; i++) {
+                if (!replaced.contains(out.a[i])) {
+                    out.a[n++] = out.a[i];
+                }
+            }
+            out.n = n;
         }
         for (int i = 0; i < memLen; i++) {
             if (memKeys[i] == hash) {

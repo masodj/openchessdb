@@ -5,7 +5,7 @@ compact on-disk format (`.tby`), written in Java with no runtime dependencies. I
 searching, above all by exact position:
 
 - search by position (FEN), including side to move, castling rights and en passant
-- search by player, event, year, result and ECO code, in any combination with a position
+- search by player, event, site, date, rating, round, result, ECO code and length, in any combination with a position
 - comments, annotation glyphs (NAGs) and nested variations
 - adding, editing and deleting games after the initial import
 - PGN import on all cores and PGN export
@@ -20,11 +20,11 @@ Java 25 and Maven.
 mvn package
 ```
 
-This runs the tests and produces `target/tabiya-db-1.0.2.jar`.
+This runs the tests and produces `target/tabiya-db-1.0.3.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.technecium:tabiya-db:1.0.2`.
+Maven coordinates: `cz.technecium:tabiya-db:1.0.3`.
 
 Everything an application needs is in the package `cz.technecium.tabiya.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `util`) are internals.
@@ -66,8 +66,13 @@ try (ChessDatabase db = ChessDatabase.create(Path.of("my-games.tby"))) {   // or
 | Repair | `rebuildPositionIndex()` |
 
 **Filters.** `GameFilter` is immutable; each method adds a condition and all conditions must hold:
-`player`, `white`, `black`, `event` (the name contains every word of the text, in any order, ignoring case and diacritics: `"Novak,Jan"` finds `Novák, Jan`), `year`, `years`,
-`result`, `eco` (single code or range) and `position` (FEN; the move counters are ignored).
+`player`, `white`, `black`, `event`, `site` (the name contains every word of the text, in any order,
+ignoring case and diacritics: `"Novak,Jan"` finds `Novák, Jan`), `ignoreColours` (White and Black
+may be the other way round), `year`, `years`, `dates` (`"2023.09"` to `"2024"`), `elo` (a range for
+both players, at least one, or their average), `rounds` (`"3"` covers 3.1, 3.2 …), `moves`,
+`result`, `results`, `eco` (single code or range), `commented`, `withVariations` and `position`
+(FEN; the move counters are ignored). `a.and(b)` combines two filters, for two conditions of the
+same kind.
 
 **Game lists.** A `GameList` holds only game ids, so a result with millions of games is cheap, and
 rows are read when asked for. It is a snapshot: games added later are not in it, and a game deleted
@@ -80,9 +85,9 @@ move, and its `variations`. Each variation is a `GameLine` of further `GameMove`
 the parent move's `fenBefore` and can have variations of its own. `Game.mainLine().trailingComment()`
 is the comment that ends the game.
 
-**Editing.** `replaceGame(id, pgn)` stores an edited version of a game. If only tags, comments or
-variations changed, the game keeps its id. If the main line or start position changed, the old game
-is deleted and the new one gets a new id, which the method returns. Ids are never reused.
+**Editing.** `replaceGame(id, pgn)` stores an edited version of a game. The game keeps its id,
+whatever was edited - tags, comments, variations or the moves of the main line - and position
+search finds it by its new moves. Ids are never reused.
 
 **Threads.** All `ChessDatabase` methods can be called from any thread, but calls are serialized. A
 long import blocks other calls until it finishes, so run it off the UI thread. An import cannot be
@@ -107,7 +112,7 @@ cancelled. Only one process may have a database open at a time; nothing enforces
 The jar is also a small command-line tool on top of the same API.
 
 ```
-java -jar target/tabiya-db-1.0.2.jar <command> <db> ...
+java -jar target/tabiya-db-1.0.3.jar <command> <db> ...
 ```
 
 | Command | What it does |
@@ -123,19 +128,23 @@ Search filters:
 ```
 --fen "FEN"                                   main line reaches this exact position
 --player TEXT | --white TEXT | --black TEXT   name contains every word of TEXT (case and accents ignored)
---event TEXT
+--event TEXT | --site TEXT
 --year Y | --year Y1-Y2
+--date D | --date D1-D2                       D is 2024, 2024.05 or 2024.05.17
 --result 1-0 | 0-1 | 1/2-1/2 | *
 --eco B33 | --eco B30-B39
+--elo MIN | --elo MIN-MAX                     both players
+--round R | --round R1-R2                     R is 3 or 3.2
+--moves N | --moves N1-N2
 --sort id|date|white|black|event|result|eco|white_elo|black_elo|ply_count [--desc]
 ```
 
 Example:
 
 ```
-java -jar target/tabiya-db-1.0.2.jar import mydb.tby games.pgn
-java -jar target/tabiya-db-1.0.2.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
-java -jar target/tabiya-db-1.0.2.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+java -jar target/tabiya-db-1.0.3.jar import mydb.tby games.pgn
+java -jar target/tabiya-db-1.0.3.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/tabiya-db-1.0.3.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
 ```
 
 ## How position search works
@@ -194,7 +203,8 @@ A 48-byte file header (magic `TBY-HDR1`) followed by 48-byte records:
 | flags | u8 | 1 = deleted, 2 = has comments, 4 = has variations, 8 = custom start position |
 | movesOffset | u64 | position of the game's record in `moves.dat` |
 | movesLen | u32 | length of that record |
-| reserved | u32 | |
+| subround | u16 | the part of the round after the dot (2 for `3.2`), 0 = none |
+| reserved | u16 | |
 
 Fixed width makes metadata edits an in-place overwrite, and lets a metadata search scan the
 memory-mapped file without allocating.

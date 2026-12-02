@@ -59,6 +59,11 @@ public final class HeaderTable {
         return seg.get(I16, at(id) + 20) & 0xFFFF;
     }
 
+    /** The part of the round after the dot, e.g. 2 for round "3.2"; 0 if there is none. */
+    public int subround(int id) {
+        return seg.get(I16, at(id) + 44) & 0xFFFF;
+    }
+
     public int whiteElo(int id) {
         return seg.get(I16, at(id) + 22) & 0xFFFF;
     }

@@ -25,6 +25,8 @@ engines kibitz along.
   index included, and take roughly 400 bytes each on disk.
 - **Search that forgives.** Find players as `Novak,Jan`, `jan novák` or `Novak J` – word order, case
   and accents do not matter. Restrict the search to White or Black and combine it with a position.
+- **Search by everything.** One dialog combines players, event, site, date, Elo, round, ECO,
+  number of moves, result, annotations and a position.
 - **Several databases side by side.** Each database opens in its own tab. Copy games between them
   with Ctrl+C / Ctrl+V – as plain PGN, so it also works with other chess programs.
 - **Full game editing.** Enter moves on the board, add variations, comments and move symbols
@@ -94,7 +96,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar tabiya-ui/target/tabiya-ui-1.0.2.jar [database.tby]
+java -jar tabiya-ui/target/tabiya-ui-1.0.3.jar [database.tby]
 ```
 
 ## A short tour
@@ -102,8 +104,8 @@ java -jar tabiya-ui/target/tabiya-ui-1.0.2.jar [database.tby]
 1. **Create a database** (*Database → New*) and **import a PGN file** – or open an existing `.tby`
    database. Databases you had open are there again next time.
 2. **Double-click a game** in the list to load it. Replay it with the arrow keys.
-3. **Search**: type a name into *Player*, or press *Position…* to search for the position on the
-   board or one you set up.
+3. **Search**: type a name into *Player*, press *Filter…* for a search by all game data, or
+   *Position…* to search for the position on the board or one you set up.
 4. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
 5. **Analyse**: *Engine → Kibitzer* opens an engine on the current position. Set up your engines
@@ -121,6 +123,7 @@ java -jar tabiya-ui/target/tabiya-ui-1.0.2.jar [database.tby]
 | Ctrl+K | Comment on the current move |
 | Ctrl+O / Ctrl+I | Open a database / import PGN |
 | Ctrl+F | Search for a position |
+| Ctrl+G | Search games by players, event, date, Elo, result … |
 | Ctrl+E | Start or stop the kibitzers |
 | Ctrl+B | Flip the board |
 | Ctrl+C / Ctrl+V in the game list | Copy the selected games / paste games |

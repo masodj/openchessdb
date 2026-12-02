@@ -20,6 +20,10 @@ public final class GameList {
         this.ids = ids;
     }
 
+    int[] ids() {
+        return ids;
+    }
+
     public int size() {
         return ids.length;
     }

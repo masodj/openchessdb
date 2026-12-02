@@ -158,7 +158,7 @@ class GameStoreTest {
             GameHeader h = store.header(2);
             store.updateHeader(2, new GameHeader(h.whiteId(), h.blackId(), h.eventId(), h.siteId(), h.date(),
                     h.round(), 2812, h.blackElo(), h.eco(), h.plyCount(), GameHeader.RESULT_WHITE, h.flags(),
-                    h.movesOffset(), h.movesLen()));
+                    h.movesOffset(), h.movesLen(), h.subround()));
             store.delete(0);
             NameDictionary names = store.names();
             int kasparov = names.find(NameDictionary.PLAYER, "Kasparov, Garry");

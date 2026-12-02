@@ -15,8 +15,13 @@ final class PositionSearchDialog {
      * @return the FEN of the position to search for, or null if the user cancelled
      */
     static String ask(Component parent, Board mainPosition) {
+        return ask(parent, mainPosition, t("search.search"));
+    }
+
+    /** @param confirm the text of the button that takes the position */
+    static String ask(Component parent, Board mainPosition, String confirm) {
         PositionEditor editor = new PositionEditor(mainPosition);
-        Object[] options = {t("search.search"), t("swing.cancel")};
+        Object[] options = {confirm, t("swing.cancel")};
         while (true) {
             int answer = JOptionPane.showOptionDialog(parent, editor, t("search.title"), JOptionPane.DEFAULT_OPTION,
                     JOptionPane.PLAIN_MESSAGE, null, options, options[0]);

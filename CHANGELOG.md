@@ -2,6 +2,35 @@
 
 All notable changes to Tabiya are listed here, newest first.
 
+## 1.0.3 – 2026-12-02
+
+### Added
+- **Saved or not?** The header of the game shows whether the game in the editor is saved: grey for
+  an empty new game, red for a game that was never saved or has unsaved changes, green with the
+  database and the game number once it is saved.
+- **Search games dialog.** *Search → Games* (Ctrl+G) and the *Filter…* button under the game list
+  open a dialog with every search condition in one place: White and Black (also regardless of
+  colours), event, site, date range, Elo range (both players, at least one, or the average), round,
+  ECO range, number of moves, results, games with comments or variations, and a position. The
+  player field under the list stays as a quick filter and narrows the result further.
+  (Library: `GameFilter` gained `site`, `dates`, `elo`, `rounds`, `moves`, `results`, `commented`,
+  `withVariations`, `ignoreColours` and `and`; the command line `--site`, `--date`, `--elo`,
+  `--round` and `--moves`.)
+- **Round column.** The game list shows the round and sorts by it: by round first and then by the
+  number after the dot (1.1, 1.2, 2.1, 2.2, … 10.1). Databases made by earlier versions work as
+  they are. (Library: `SortBy.ROUND`; the header keeps the sub-round in two of its reserved bytes.)
+- **Deleting from the game list.** *Delete* now deletes the games selected in the list – several
+  at once if you like – also with the Delete key and from the right-click menu.
+
+### Fixed
+- After a game had been deleted, *Delete* did nothing until another game was opened: it only ever
+  deleted the game on the board.
+
+### Changed
+- **A game keeps its number when its moves are edited.** Until now, saving a game whose main line
+  had changed deleted it and added it again at the end of the database. (Library:
+  `ChessDatabase.replaceGame` now always returns the id it was given.)
+
 ## 1.0.2 – 2026-12-02
 
 ### Added

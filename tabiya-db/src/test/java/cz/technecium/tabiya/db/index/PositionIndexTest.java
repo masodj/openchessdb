@@ -219,6 +219,73 @@ class PositionIndexTest {
         Files.delete(file); // possible on Windows only once the mapping is gone
     }
 
+    /** Gives the game other random moves under the same id, the way an edited game is saved. */
+    private void replaceWithRandomGame(GameStore store, PositionIndex index, int id) throws IOException, GameFormatException {
+        Board b = Board.start();
+        int[] legal = new int[Board.MAX_MOVES];
+        List<String> sans = new ArrayList<>();
+        List<Long> hashes = new ArrayList<>();
+        hashes.add(b.hash());
+        int plies = random.nextInt(40);
+        for (int i = 0; i < plies; i++) {
+            int n = b.legalMoves(legal);
+            if (n == 0) break;
+            int m = legal[random.nextInt(i < 6 ? Math.min(n, 3) : n)];
+            sans.add(San.format(b, m, legal, n));
+            b.make(m);
+            hashes.add(b.hash());
+        }
+        GameCodec.Encoded e = GameCodec.encode(game(null, sans.toArray(String[]::new)), store.names());
+        index.gameWillChange(id);
+        store.replace(id, e.header(), e.movesRecord());
+        index.gameChanged(id);
+        forget(id);
+        gameHashes.set(id, hashes);
+        for (long h : hashes) {
+            truth.computeIfAbsent(h, k -> new TreeSet<>()).add(id);
+        }
+    }
+
+    @Test
+    void gamesWhoseMovesAreReplacedKeepTheirIdsAndAreFoundByTheirNewMoves() throws Exception {
+        try (GameStore store = GameStore.open(dir)) {
+            PositionIndex index = PositionIndex.open(store, SMALL);
+            for (int round = 0; round < 12; round++) {
+                for (int i = 0; i < 60; i++) addRandomGame(store);
+                index.refresh();
+                // games in segments, games still in the memtable, and some of them more than once
+                for (int i = 0; i < 5; i++) {
+                    replaceWithRandomGame(store, index, random.nextInt(store.count()));
+                }
+                int twice = random.nextInt(store.count());
+                replaceWithRandomGame(store, index, twice);
+                replaceWithRandomGame(store, index, twice);
+                assertMatchesTruth(index);
+                if (round == 5) {
+                    int gone = random.nextInt(store.count());
+                    replaceWithRandomGame(store, index, gone);
+                    store.delete(gone); // replaced and then deleted
+                    forget(gone);
+                    index.compact();
+                    assertMatchesTruth(index);
+                }
+            }
+            assertTrue(index.segmentCount() >= 1);
+        }
+        try (GameStore store = GameStore.open(dir)) {
+            PositionIndex index = PositionIndex.open(store, SMALL); // what was replaced is remembered across a restart
+            assertMatchesTruth(index);
+            for (int i = 0; i < 40; i++) addRandomGame(store);
+            replaceWithRandomGame(store, index, 3);
+            assertMatchesTruth(index);
+            index.rebuild();
+            assertMatchesTruth(index);
+        }
+        try (GameStore store = GameStore.open(dir)) {
+            assertMatchesTruth(PositionIndex.open(store, SMALL));
+        }
+    }
+
     @Test
     void damagedOrMissingSegmentsAreRebuilt() throws Exception {
         try (GameStore store = GameStore.open(dir)) {

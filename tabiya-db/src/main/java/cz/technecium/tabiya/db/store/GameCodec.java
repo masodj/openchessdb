@@ -59,7 +59,7 @@ public final class GameCodec {
      *
      * @param truncatedVariations a variation had an illegal move (or was nested too deep) and was cut there
      */
-    public record Prepared(String white, String black, String event, String site, int date, int round,
+    public record Prepared(String white, String black, String event, String site, int date, int round, int subround,
             int whiteElo, int blackElo, int eco, int plies, int result, int flags, byte[] movesRecord,
             boolean truncatedVariations) {
 
@@ -68,7 +68,7 @@ public final class GameCodec {
             return new GameHeader(
                     names.intern(NameDictionary.PLAYER, white), names.intern(NameDictionary.PLAYER, black),
                     names.intern(NameDictionary.EVENT, event), names.intern(NameDictionary.SITE, site),
-                    date, round, whiteElo, blackElo, eco, plies, result, flags, 0, 0);
+                    date, round, whiteElo, blackElo, eco, plies, result, flags, 0, 0, subround);
         }
     }
 
@@ -166,7 +166,7 @@ public final class GameCodec {
         boolean annotated = !(annotations.n == 1 && annotations.a[0] == 0);
 
         String white = "?", black = "?", event = "?", site = "?";
-        int date = 0, round = 0, whiteElo = 0, blackElo = 0, eco = GameHeader.ECO_UNKNOWN, result = 0;
+        int date = 0, round = 0, subround = 0, whiteElo = 0, blackElo = 0, eco = GameHeader.ECO_UNKNOWN, result = 0;
         Map<String, String> extra = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : g.tags.entrySet()) {
             String v = e.getValue();
@@ -177,7 +177,12 @@ public final class GameCodec {
                 case "Event" -> canonical = event = v;
                 case "Site" -> canonical = site = v;
                 case "Date" -> canonical = GameHeader.formatDate(date = GameHeader.parseDate(v));
-                case "Round" -> canonical = formatRound(round = GameHeader.parseUnsigned(v, 0xFFFF));
+                case "Round" -> {
+                    int parsed = GameHeader.parseRound(v);
+                    round = parsed >>> 16;
+                    subround = parsed & 0xFFFF;
+                    canonical = GameHeader.formatRound(round, subround);
+                }
                 case "Result" -> canonical = GameHeader.formatResult(result = GameHeader.parseResult(v));
                 case "WhiteElo" -> canonical = v.isEmpty() ? v : formatElo(whiteElo = GameHeader.parseUnsigned(v, 0xFFFF));
                 case "BlackElo" -> canonical = v.isEmpty() ? v : formatElo(blackElo = GameHeader.parseUnsigned(v, 0xFFFF));
@@ -218,7 +223,7 @@ public final class GameCodec {
         int flags = (fen != null ? GameHeader.FLAG_CUSTOM_START : 0)
                 | (found.comments ? GameHeader.FLAG_HAS_COMMENTS : 0)
                 | (found.variations ? GameHeader.FLAG_HAS_VARIATIONS : 0);
-        return new Prepared(white, black, event, site, date, round, whiteElo, blackElo, eco, plies, result,
+        return new Prepared(white, black, event, site, date, round, subround, whiteElo, blackElo, eco, plies, result,
                 flags, Arrays.copyOf(rec.a, rec.n), found.truncated);
     }
 
@@ -303,10 +308,6 @@ public final class GameCodec {
         out.bytes(entries);
     }
 
-    private static String formatRound(int round) {
-        return round == 0 ? "?" : Integer.toString(round);
-    }
-
     private static String formatElo(int elo) {
         return elo == 0 ? null : Integer.toString(elo);
     }
@@ -352,6 +353,34 @@ public final class GameCodec {
         return (in.u8() & SECTION_START) != 0 ? in.text(in.u16()) : null;
     }
 
+    /** Whether a record with this sections byte (the one after the moves of the main line) carries tags of its own. */
+    public static boolean hasExtraTags(int sectionsByte) {
+        return (sectionsByte & SECTION_TAGS) != 0;
+    }
+
+    /**
+     * The value of a tag the record keeps verbatim, or null. Those are the tags without a field in
+     * the header, and header tags whose value the header could not hold exactly.
+     */
+    public static String extraTag(byte[] record, int plyCount, String name) {
+        In in = new In(record, plyCount);
+        int sections = in.u8();
+        if ((sections & SECTION_START) != 0) {
+            in.text(in.u16());
+        }
+        if ((sections & SECTION_TAGS) != 0) {
+            int count = in.u16();
+            for (int i = 0; i < count; i++) {
+                String tag = in.text(in.u16());
+                String value = in.text(in.u16());
+                if (tag.equals(name)) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
     /** Rebuilds the PGN game: the tags in export order and the move tree as SAN with its annotations. */
     public static PgnGame decode(GameHeader h, byte[] record, NameDictionary names) {
         PgnGame g = new PgnGame();
@@ -378,7 +407,7 @@ public final class GameCodec {
         tags.put("Event", names.get(NameDictionary.EVENT, h.eventId()));
         tags.put("Site", names.get(NameDictionary.SITE, h.siteId()));
         tags.put("Date", GameHeader.formatDate(h.date()));
-        tags.put("Round", formatRound(h.round()));
+        tags.put("Round", GameHeader.formatRound(h.round(), h.subround()));
         tags.put("White", names.get(NameDictionary.PLAYER, h.whiteId()));
         tags.put("Black", names.get(NameDictionary.PLAYER, h.blackId()));
         tags.put("Result", GameHeader.formatResult(h.result()));

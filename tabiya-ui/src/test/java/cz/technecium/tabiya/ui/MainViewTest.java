@@ -157,12 +157,14 @@ class MainViewTest {
         assertEquals("Nc6", view.current().san());
         drag("f1", "b5"); // a move at the end of the main line changes the game itself
         assertTrue(view.saveGame());
-        assertEquals(1, view.gameId(), "the edited game replaced the old one under a new id");
+        assertEquals(0, view.gameId(), "the edited game keeps its number");
         view.closeDatabase();
         try (ChessDatabase db = ChessDatabase.open(dir)) {
             assertEquals(1, db.gameCount());
-            assertEquals(9, db.game(1).plyCount());
-            assertEquals("Karpov, Anatoly", db.game(1).info().white());
+            assertEquals(9, db.game(0).plyCount());
+            assertEquals("Karpov, Anatoly", db.game(0).info().white());
+            assertEquals(1, db.find(cz.technecium.tabiya.db.GameFilter.all().position(db.game(0).moves().get(8).fenAfter())).size(),
+                    "and is found by the position after its new move");
         }
     }
 
@@ -504,7 +506,14 @@ class MainViewTest {
 
         // the list's right-click menu offers the export, after copy and paste
         javax.swing.JPopupMenu menu = view.games().menu();
-        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 1)).getText());
+        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 3)).getText());
+
+        // the file choosers of import and export show PGN files, in any case of the extension
+        assertTrue(MainView.PGN_FILES.accept(all.toFile()));
+        assertTrue(MainView.PGN_FILES.accept(new java.io.File("LIGA 2024.PGN")));
+        assertTrue(MainView.PGN_FILES.accept(tmp.toFile()), "folders, to walk through them");
+        assertFalse(MainView.PGN_FILES.accept(new java.io.File("notes.txt")));
+        assertEquals("PGN files (*.pgn)", MainView.PGN_FILES.getDescription());
 
         // what was exported can be imported again
         Path copy = tmp.resolve("copy.tby");
@@ -568,6 +577,61 @@ class MainViewTest {
         } finally {
             cz.technecium.tabiya.Texts.setLanguage(java.util.Locale.ENGLISH);
         }
+    }
+
+    @Test
+    void theHeaderSaysWhetherTheGameIsSaved() throws Exception {
+        assertEquals(MainView.SaveState.NEW, view.saveState());
+        assertEquals("New game", view.saveStateText());
+        javax.swing.SwingUtilities.invokeAndWait(() -> drag("e2", "e4"));
+        assertEquals(MainView.SaveState.NEVER_SAVED, view.saveState());
+        assertEquals("Not saved yet", view.saveStateText());
+        assertTrue(view.saveGame());
+        assertEquals(MainView.SaveState.SAVED, view.saveState());
+        assertEquals("Saved \u2013 games.tby, game 2", view.saveStateText());
+        javax.swing.SwingUtilities.invokeAndWait(() -> drag("e7", "e5"));
+        assertEquals(MainView.SaveState.UNSAVED_CHANGES, view.saveState());
+        assertEquals("Unsaved changes", view.saveStateText());
+        assertTrue(view.saveGame());
+        assertEquals(MainView.SaveState.SAVED, view.saveState());
+        assertEquals("Saved \u2013 games.tby, game 2", view.saveStateText(), "a game keeps its number when its moves change");
+
+        view.openGame(0);
+        assertEquals("Saved \u2013 games.tby, game 1", view.saveStateText());
+        view.goForward();
+        assertEquals(MainView.SaveState.SAVED, view.saveState(), "replaying is no change");
+    }
+
+    @Test
+    void gamesAreDeletedOneAfterAnotherFromTheList() throws Exception {
+        String pgn = "";
+        for (int i = 0; i < 5; i++) {
+            pgn += "[White \"Player " + i + "\"]\n[Black \"B\"]\n\n1. e4 e5 *\n\n";
+        }
+        assertEquals(5, view.pasteGames(pgn).imported());
+        DatabaseTab tab = view.activeTab();
+        javax.swing.JTable table = view.games().table();
+        assertEquals(6, table.getRowCount());
+
+        view.openGame(2);
+        view.deleteGames(tab, new int[] {2}); // the game in the editor
+        assertEquals(-1, view.gameId(), "the editor starts a new game");
+        assertEquals(5, table.getRowCount());
+
+        // and then further games, straight from the list, without opening them
+        table.setRowSelectionInterval(0, 0);
+        view.deleteGames(tab, view.games().selectedGames());
+        assertEquals(4, table.getRowCount());
+        table.setRowSelectionInterval(1, 2);
+        view.deleteGames(tab, view.games().selectedGames());
+        assertEquals(2, table.getRowCount());
+        assertEquals("Player 0", table.getValueAt(0, 1));
+        assertEquals("Player 4", table.getValueAt(1, 1));
+        assertEquals(2, tab.db.gameCount());
+
+        javax.swing.JPopupMenu menu = view.games().menu();
+        assertEquals("Delete\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 1)).getText());
+        assertEquals("deleteGames", table.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_DELETE, 0)));
     }
 
     @Test
@@ -720,6 +784,116 @@ class MainViewTest {
             assertEquals(2, second.gameCount());
             assertEquals(first.game(0).pgn(), second.game(1).pgn());
         }
+    }
+
+    @Test
+    void searchDialogCombinesAllKindsOfConditions() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.addGame("[Event \"Linares\"]\n[Site \"Linares ESP\"]\n[Date \"1993.03.09\"]\n[Round \"10\"]\n"
+                    + "[White \"Kasparov, Garry\"]\n[Black \"Karpov, Anatoly\"]\n[Result \"1-0\"]\n"
+                    + "[WhiteElo \"2805\"]\n[BlackElo \"2725\"]\n[ECO \"E86\"]\n\n1. d4 Nf6 {King's Indian} 2. c4 g6 1-0");
+            db.addGame("[Event \"Tilburg\"]\n[Date \"1991.10.??\"]\n[Round \"3.2\"]\n[White \"Anand, Viswanathan\"]\n"
+                    + "[Black \"Kasparov, Garry\"]\n[Result \"1/2-1/2\"]\n[WhiteElo \"2650\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 1/2-1/2");
+        }
+        view.openDatabase(dir);
+        GameListPanel list = view.games();
+        javax.swing.JTable table = list.table();
+        assertEquals(3, table.getRowCount());
+
+        // what the form hands over is what it was given
+        GameSearchDialog.Form form = new GameSearchDialog.Form(view.current().board());
+        assertEquals(GameSearch.NONE, form.get());
+        form.white.setText(" karpov ");
+        form.black.setText("kasparov");
+        form.ignoreColours.setSelected(true);
+        GameSearch players = form.get();
+        assertEquals("karpov", players.white());
+        form.set(GameSearch.NONE);
+        form.set(players);
+        assertEquals(players, form.get());
+
+        view.searchGames(players);
+        assertEquals(2, table.getRowCount(), "the two met with either colours");
+        assertTrue(list.filterActive());
+
+        // the quick filter under the list narrows the search further, and letting go of it widens it again
+        list.filterField().setText("garry");
+        list.sideBox().setSelectedIndex(1);
+        assertEquals(1, table.getRowCount());
+        assertEquals("Kasparov, Garry", table.getValueAt(0, 1));
+        list.sideBox().setSelectedIndex(0);
+        list.filterField().setText("");
+        list.filterField().postActionEvent();
+        assertEquals(2, table.getRowCount());
+
+        form.set(GameSearch.NONE);
+        form.dateFrom.setText("1991.10");
+        form.dateTo.setText("1993");
+        form.results[0].setSelected(true);
+        form.results[1].setSelected(true);
+        view.searchGames(form.get());
+        assertEquals(2, table.getRowCount());
+        form.eloFrom.setText("2700");
+        view.searchGames(form.get());
+        assertEquals(1, table.getRowCount(), "both players by default");
+        form.eloOf.setSelectedIndex(2);
+        form.eloFrom.setText("2600");
+        form.eloTo.setText("2700");
+        view.searchGames(form.get());
+        assertEquals("Anand, Viswanathan", table.getValueAt(0, 1), "average of the known ratings");
+        assertEquals(1, table.getRowCount());
+
+        form.set(GameSearch.NONE);
+        form.roundFrom.setText("3");
+        form.roundTo.setText("3");
+        form.ecoTo.setText("e99");
+        view.searchGames(form.get());
+        assertEquals(0, table.getRowCount(), "the game of round 3.2 has no ECO code");
+        form.ecoTo.setText("");
+        form.movesFrom.setText("3");
+        view.searchGames(form.get());
+        assertEquals(1, table.getRowCount());
+        assertEquals("3.2", table.getValueAt(0, 8));
+
+        form.set(GameSearch.NONE);
+        form.comments.setSelected(true);
+        form.site.setText("linares");
+        form.event.setText("linares");
+        view.searchGames(form.get());
+        assertEquals(1, table.getRowCount());
+
+        // a position is one more condition; the list keeps it like one searched for on its own
+        form.set(GameSearch.NONE);
+        form.black.setText("kasparov");
+        form.setPosition("rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2");
+        view.searchGames(form.get());
+        assertEquals(2, table.getRowCount());
+        view.searchPosition(null);
+        assertEquals(2, table.getRowCount(), "Kasparov has Black in two games");
+        assertTrue(list.filterActive());
+
+        // wrong input is named, not searched with
+        form.dateFrom.setText("9.3.1993");
+        assertEquals("A date must look like 2024, 2024.05 or 2024.05.17.", form.get().problem());
+        form.dateFrom.setText("");
+        form.eloTo.setText("high");
+        assertEquals("Elo must be a number.", form.get().problem());
+        form.eloTo.setText("");
+        form.roundFrom.setText("final");
+        assertEquals("A round must look like 3 or 3.2.", form.get().problem());
+        form.roundFrom.setText("");
+        form.ecoFrom.setText("B3");
+        assertEquals("ECO must be a letter A-E and two digits, e.g. B33.", form.get().problem());
+        form.ecoFrom.setText("");
+        form.movesTo.setText("-4");
+        assertEquals("The number of moves must be a number.", form.get().problem());
+        form.movesTo.setText("");
+        assertNull(form.get().problem());
+
+        view.searchGames(GameSearch.NONE);
+        assertEquals(3, table.getRowCount());
+        assertFalse(list.filterActive());
     }
 
     @Test

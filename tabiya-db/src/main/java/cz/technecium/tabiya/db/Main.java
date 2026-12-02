@@ -19,10 +19,14 @@ public final class Main {
               search <db> [filters] [--limit N]            list games (default limit 50)
                  --fen "FEN"                                   main line reaches this exact position
                  --player TEXT | --white TEXT | --black TEXT   name contains every word of TEXT (case and accents ignored)
-                 --event TEXT
+                 --event TEXT | --site TEXT
                  --year Y | --year Y1-Y2
+                 --date D | --date D1-D2                       D is 2024, 2024.05 or 2024.05.17
                  --result 1-0 | 0-1 | 1/2-1/2 | *
                  --eco B33 | --eco B30-B39
+                 --elo MIN | --elo MIN-MAX                     both players
+                 --round R | --round R1-R2                     R is 3 or 3.2
+                 --moves N | --moves N1-N2
                  --sort id|date|white|black|event|result|eco|white_elo|black_elo|ply_count [--desc]
             """;
 
@@ -114,6 +118,24 @@ public final class Main {
                 case "--white" -> filter = filter.white(v);
                 case "--black" -> filter = filter.black(v);
                 case "--event" -> filter = filter.event(v);
+                case "--site" -> filter = filter.site(v);
+                case "--date" -> {
+                    String[] p = v.split("-", 2);
+                    filter = filter.dates(p[0], p[p.length - 1]);
+                }
+                case "--elo" -> {
+                    String[] p = v.split("-", 2);
+                    filter = filter.elo(Integer.parseInt(p[0]),
+                            p.length == 1 ? Integer.MAX_VALUE : Integer.parseInt(p[1]), GameFilter.EloOf.BOTH);
+                }
+                case "--round" -> {
+                    String[] p = v.split("-", 2);
+                    filter = filter.rounds(p[0], p[p.length - 1]);
+                }
+                case "--moves" -> {
+                    String[] p = v.split("-", 2);
+                    filter = filter.moves(Integer.parseInt(p[0]), Integer.parseInt(p[p.length - 1]));
+                }
                 case "--year" -> {
                     String[] p = v.split("-", 2);
                     filter = filter.years(Integer.parseInt(p[0]), Integer.parseInt(p[p.length - 1]));

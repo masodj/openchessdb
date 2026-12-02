@@ -9,6 +9,8 @@ final class DatabaseTab {
     final GameListPanel games = new GameListPanel();
     /** FEN of the position the game list is restricted to, or null. */
     String searchedPosition;
+    /** The conditions of the "Search games" dialog the list is restricted by; its position is {@link #searchedPosition}. */
+    GameSearch search = GameSearch.NONE;
 
     DatabaseTab(ChessDatabase db) {
         this.db = db;

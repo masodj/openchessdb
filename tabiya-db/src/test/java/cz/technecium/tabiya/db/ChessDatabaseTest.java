@@ -169,6 +169,77 @@ class ChessDatabaseTest {
     }
 
     @Test
+    void findByTheRemainingGameData() throws IOException {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            GameFilter all = GameFilter.all();
+            assertEquals(List.of(1), ids(db.find(all.site("moscow"))));
+            assertEquals(List.of(0), ids(db.find(all.site("paris fra"))));
+
+            // colours: as given, or either way round
+            assertEquals(List.of(), ids(db.find(all.white("morphy").black("kasparov"))));
+            assertEquals(List.of(2), ids(db.find(all.white("morphy").black("kasparov").ignoreColours())));
+            assertEquals(List.of(1, 2), ids(db.find(all.white("kasparov").ignoreColours())));
+            assertEquals(List.of(1), ids(db.find(all.white("karpov").black("kasparov").ignoreColours())));
+
+            // two conditions of one kind
+            assertEquals(List.of(2), ids(db.find(all.player("kasparov").and(all.player("morphy")))));
+            assertEquals(List.of(1), ids(db.find(all.white("karpov").black("kasparov").ignoreColours().and(all.black("garry")))));
+            assertEquals(List.of(), ids(db.find(all.player("kasparov").and(all.player("morphy")).and(all.year(1985)))));
+
+            // dates: a shorter date covers its whole year or month, an empty end is open
+            assertEquals(List.of(1, 2), ids(db.find(all.dates("1985.10.15", "2020.05.17"))));
+            assertEquals(List.of(2), ids(db.find(all.dates("1985.10.16", null))));
+            assertEquals(List.of(0, 1), ids(db.find(all.dates("", "1985.10"))));
+            assertEquals(List.of(0), ids(db.find(all.dates("1858", "1858"))), "a game that only knows its year");
+            assertEquals(List.of(2), ids(db.find(all.dates("2020.05", "2020.05"))));
+            assertEquals(List.of(), ids(db.find(all.dates("2020.06", "2020"))));
+            assertEquals(List.of(0, 1, 2), ids(db.find(all.dates(null, "2100"))), "an unknown date never matches");
+            assertThrows(IllegalArgumentException.class, () -> all.dates("May 2020", null));
+            assertThrows(IllegalArgumentException.class, () -> all.dates("2020.??.17", null));
+
+            // ratings
+            assertEquals(List.of(1), ids(db.find(all.elo(2700, Integer.MAX_VALUE, GameFilter.EloOf.BOTH))));
+            assertEquals(List.of(1, 2), ids(db.find(all.elo(2700, Integer.MAX_VALUE, GameFilter.EloOf.ONE))));
+            assertEquals(List.of(2), ids(db.find(all.elo(2800, 2900, GameFilter.EloOf.ONE))));
+            assertEquals(List.of(1), ids(db.find(all.elo(2705, 2715, GameFilter.EloOf.AVERAGE))));
+            assertEquals(List.of(1, 2), ids(db.find(all.elo(0, 3000, GameFilter.EloOf.AVERAGE))), "unrated games are out");
+
+            // rounds
+            assertEquals(List.of(1, 2), ids(db.find(all.rounds("2", null))));
+            assertEquals(List.of(2), ids(db.find(all.rounds(null, "15"))));
+            assertEquals(List.of(1), ids(db.find(all.rounds("16", "16"))));
+            assertThrows(IllegalArgumentException.class, () -> all.rounds("final", null));
+
+            // length, results, annotations
+            assertEquals(List.of(1, 2), ids(db.find(all.moves(2, 4))));
+            assertEquals(List.of(0), ids(db.find(all.moves(5, Integer.MAX_VALUE))));
+            assertEquals(List.of(2, 3), ids(db.find(all.moves(0, 2))));
+            assertEquals(List.of(0, 2), ids(db.find(all.results(Result.WHITE_WINS, Result.DRAW))));
+            assertEquals(List.of(0, 1, 2, 3), ids(db.find(all.result(Result.DRAW).results())));
+            assertEquals(List.of(0), ids(db.find(all.commented())));
+            assertEquals(List.of(0), ids(db.find(all.commented().withVariations())));
+            assertEquals(List.of(), ids(db.find(all.withVariations().site("moscow"))));
+        }
+    }
+
+    @Test
+    void roundRangeCoversSubrounds() throws IOException {
+        Path file = dir.resolveSibling("rounds.pgn");
+        StringBuilder pgn = new StringBuilder();
+        for (String round : new String[] {"1.2", "2", "2.1", "2.10", "3.1", "?"}) {
+            pgn.append("[White \"A\"]\n[Black \"B\"]\n[Round \"").append(round).append("\"]\n[Result \"*\"]\n\n1. e4 *\n\n");
+        }
+        Files.writeString(file, pgn);
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(file);
+            assertEquals(List.of(1, 2, 3), ids(db.find(GameFilter.all().rounds("2", "2"))));
+            assertEquals(List.of(2, 3, 4), ids(db.find(GameFilter.all().rounds("2.1", "3"))));
+            assertEquals(List.of(0, 1, 2), ids(db.find(GameFilter.all().rounds(null, "2.1"))));
+        }
+    }
+
+    @Test
     void findByMetadataAndPosition() throws IOException {
         try (ChessDatabase db = ChessDatabase.create(dir)) {
             db.importPgn(pgnFile);
@@ -414,7 +485,7 @@ class ChessDatabaseTest {
     }
 
     @Test
-    void replaceGameKeepsTheIdWhenOnlyAnnotationsChange() throws Exception {
+    void replaceGameKeepsTheId() throws Exception {
         try (ChessDatabase db = ChessDatabase.create(dir)) {
             db.importPgn(pgnFile);
             // annotate game 1: same moves, new comment, variation and a tag
@@ -430,22 +501,28 @@ class ChessDatabaseTest {
             assertEquals(4, db.gameCount());
             assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
 
-            // a different main line: the game moves to a new id
-            int moved = db.replaceGame(1, g.pgn().replace("4. Nxd4 Nc6", "4. Nxd4 a6"));
-            assertEquals(4, moved);
+            // a different main line: the game keeps its id, and is found by its new positions only
+            String beforeEdit = db.game(1).moves().get(7).fenAfter();
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().position(beforeEdit))));
+            int same = db.replaceGame(1, g.pgn().replace("4. Nxd4 Nc6", "4. Nxd4 a6"));
+            assertEquals(1, same);
             assertEquals(4, db.gameCount());
-            assertEquals(List.of(0, 2, 3, 4), ids(db.allGames()));
-            assertEquals("a6", db.game(moved).moves().get(7).san());
-            assertEquals("the open Sicilian", db.game(moved).moves().get(2).comment());
-            assertEquals(List.of(2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+            assertEquals(List.of(0, 1, 2, 3), ids(db.allGames()));
+            assertEquals("a6", db.game(1).moves().get(7).san());
+            assertEquals("the open Sicilian", db.game(1).moves().get(2).comment());
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+            assertEquals(List.of(), ids(db.find(GameFilter.all().position(beforeEdit))), "the old position is gone");
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().position(db.game(1).moves().get(7).fenAfter()))));
 
             assertThrows(InvalidGameException.class, () -> db.replaceGame(2, "1. e4 e5 2. Ke3 *"));
             assertEquals(3, db.game(2).plyCount(), "a failed replace changes nothing");
-            assertThrows(IllegalArgumentException.class, () -> db.replaceGame(1, "1. e4 *"));
         }
         try (ChessDatabase db = ChessDatabase.open(dir)) {
-            assertEquals("the open Sicilian", db.game(4).moves().get(2).comment());
-            assertEquals(List.of(0, 2, 3, 4), ids(db.allGames()));
+            assertEquals("the open Sicilian", db.game(1).moves().get(2).comment());
+            assertEquals(List.of(0, 1, 2, 3), ids(db.allGames()));
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().position(db.game(1).moves().get(7).fenAfter()))),
+                    "found by the new position after reopening too");
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
         }
     }
 
@@ -469,6 +546,34 @@ class ChessDatabaseTest {
             assertEquals("text after the result", db.game(1).moves().get(0).comment());
             db.rebuildPositionIndex();
             assertEquals(2, db.find(GameFilter.all().position(db.game(0).startFen())).size());
+        }
+    }
+
+    @Test
+    void gamesSortByRoundAndThenBySubround() throws Exception {
+        String[] rounds = {"2.1", "10.2", "1.2", "?", "2", "1.10", "1.1", "10.1", "2.10", "1.2.3", "final"};
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            for (String round : rounds) {
+                db.addGame("[White \"A\"]\n[Black \"B\"]\n[Round \"" + round + "\"]\n\n1. e4 *");
+            }
+        }
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            GameList byRound = db.allGames().sorted(SortBy.ROUND, true);
+            List<String> order = new ArrayList<>();
+            for (int i = 0; i < byRound.size(); i++) {
+                order.add(byRound.get(i).round());
+            }
+            // unknown first; then by round as a number, and within a round by the number after the dot
+            assertEquals(List.of("?", "?", "1.1", "1.2", "1.2", "1.10", "2", "2.1", "2.10", "10.1", "10.2"), order);
+            assertEquals(List.of(3, 10, 6, 2, 9, 5, 4, 0, 8, 7, 1), ids(byRound), "equal rounds stay in id order");
+            GameList descending = db.allGames().sorted(SortBy.ROUND, false);
+            assertEquals("10.2", descending.get(0).round());
+            assertEquals("?", descending.get(descending.size() - 1).round());
+            // what the list shows is the round the search uses; the game itself keeps its tag to the letter
+            assertEquals("1.2.3", db.game(9).tags().get("Round"));
+            assertEquals("final", db.game(10).tags().get("Round"));
+            assertEquals("2.1", db.game(0).tags().get("Round"));
+            assertTrue(db.game(0).pgn().contains("[Round \"2.1\"]"));
         }
     }
 }

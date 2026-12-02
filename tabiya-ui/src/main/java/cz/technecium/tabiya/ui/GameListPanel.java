@@ -33,12 +33,12 @@ public final class GameListPanel extends JPanel {
     private static String[] columnNames() {
         return new String[] {t("list.column.number"), t("list.column.white"), t("list.column.elo"), t("list.column.black"),
                 t("list.column.elo"), t("list.column.result"), t("list.column.date"), t("list.column.event"),
-                t("list.column.eco"), t("list.column.moves"), ""};
+                t("list.column.round"), t("list.column.eco"), t("list.column.moves"), ""};
     }
 
     private static final SortBy[] SORT = {SortBy.ID, SortBy.WHITE, SortBy.WHITE_ELO, SortBy.BLACK, SortBy.BLACK_ELO,
-            SortBy.RESULT, SortBy.DATE, SortBy.EVENT, SortBy.ECO, SortBy.PLY_COUNT, null};
-    private static final int[] WIDTHS = {60, 190, 50, 190, 50, 60, 90, 260, 45, 50, 40};
+            SortBy.RESULT, SortBy.DATE, SortBy.EVENT, SortBy.ROUND, SortBy.ECO, SortBy.PLY_COUNT, null};
+    private static final int[] WIDTHS = {60, 190, 50, 190, 50, 60, 90, 250, 50, 45, 50, 40};
 
     private final Model model = new Model();
     private final JTable table = new JTable(model);
@@ -49,12 +49,15 @@ public final class GameListPanel extends JPanel {
     private final JLabel count = new JLabel(" ");
     private final JLabel positionNote = cz.technecium.tabiya.Theme.label("  " + t("list.positionActive"), cz.technecium.tabiya.Theme::note);
     private Consumer<String> onFilter = text -> {};
+    private final JLabel filterNote = cz.technecium.tabiya.Theme.label("  " + t("list.filterActive"), cz.technecium.tabiya.Theme::note);
     private Runnable onPosition = () -> {};
+    private Runnable onSearch = () -> {};
     private Runnable onShowAll = () -> {};
     private IntConsumer onOpen = id -> {};
     private Runnable onCopy = () -> {};
     private Runnable onPaste = () -> {};
     private Runnable onExport = () -> {};
+    private Runnable onDelete = () -> {};
     /** The menu on a right click in the list. */
     private final JPopupMenu menu = new JPopupMenu();
     private SortBy sortedBy = SortBy.ID;
@@ -70,6 +73,13 @@ public final class GameListPanel extends JPanel {
         menu.add(t("list.paste")).addActionListener(e -> onPaste.run());
         menu.addSeparator();
         menu.add(t("list.export")).addActionListener(e -> onExport.run());
+        menu.addSeparator();
+        menu.add(t("list.delete")).addActionListener(e -> onDelete.run());
+        // Delete - and Backspace, which is what the key is on a Mac keyboard - deletes the selected games
+        for (int key : new int[] {java.awt.event.KeyEvent.VK_DELETE, java.awt.event.KeyEvent.VK_BACK_SPACE}) {
+            table.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke(key, 0), "deleteGames");
+        }
+        table.getActionMap().put("deleteGames", action(() -> onDelete.run()));
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -127,14 +137,20 @@ public final class GameListPanel extends JPanel {
         side.setToolTipText(t("list.side.tip"));
         bar.add(side);
         JButton search = new JButton(t("list.search"));
+        JButton more = new JButton(t("list.filter"));
+        more.setToolTipText(t("list.filter.tip"));
+        more.addActionListener(e -> onSearch.run());
         JButton position = new JButton(t("list.position"));
         position.setToolTipText(t("list.position.tip"));
         JButton all = new JButton(t("list.showAll"));
         bar.add(search);
+        bar.add(more);
         bar.add(position);
         bar.add(all);
         bar.add(count);
+        bar.add(filterNote);
         bar.add(positionNote);
+        filterNote.setVisible(false);
         positionNote.setVisible(false);
         position.addActionListener(e -> onPosition.run());
         filter.addActionListener(e -> onFilter.accept(filter.getText()));
@@ -164,6 +180,20 @@ public final class GameListPanel extends JPanel {
         this.onPosition = handler;
     }
 
+    /** Called when the user asks for the dialog with all search conditions. */
+    public void onSearch(Runnable handler) {
+        this.onSearch = handler;
+    }
+
+    /** Tells the user whether the list is restricted by conditions of the "Search games" dialog. */
+    public void setFilterActive(boolean active) {
+        filterNote.setVisible(active);
+    }
+
+    boolean filterActive() {
+        return filterNote.isVisible();
+    }
+
     /** Called when the user asks to drop all search conditions (the player field is already cleared). */
     public void onShowAll(Runnable handler) {
         this.onShowAll = handler;
@@ -182,6 +212,11 @@ public final class GameListPanel extends JPanel {
     /** Called when the user asks to copy the selected games (Ctrl+C or the list's menu). */
     public void onCopy(Runnable handler) {
         this.onCopy = handler;
+    }
+
+    /** Called when the user asks to delete the selected games (the Delete key or the list's menu). */
+    public void onDelete(Runnable handler) {
+        this.onDelete = handler;
     }
 
     /** Called when the user asks to export the selected games to a PGN file (the list's menu). */
@@ -316,8 +351,9 @@ public final class GameListPanel extends JPanel {
                 case 5 -> g.result() == cz.technecium.tabiya.db.Result.DRAW ? "½-½" : g.result().pgn();
                 case 6 -> g.date().replace(".??", "").replace("????", "");
                 case 7 -> g.event();
-                case 8 -> g.eco() == null ? "" : g.eco();
-                case 9 -> g.moveCount();
+                case 8 -> g.round().equals("?") ? "" : g.round();
+                case 9 -> g.eco() == null ? "" : g.eco();
+                case 10 -> g.moveCount();
                 default -> (g.hasComments() ? "C" : "") + (g.hasVariations() ? "V" : "");
             };
         }

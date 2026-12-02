@@ -15,13 +15,14 @@ import java.nio.ByteBuffer;
  * u8  flags
  * u64 movesOffset                         record in moves.dat
  * u32 movesLen
- * u32 reserved
+ * u16 subround                            the "2" of round "3.2", 0 = none
+ * u16 reserved
  * </pre>
  */
 public record GameHeader(
         int whiteId, int blackId, int eventId, int siteId,
         int date, int round, int whiteElo, int blackElo, int eco, int plyCount,
-        int result, int flags, long movesOffset, int movesLen) {
+        int result, int flags, long movesOffset, int movesLen, int subround) {
 
     public static final int SIZE = 48;
     public static final int ECO_UNKNOWN = 0xFFFF;
@@ -46,12 +47,12 @@ public record GameHeader(
 
     public GameHeader withMoves(long offset, int len) {
         return new GameHeader(whiteId, blackId, eventId, siteId, date, round, whiteElo, blackElo, eco,
-                plyCount, result, flags, offset, len);
+                plyCount, result, flags, offset, len, subround);
     }
 
     public GameHeader withFlags(int newFlags) {
         return new GameHeader(whiteId, blackId, eventId, siteId, date, round, whiteElo, blackElo, eco,
-                plyCount, result, newFlags, movesOffset, movesLen);
+                plyCount, result, newFlags, movesOffset, movesLen, subround);
     }
 
     /** Writes 48 bytes at the buffer's position; the buffer must be little-endian. */
@@ -60,7 +61,7 @@ public record GameHeader(
         b.putShort((short) round).putShort((short) whiteElo).putShort((short) blackElo);
         b.putShort((short) eco).putShort((short) plyCount);
         b.put((byte) result).put((byte) flags);
-        b.putLong(movesOffset).putInt(movesLen).putInt(0);
+        b.putLong(movesOffset).putInt(movesLen).putShort((short) subround).putShort((short) 0);
     }
 
     static GameHeader read(ByteBuffer b) {
@@ -70,9 +71,10 @@ public record GameHeader(
         int result = b.get() & 0xFF, flags = b.get() & 0xFF;
         long offset = b.getLong();
         int len = b.getInt();
-        b.getInt();
+        int subround = b.getShort() & 0xFFFF;
+        b.getShort();
         return new GameHeader(white, black, event, site, date, round, whiteElo, blackElo, eco, ply,
-                result, flags, offset, len);
+                result, flags, offset, len, subround);
     }
 
     // --- field codecs (PGN tag value <-> packed field) ---
@@ -108,6 +110,29 @@ public record GameHeader(
     }
 
     /** Parses a plain decimal number in 1..max; returns 0 for anything else. */
+    /**
+     * Parses a PGN round: "3", or "3.2" for board, game or sub-round 2 of round 3. Returns
+     * {@code round << 16 | subround}, 0 if the value does not start with a number. Anything after
+     * a second dot is ignored.
+     */
+    public static int parseRound(String s) {
+        if (s == null) {
+            return 0;
+        }
+        int dot = s.indexOf('.');
+        int round = parseUnsigned(dot < 0 ? s : s.substring(0, dot), 0xFFFF);
+        if (round == 0 || dot < 0) {
+            return round << 16;
+        }
+        int next = s.indexOf('.', dot + 1);
+        return round << 16 | parseUnsigned(s.substring(dot + 1, next < 0 ? s.length() : next), 0xFFFF);
+    }
+
+    /** "?" for an unknown round, else "3" or "3.2". */
+    public static String formatRound(int round, int subround) {
+        return round == 0 ? "?" : subround == 0 ? Integer.toString(round) : round + "." + subround;
+    }
+
     public static int parseUnsigned(String s, int max) {
         if (s == null || s.isEmpty() || s.length() > 9) {
             return 0;

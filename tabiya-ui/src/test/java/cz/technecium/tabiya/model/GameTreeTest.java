@@ -125,7 +125,7 @@ class GameTreeTest {
             assertEquals("the Italian", edited.moves().get(4).variations().get(0).moves().get(0).comment());
             assertEquals(t.toPgn(), GameTree.of(edited).toPgn());
 
-            // a new move at the end of the main line changes the game itself: it gets a new id
+            // a new move at the end of the main line changes the game itself; it keeps its id all the same
             MoveNode a6 = GameTree.of(edited).root();
             GameTree t2 = GameTree.of(edited);
             MoveNode last = t2.root();
@@ -133,7 +133,7 @@ class GameTreeTest {
             assertEquals("a6", last.san());
             play(t2, last, "Ba4");
             int newId = db.replaceGame(id, t2.toPgn());
-            assertTrue(newId != id);
+            assertEquals(id, newId);
             assertEquals(7, db.game(newId).plyCount());
             assertEquals(1, db.gameCount());
         }

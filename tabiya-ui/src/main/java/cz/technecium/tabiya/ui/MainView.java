@@ -87,6 +87,8 @@ public final class MainView extends JPanel {
     private final JLabel header = new JLabel(" ");
     private final JLabel details = new JLabel(" ");
     private final JLabel status = new JLabel(t("status.noDatabase"));
+    /** Says whether the game in the editor is saved: red while it has changes that are not in a database. */
+    private final JLabel saveState = Theme.label(" ", this::saveStateColour);
     private Consumer<String> titleListener = title -> {};
     private Runnable languageListener = () -> {};
 
@@ -117,7 +119,30 @@ public final class MainView extends JPanel {
         JPanel headerPanel = new JPanel(new BorderLayout(8, 2));
         headerPanel.setBorder(BorderFactory.createEmptyBorder(8, 8, 6, 8));
         headerPanel.add(header, BorderLayout.CENTER);
-        headerPanel.add(details, BorderLayout.SOUTH);
+        JPanel underHeader = new JPanel(new BorderLayout(12, 0));
+        underHeader.add(details, BorderLayout.CENTER);
+        underHeader.add(saveState, BorderLayout.EAST);
+        saveState.setIcon(new javax.swing.Icon() { // a dot in the colour of the state
+            @Override
+            public void paintIcon(Component c, java.awt.Graphics g, int x, int y) {
+                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(saveState.getForeground());
+                g2.fillOval(x, y + 1, 8, 8);
+                g2.dispose();
+            }
+
+            @Override
+            public int getIconWidth() {
+                return 8;
+            }
+
+            @Override
+            public int getIconHeight() {
+                return 10;
+            }
+        });
+        headerPanel.add(underHeader, BorderLayout.SOUTH);
         headerPanel.add(button(t("header.gameData"), t("header.gameData.tip"), this::editGameData), BorderLayout.EAST);
         JScrollPane notationScroll = new JScrollPane(notation);
         notationScroll.setBorder(BorderFactory.createEmptyBorder());
@@ -203,6 +228,7 @@ public final class MainView extends JPanel {
                 case KeyEvent.VK_O -> this::openDatabase;
                 case KeyEvent.VK_I -> this::importPgn;
                 case KeyEvent.VK_F -> this::searchPosition;
+                case KeyEvent.VK_G -> this::searchGames;
                 case KeyEvent.VK_K -> () -> editComment(current);
                 case KeyEvent.VK_E -> this::toggleKibitzers;
                 case KeyEvent.VK_B -> this::flipBoard;
@@ -293,6 +319,7 @@ public final class MainView extends JPanel {
                 .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), this::editGameData)
                 .button(t("action.delete"), Ribbon.Glyph.DELETE, t("action.delete.tip"), this::deleteGame);
         home.group(t("group.search"))
+                .button(t("action.find"), Ribbon.Glyph.FILTER, t("action.find.tip", key), this::searchGames)
                 .button(t("action.position"), Ribbon.Glyph.SEARCH, t("action.position.tip", key), this::searchPosition);
         home.group(t("group.board"))
                 .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), this::flipBoard);
@@ -381,7 +408,53 @@ public final class MainView extends JPanel {
         kibitzers.setPosition(current.board());
     }
 
+    /** What {@link #saveState} shows: the state of the game in the editor with respect to its database. */
+    enum SaveState { NEW, NEVER_SAVED, UNSAVED_CHANGES, SAVED }
+
+    SaveState saveState() {
+        if (dirty) {
+            return gameId < 0 ? SaveState.NEVER_SAVED : SaveState.UNSAVED_CHANGES;
+        }
+        return gameId < 0 ? SaveState.NEW : SaveState.SAVED;
+    }
+
+    private java.awt.Color saveStateColour() {
+        return switch (saveState()) {
+            case NEVER_SAVED, UNSAVED_CHANGES -> Theme.warning();
+            case SAVED -> Theme.accent();
+            case NEW -> javax.swing.UIManager.getColor("Label.disabledForeground");
+        };
+    }
+
+    String saveStateText() {
+        return saveState.getText();
+    }
+
+    private void updateSaveState() {
+        String key = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
+        switch (saveState()) {
+            case NEW -> {
+                saveState.setText(t("state.new"));
+                saveState.setToolTipText(null);
+            }
+            case NEVER_SAVED -> {
+                saveState.setText(t("state.neverSaved"));
+                saveState.setToolTipText(t("state.unsaved.tip", key));
+            }
+            case UNSAVED_CHANGES -> {
+                saveState.setText(t("state.unsaved"));
+                saveState.setToolTipText(t("state.unsaved.tip", key));
+            }
+            case SAVED -> {
+                saveState.setText(t("state.saved", gameTab == null ? "" : gameTab.name(), gameId + 1));
+                saveState.setToolTipText(gameTab == null ? null : gameTab.path().toAbsolutePath().toString());
+            }
+        }
+        saveState.repaint();
+    }
+
     private void updateTitle() {
+        updateSaveState();
         String game = gameId < 0 ? t("title.newGame") : t("title.game", gameId + 1);
         DatabaseTab of = gameTab != null ? gameTab : active(); // a saved game names its own database
         titleListener.accept("Tabiya \u2013 " + (of == null ? t("title.noDatabase") : of.name()) + " \u2013 " + game
@@ -682,22 +755,45 @@ public final class MainView extends JPanel {
         }
     }
 
+    /**
+     * Deletes the games selected in the list of the tab that is chosen; without a selection, the
+     * game in the editor. Asks first.
+     */
     private void deleteGame() {
-        DatabaseTab from = gameTab;
-        if (from == null || gameId < 0) {
+        DatabaseTab tab = active();
+        int[] selected = tab == null ? new int[0] : tab.games.selectedGames();
+        DatabaseTab from = selected.length > 0 ? tab : gameTab;
+        int[] ids = selected.length > 0 ? selected : gameId >= 0 ? new int[] {gameId} : new int[0];
+        if (from == null || ids.length == 0) {
+            JOptionPane.showMessageDialog(window(), t("delete.nothing"), t("delete.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        if (JOptionPane.showConfirmDialog(window(), t("delete.confirm", gameId + 1), t("delete.title"),
+        String question = ids.length == 1 ? t("delete.confirm", ids[0] + 1) : t("delete.confirmMany", ids.length);
+        if (JOptionPane.showConfirmDialog(window(), question, t("delete.title"),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
             return;
         }
         try {
-            from.db.deleteGame(gameId);
-            setGame(GameTree.newGame(), -1, null);
-            reloadList(from);
+            deleteGames(from, ids);
         } catch (IOException | RuntimeException e) {
             error(t("error.gameDelete"), e);
+            reloadList(from); // some may be gone already
         }
+    }
+
+    /** Deletes the games from the tab's database; if the game in the editor is among them, the editor starts a new one. */
+    void deleteGames(DatabaseTab from, int[] ids) throws IOException {
+        boolean editorsGame = false;
+        for (int id : ids) {
+            from.db.deleteGame(id);
+            editorsGame |= from == gameTab && id == gameId;
+        }
+        LOG.info("Deleted {} games from {}", ids.length, from.path());
+        if (editorsGame) {
+            setGame(GameTree.newGame(), -1, null);
+        }
+        reloadList(from);
+        status.setText(t("delete.done", ids.length));
     }
 
     /** Asks what to do with unsaved changes; false means "stay here". */
@@ -791,14 +887,17 @@ public final class MainView extends JPanel {
         DatabaseTab tab = new DatabaseTab(opened);
         tab.games.onFilter(text -> reloadList(tab));
         tab.games.onPosition(this::searchPosition);
+        tab.games.onSearch(this::searchGames);
         tab.games.onShowAll(() -> {
             tab.searchedPosition = null;
+            tab.search = GameSearch.NONE;
             reloadList(tab);
         });
         tab.games.onOpen(this::openGame);
         tab.games.onCopy(this::copyGames);
         tab.games.onPaste(this::pasteGames);
         tab.games.onExport(this::exportPgn);
+        tab.games.onDelete(this::deleteGame);
         open.add(tab);
         LOG.info("Opened database {} with {} games", tab.path(), tab.db.gameCount());
         databases.addTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString());
@@ -936,6 +1035,29 @@ public final class MainView extends JPanel {
         }
     }
 
+    /** Asks for search conditions of all kinds, starting from those in effect, and lists the games that meet them. */
+    private void searchGames() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("find.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        GameSearch search = GameSearchDialog.ask(window(), tab.search.withPosition(tab.searchedPosition), current.board());
+        if (search != null) {
+            searchGames(search);
+        }
+    }
+
+    /** Restricts the game list of the chosen database to the games meeting the conditions, position included. */
+    void searchGames(GameSearch search) {
+        DatabaseTab tab = active();
+        if (tab != null) {
+            tab.search = search.withPosition(null);
+            tab.searchedPosition = search.position();
+            reloadList(tab);
+        }
+    }
+
     /** Restricts the game list to the games whose main line reaches the position; null lifts the restriction. */
     void searchPosition(String fen) {
         DatabaseTab tab = active();
@@ -948,6 +1070,7 @@ public final class MainView extends JPanel {
     /** Runs the tab's search again and shows the result in its list. */
     private void reloadList(DatabaseTab tab) {
         tab.games.setPositionSearchActive(tab.searchedPosition != null);
+        tab.games.setFilterActive(tab.search.hasConditions());
         try {
             String name = tab.games.filterText();
             GameFilter filter = switch (tab.games.playerSide()) {
@@ -955,6 +1078,9 @@ public final class MainView extends JPanel {
                 case BLACK -> GameFilter.all().black(name);
                 case ANY -> GameFilter.all().player(name);
             };
+            if (tab.search.hasConditions()) { // the quick filter narrows the dialog's search further
+                filter = filter.and(tab.search.filter());
+            }
             if (tab.searchedPosition != null) {
                 filter = filter.position(tab.searchedPosition);
             }
@@ -1071,6 +1197,7 @@ public final class MainView extends JPanel {
         JFileChooser chooser = new JFileChooser(startDirectory());
         chooser.setDialogTitle(t("export.choose", ids.length));
         String name = tab.name().replaceFirst("\\." + ChessDatabase.FILE_EXTENSION + "$", "");
+        chooser.setFileFilter(PGN_FILES);
         chooser.setSelectedFile(new File(name + ".pgn"));
         if (chooser.showSaveDialog(window()) != JFileChooser.APPROVE_OPTION) {
             return;
@@ -1147,6 +1274,19 @@ public final class MainView extends JPanel {
         return active();
     }
 
+    /** For file choosers: folders and files whose name ends in .pgn, whatever the case. */
+    static final FileFilter PGN_FILES = new FileFilter() {
+        @Override
+        public boolean accept(File f) {
+            return f.isDirectory() || f.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".pgn");
+        }
+
+        @Override
+        public String getDescription() {
+            return t("pgn.filter");
+        }
+    };
+
     private void importPgn() {
         DatabaseTab target = active();
         if (target == null) {
@@ -1156,6 +1296,7 @@ public final class MainView extends JPanel {
         }
         JFileChooser chooser = new JFileChooser(startDirectory());
         chooser.setDialogTitle(t("import.title"));
+        chooser.setFileFilter(PGN_FILES); // "All files" stays on offer for PGN under another name
         JComboBox<String> encoding = new JComboBox<>(new String[] {"UTF-8", "windows-1250", "ISO-8859-1"});
         JPanel accessory = new JPanel(new FlowLayout(FlowLayout.LEFT));
         accessory.add(new JLabel(t("import.encoding")));
