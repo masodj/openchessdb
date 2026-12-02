@@ -102,6 +102,33 @@ public final class Texts {
      * taken from the English texts; one missing there too is shown as "!key!" rather than failing.
      */
     public static String t(String key, Object... args) {
+        return text(key, args);
+    }
+
+    /** The letters of king, queen, rook, bishop and knight in PGN - and in English. */
+    private static final String PGN_PIECES = "KQRBN";
+
+    /**
+     * A move as it is written in the language of the application: with that language's letters
+     * for the pieces, e.g. Czech "Jf3" and "Dxd8+" for "Nf3" and "Qxd8+". Only for showing moves -
+     * games are stored and exchanged in the English notation of PGN.
+     */
+    public static String san(String san) {
+        String pieces = t("notation.pieces");
+        if (pieces.equals(PGN_PIECES) || pieces.length() != PGN_PIECES.length()) {
+            return san;
+        }
+        StringBuilder sb = new StringBuilder(san);
+        for (int i = 0; i < sb.length(); i++) {
+            int piece = PGN_PIECES.indexOf(sb.charAt(i)); // files are lower case, castling is "O-O": neither is touched
+            if (piece >= 0) {
+                sb.setCharAt(i, pieces.charAt(piece));
+            }
+        }
+        return sb.toString();
+    }
+
+    private static String text(String key, Object... args) {
         String pattern;
         try {
             pattern = bundle.getString(key);

@@ -28,12 +28,15 @@ engines kibitz along.
 - **Several databases side by side.** Each database opens in its own tab. Copy games between them
   with Ctrl+C / Ctrl+V – as plain PGN, so it also works with other chess programs.
 - **Full game editing.** Enter moves on the board, add variations, comments and move symbols
-  (`!`, `?`, `!?` …), promote or delete lines, edit the game data.
+  (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
+- **PGN in and out.** Import PGN files of any size; export a whole database, a search result or
+  just the selected games.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings.
 - **Open source.** MIT licensed, the database library included.
-- **Small and self-contained.** One dependency (the look and feel), no database server, no
-  installation of Java needed for the packaged application. English and Czech user interface, light and dark mode.
+- **Small and self-contained.** Two small libraries (look and feel, logging), no database server, no
+  installation of Java needed for the packaged application. English and Czech user interface, light and dark mode. In Czech the moves are
+  written in Czech notation (Jf3, Dxd8+).
 
 ## Speed
 
@@ -49,10 +52,27 @@ Measured with 2 million games (1.25 GB of PGN, 157 million positions); details i
 
 ## Getting Tabiya
 
-Download the package for your system from the **Releases** page of this repository. Every package
-contains its own Java runtime, so Java does not have to be installed.
+**[Download the latest release](https://github.com/masodj/tabiya/releases/latest)** and pick the
+file for your system from the list under *Assets*:
 
-To build a package yourself, one command is enough:
+| Your system | File to download | What to do with it |
+|---|---|---|
+| Windows | `Tabiya-…-windows-x64.msi` | Run it to install Tabiya |
+| Windows, without installing | `Tabiya-…-windows-x64.zip` | Unpack anywhere and run `Tabiya.exe` |
+| macOS, Apple silicon (M1 and newer) | `Tabiya-…-macos-arm64.dmg` | Open it and drag Tabiya to Applications |
+| macOS, Intel | `Tabiya-…-macos-x86_64.dmg` | Open it and drag Tabiya to Applications |
+| Debian, Ubuntu, Mint | `tabiya_…_amd64.deb` (`arm64` for ARM) | `sudo apt install ./tabiya_….deb` |
+| Any other Linux | `Tabiya-…-linux-x86_64.tar.gz` (`aarch64` for ARM) | Unpack anywhere and run `Tabiya/bin/Tabiya` |
+
+Every package contains its own Java runtime, so Java does not have to be installed.
+
+The packages are not signed. Windows therefore shows a SmartScreen warning the first time (*More
+info → Run anyway*), and macOS refuses to open the application until you allow it in *System
+Settings → Privacy & Security → Open Anyway*.
+
+### Building a package yourself
+
+One command builds the package for the system it runs on:
 
 | System | Command | Result in `dist/out` |
 |---|---|---|
@@ -63,8 +83,7 @@ To build a package yourself, one command is enough:
 | Windows | `dist\package.ps1` | `Tabiya-…-windows-x64.zip` with `Tabiya.exe` |
 | Windows | `dist\package.ps1 -Installer` | an `.msi` in addition (needs the WiX Toolset) |
 
-A package can only be built on the system it is for. The packages are not signed, so macOS and
-Windows warn when the application is opened for the first time.
+A package can only be built on the system it is for.
 
 Releases are built by GitHub Actions ([release.yml](.github/workflows/release.yml)): pushing a tag
 such as `v1.0.0` builds the packages for all systems and attaches them to the release of that name.
@@ -75,7 +94,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar tabiya-ui/target/tabiya-ui-1.0.1.jar [database.tby]
+java -jar tabiya-ui/target/tabiya-ui-1.0.2.jar [database.tby]
 ```
 
 ## A short tour
@@ -133,6 +152,7 @@ try (ChessDatabase db = ChessDatabase.create(Path.of("games.tby"))) {
 tabiya-db/   the database format and library, no dependencies
 tabiya-ui/   the desktop application (Swing, FlatLaf)
 dist/        packaging scripts for Windows, macOS and Linux
+tools/       the piece drawings and the script that prepares them for the application
 docs/        images for this page
 ```
 
@@ -143,12 +163,32 @@ docs/        images for this page
 - Position search covers the main line of a game, not its variations.
 - A database can be open in one process at a time.
 
+## Reporting a problem
+
+Tabiya keeps a log of what it does and, if something goes wrong unexpectedly, of where. Please
+attach it when you report a problem: *Settings → Log* opens the folder with the log files.
+
+| System | Log folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\Tabiya\logs` |
+| macOS | `~/Library/Logs/Tabiya` |
+| Linux | `~/.local/state/tabiya` |
+
+The log holds file names and paths of your databases and engines, but no games. It is limited to
+four files of 2 MB.
+
+## What is new
+
+See the [changelog](CHANGELOG.md).
+
 ## License
 
 Tabiya is open source under the [MIT License](LICENSE): use it, change it and pass it on freely,
 as long as the copyright notice stays.
 
-The packaged application includes [FlatLaf](https://www.formdev.com/flatlaf/) (Apache License 2.0)
-and a Java runtime (GPL 2 with the Classpath Exception).
+The chess pieces are the set by Colin M.L. Burnett, used under the BSD 3-Clause License. The
+packaged application includes [FlatLaf](https://www.formdev.com/flatlaf/) (Apache License 2.0),
+[Logback](https://logback.qos.ch/) and SLF4J (EPL 1.0 / LGPL 2.1 and MIT) and
+a Java runtime (GPL 2 with the Classpath Exception). Details are in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 Copyright © 2026 Martin Sobek (masodj@centrum.cz)

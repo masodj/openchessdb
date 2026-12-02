@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG
     }
 
     Ribbon() {
@@ -160,6 +160,18 @@ final class Ribbon extends JTabbedPane {
                     g.setColor(ACCENT);
                     g.draw(new Line2D.Double(12, 3, 12, 14));
                     g.draw(path(8, 10, 12, 14, 16, 10));
+                }
+                case LOG -> { // a page of lines
+                    page(g);
+                    for (double line : new double[] {11, 14, 17}) {
+                        g.draw(new Line2D.Double(9, line, 16, line));
+                    }
+                }
+                case EXPORT -> {
+                    g.draw(path(4, 14, 4, 20, 20, 20, 20, 14));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(12, 15, 12, 4));
+                    g.draw(path(8, 8, 12, 4, 16, 8));
                 }
                 case GAME_NEW -> {
                     page(g);

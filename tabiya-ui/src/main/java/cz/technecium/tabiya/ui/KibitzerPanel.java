@@ -34,6 +34,7 @@ import javax.swing.Timer;
  * {@link KibitzerArea}.
  */
 public final class KibitzerPanel extends JPanel {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(KibitzerPanel.class);
     private static final int SHOWN_PLIES = 14;
 
     private final EngineConfig config;
@@ -169,6 +170,7 @@ public final class KibitzerPanel extends JPanel {
                 SwingUtilities.invokeLater(() -> {
                     starting = false;
                     engine = started;
+                    LOG.info("Engine {} started: {} ({} threads, {} MB hash)", config.name(), engine.name(), config.threads(), config.hashMb());
                     // the name the user gave it is on show; what the program calls itself is a hover away
                     title.setToolTipText(engine.name() + "  \u2013  " + config.path());
                     engine.setLines((Integer) lineCount.getValue());
@@ -203,6 +205,7 @@ public final class KibitzerPanel extends JPanel {
     }
 
     private void engineGone(String reason) {
+        LOG.warn("Engine {} ({}) is gone: {}", config.name(), config.path(), reason);
         engine = null;
         run.setSelected(false);
         refresh.stop();
@@ -294,7 +297,7 @@ public final class KibitzerPanel extends JPanel {
             } else if (i == 0) {
                 sb.append(b.fullmove()).append("... ");
             }
-            sb.append(San.format(b, move, legal, n)).append(' ');
+            sb.append(cz.technecium.tabiya.Texts.san(San.format(b, move, legal, n))).append(' ');
             b.make(move);
         }
         return sb.toString().trim();
