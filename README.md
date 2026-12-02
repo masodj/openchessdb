@@ -31,6 +31,7 @@ engines kibitz along.
   (`!`, `?`, `!?` …), promote or delete lines, edit the game data.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings.
+- **Open source.** MIT licensed, the database library included.
 - **Small and self-contained.** One dependency (the look and feel), no database server, no
   installation of Java needed for the packaged application. English and Czech user interface.
 
@@ -48,8 +49,10 @@ Measured with 2 million games (1.25 GB of PGN, 157 million positions); details i
 
 ## Getting Tabiya
 
-There are no pre-built downloads yet; build a package for your system with one command. The result
-contains its own Java runtime, so the people you give it to do not need Java.
+Download the package for your system from the **Releases** page of this repository. Every package
+contains its own Java runtime, so Java does not have to be installed.
+
+To build a package yourself, one command is enough:
 
 | System | Command | Result in `dist/out` |
 |---|---|---|
@@ -62,6 +65,9 @@ contains its own Java runtime, so the people you give it to do not need Java.
 
 A package can only be built on the system it is for. The packages are not signed, so macOS and
 Windows warn when the application is opened for the first time.
+
+Releases are built by GitHub Actions ([release.yml](.github/workflows/release.yml)): pushing a tag
+such as `v1.0.0` builds the packages for all systems and attaches them to the release of that name.
 
 ### Running from source
 
@@ -137,6 +143,12 @@ docs/        images for this page
 - Position search covers the main line of a game, not its variations.
 - A database can be open in one process at a time.
 
----
+## License
 
-Copyright © 2026 masodj@centrum.cz
+Tabiya is open source under the [MIT License](LICENSE): use it, change it and pass it on freely,
+as long as the copyright notice stays.
+
+The packaged application includes [FlatLaf](https://www.formdev.com/flatlaf/) (Apache License 2.0)
+and a Java runtime (GPL 2 with the Classpath Exception).
+
+Copyright © 2026 Martin Sobek (masodj@centrum.cz)

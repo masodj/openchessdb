@@ -16,7 +16,7 @@ import javax.swing.JPanel;
 /** "About Tabiya": what the application is, its version and whose it is. */
 public final class AboutDialog {
     /** Not translated: it reads the same in every language. */
-    public static final String COPYRIGHT = "Copyright © 2026 masodj@centrum.cz";
+    public static final String COPYRIGHT = "Copyright © 2026 Martin Sobek (masodj@centrum.cz)";
 
     private AboutDialog() {}
 
@@ -44,6 +44,7 @@ public final class AboutDialog {
         text.add(new JLabel(t("about.java", System.getProperty("java.version"))));
         text.add(Box.createVerticalStrut(10));
         text.add(new JLabel(COPYRIGHT));
+        text.add(new JLabel(t("about.license")));
         for (Component c : text.getComponents()) {
             ((javax.swing.JComponent) c).setAlignmentX(Component.LEFT_ALIGNMENT);
         }

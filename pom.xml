@@ -11,6 +11,13 @@
     <name>Tabiya</name>
     <description>A chess database application and its storage format</description>
 
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/license/mit</url>
+        </license>
+    </licenses>
+
     <modules>
         <module>tabiya-db</module>
         <module>tabiya-ui</module>

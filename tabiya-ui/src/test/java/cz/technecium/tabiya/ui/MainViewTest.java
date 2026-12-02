@@ -426,7 +426,7 @@ class MainViewTest {
         java.util.List<String> texts = new java.util.ArrayList<>();
         collectLabels(AboutDialog.content(), texts);
         assertTrue(texts.contains("Tabiya"), texts.toString());
-        assertTrue(texts.contains("Copyright \u00a9 2026 masodj@centrum.cz"), texts.toString());
+        assertTrue(texts.contains("Copyright \u00a9 2026 Martin Sobek (masodj@centrum.cz)"), texts.toString());
     }
 
     private static void collectLabels(java.awt.Container in, java.util.List<String> texts) {
