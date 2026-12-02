@@ -187,6 +187,7 @@ class PositionIndexTest {
             }
             w.finish();
         }
+        @SuppressWarnings("resource") // closed at the end of the test
         SegmentReader r = new SegmentReader(file);
         long total = 0;
         for (Map.Entry<Long, List<Integer>> e : expected.entrySet()) {
@@ -214,6 +215,8 @@ class PositionIndexTest {
         }
         assertEquals(total, seen);
         assertTrue(!c.next());
+        r.close();
+        Files.delete(file); // possible on Windows only once the mapping is gone
     }
 
     @Test

@@ -24,6 +24,9 @@ final class AppendFile implements Closeable {
         beforeFlush = hook;
     }
 
+    /** What keeps the current mapping of the file alive, or null. */
+    private java.lang.foreign.Arena mapping;
+
     AppendFile(Path path) throws IOException {
         ch = FileChannel.open(path, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
         flushed = ch.size();
@@ -81,14 +84,28 @@ final class AppendFile implements Closeable {
         }
     }
 
-    /** Maps the whole file as it is now, including everything appended so far. */
+    /**
+     * Maps the whole file as it is now, including everything appended so far. The mapping returned
+     * by the previous call is released, so only the newest one may be used. All are released when
+     * the file is closed - on Windows a file cannot be shortened, replaced or deleted while mapped.
+     */
     java.lang.foreign.MemorySegment map(FileChannel.MapMode mode) throws IOException {
         flush();
-        return ch.map(mode, 0, flushed, java.lang.foreign.Arena.ofAuto());
+        unmap();
+        mapping = java.lang.foreign.Arena.ofShared();
+        return ch.map(mode, 0, flushed, mapping);
+    }
+
+    private void unmap() {
+        if (mapping != null) {
+            mapping.close();
+            mapping = null;
+        }
     }
 
     void truncate(long size) throws IOException {
         flush();
+        unmap();
         ch.truncate(size);
         flushed = size;
     }
@@ -103,7 +120,11 @@ final class AppendFile implements Closeable {
         try {
             flush();
         } finally {
-            ch.close();
+            try {
+                unmap();
+            } finally {
+                ch.close();
+            }
         }
     }
 }

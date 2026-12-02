@@ -43,6 +43,7 @@ public final class GameStore implements Closeable {
     private HeaderTable table;
     private long tableSize;
     private MemorySegment movesMap;
+    private final java.util.List<AutoCloseable> dependents = new java.util.ArrayList<>();
     private long movesMapSize;
     /** Something was appended since the last commit; mirrored by the marker file {@code dirty}. */
     private boolean dirty;
@@ -277,11 +278,26 @@ public final class GameStore implements Closeable {
         }
     }
 
+    /** Registers something that lives on this store's files (the position index) to be closed with the store. */
+    public void closeWith(AutoCloseable dependent) {
+        dependents.add(dependent);
+    }
+
     @Override
     public void close() throws IOException {
         try {
             commit();
         } finally {
+            for (AutoCloseable dependent : dependents) {
+                try {
+                    dependent.close();
+                } catch (Exception e) {
+                    // releasing its files is all it does; the store's own files still have to be closed
+                }
+            }
+            dependents.clear();
+            table = null;     // their mappings end with the files below
+            movesMap = null;
             try {
                 names.close();
             } finally {

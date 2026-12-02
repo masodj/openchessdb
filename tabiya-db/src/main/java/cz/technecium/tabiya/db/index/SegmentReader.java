@@ -10,10 +10,15 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 
-/** Memory-mapped segment written by {@link SegmentWriter}; the block index is held in memory. Thread-safe. */
-final class SegmentReader {
+/**
+ * Memory-mapped segment written by {@link SegmentWriter}; the block index is held in memory. Thread-safe.
+ * It must be closed before its file is deleted or replaced: Windows refuses both for a mapped file.
+ */
+final class SegmentReader implements AutoCloseable {
     private static final ValueLayout.OfLong I64 = ValueLayout.JAVA_LONG_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
 
+    private final Arena arena = Arena.ofShared();
+    private boolean closed;
     private final MemorySegment seg;
     private final long[] firstHash;
     /** Block start offsets, plus the end of the last block. */
@@ -21,12 +26,13 @@ final class SegmentReader {
     private final long pairs;
 
     SegmentReader(Path path) throws IOException {
+        boolean ok = false;
         try (FileChannel ch = FileChannel.open(path, StandardOpenOption.READ)) {
             long size = ch.size();
             if (size < SegmentWriter.MAGIC.length + SegmentWriter.FOOTER_SIZE) {
                 throw new IOException("Truncated index segment: " + path);
             }
-            seg = ch.map(FileChannel.MapMode.READ_ONLY, 0, size, Arena.ofAuto());
+            seg = ch.map(FileChannel.MapMode.READ_ONLY, 0, size, arena);
             long footer = size - SegmentWriter.FOOTER_SIZE;
             byte[] magic = seg.asSlice(0, 8).toArray(ValueLayout.JAVA_BYTE);
             byte[] end = seg.asSlice(footer + 24, 8).toArray(ValueLayout.JAVA_BYTE);
@@ -44,6 +50,20 @@ final class SegmentReader {
                 offset[i] = seg.get(I64, indexOffset + i * 16L + 8);
             }
             offset[(int) blocks] = indexOffset;
+            ok = true;
+        } finally {
+            if (!ok) {
+                close(); // a damaged segment is deleted next, so it must not stay mapped
+            }
+        }
+    }
+
+    /** Releases the mapping; the reader must not be used afterwards. */
+    @Override
+    public synchronized void close() {
+        if (!closed) {
+            closed = true;
+            arena.close();
         }
     }
 

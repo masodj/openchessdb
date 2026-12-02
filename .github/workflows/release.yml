@@ -57,7 +57,7 @@ jobs:
 
       - name: Package (Linux, macOS)
         if: runner.os != 'Windows'
-        run: dist/package.sh installer
+        run: bash dist/package.sh installer
 
       - name: Package (Windows)
         if: runner.os == 'Windows'

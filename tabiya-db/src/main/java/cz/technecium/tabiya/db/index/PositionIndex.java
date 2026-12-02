@@ -34,7 +34,7 @@ import java.util.stream.Stream;
  *
  * <p>Deleted games stay in the segments until a {@link #compact()} and are filtered out of results.
  */
-public final class PositionIndex {
+public final class PositionIndex implements AutoCloseable {
     /** Tuning knobs; the defaults suit real databases, tests shrink them. */
     record Config(int memtablePairs, int bucketPairs, int maxSegments) {
         static final Config DEFAULT = new Config(1 << 20, 4 << 20, 8);
@@ -62,6 +62,7 @@ public final class PositionIndex {
         this.store = store;
         this.dir = store.dir().resolve("pos");
         this.config = config;
+        store.closeWith(this); // the segments are mapped files and must be released together with the store
     }
 
     /** Opens the index of a store and brings it up to date, which indexes any games added since last time. */
@@ -116,8 +117,22 @@ public final class PositionIndex {
         covered = indexed;
     }
 
-    private void reset() throws IOException {
+    /** Releases the mapped segment files. The store does this when it is closed. */
+    @Override
+    public void close() {
+        closeSegments();
+    }
+
+    /** Unmaps the segments, so that their files can be deleted - Windows refuses that for a mapped file. */
+    private void closeSegments() {
+        for (SegmentReader s : segments) {
+            s.close();
+        }
         segments.clear();
+    }
+
+    private void reset() throws IOException {
+        closeSegments();
         segmentNames.clear();
         indexed = 0;
         saveState();
@@ -199,7 +214,7 @@ public final class PositionIndex {
     public void rebuild() throws IOException {
         List<String> old = new ArrayList<>(segmentNames);
         segmentNames.clear();
-        segments.clear();
+        closeSegments();
         memLen = 0;
         indexed = covered = 0;
         saveState();
@@ -251,7 +266,7 @@ public final class PositionIndex {
         }
         List<String> old = new ArrayList<>(segmentNames);
         segmentNames.clear();
-        segments.clear();
+        closeSegments();
         addSegment(name);
         saveState();
         for (String o : old) {
