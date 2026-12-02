@@ -27,6 +27,7 @@ public final class Tabiya {
     private static JFrame frame;
     /** The window's content; replaced by a new one when the language changes. */
     private static MainView view;
+    private static final java.util.concurrent.atomic.AtomicBoolean crashShowing = new java.util.concurrent.atomic.AtomicBoolean();
 
     private Tabiya() {}
 
@@ -35,12 +36,33 @@ public final class Tabiya {
             return;
         }
         System.setProperty("apple.awt.application.name", "Tabiya"); // the name in the menu bar of a Mac
+        Log.init(); // only here: the process that merely waits for the relaunched one writes no log
+        Log.catchUncaught(Tabiya::reportCrash);
         SwingUtilities.invokeLater(() -> start(args));
+    }
+
+    /** Tells the user about an error nothing caught - once at a time, however many errors follow one another. */
+    private static void reportCrash(Throwable error) {
+        if (!crashShowing.compareAndSet(false, true)) {
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            try {
+                cz.technecium.tabiya.ui.CrashDialog.show(frame, error);
+            } catch (Throwable e) {
+                // The dialog itself failed. Nothing more to do: letting this out would report it as
+                // the next crash, and that one's dialog would fail the same way.
+                org.slf4j.LoggerFactory.getLogger(Tabiya.class).error("The error could not be shown to the user", e);
+            } finally {
+                crashShowing.set(false);
+            }
+        });
     }
 
     private static void start(String[] args) {
         Theme.apply(Theme.load());
         Texts.setLanguage(Texts.language()); // again, now that the look and feel is in place: dialog button texts
+        Log.logStart(AboutDialog.version());
         // the databases of the last session again, and the one named on the command line in front
         List<Path> databases = new ArrayList<>(rememberedDatabases());
         Path chosen = args.length > 0 ? Path.of(args[0]) : lastDatabase();
@@ -154,6 +176,7 @@ public final class Tabiya {
     }
 
     private static void quit() {
+        org.slf4j.LoggerFactory.getLogger(Tabiya.class).info("Tabiya quits");
         remember(view.databasePaths(), view.databasePath());
         view.closeDatabase();
         view.shutdown();

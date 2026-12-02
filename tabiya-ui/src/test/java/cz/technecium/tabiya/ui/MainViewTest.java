@@ -1,5 +1,6 @@
 package cz.technecium.tabiya.ui;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -422,7 +423,23 @@ class MainViewTest {
     }
 
     @Test
-    void darkModeSwitchesInPlace() throws Exception {
+    void darkModeSwitchesInPlace() throws Throwable {
+        // On the event thread, like in the application: a change of the look and feel makes the
+        // notation's document post updates there, and laying out from another thread meanwhile can deadlock.
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                try {
+                    switchToDarkAndBack();
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            throw e.getCause();
+        }
+    }
+
+    private void switchToDarkAndBack() throws Exception {
         cz.technecium.tabiya.Theme.apply(cz.technecium.tabiya.Theme.LIGHT);
         view.themeChanged();
         view.openGame(0);
@@ -463,6 +480,94 @@ class MainViewTest {
 
     private static int brightness(int rgb) {
         return ((rgb >> 16 & 0xFF) + (rgb >> 8 & 0xFF) + (rgb & 0xFF)) / 3;
+    }
+
+    @Test
+    void gamesAreExportedToPgn() throws Exception {
+        view.pasteGames("[White \"Anand, V\"]\n[Black \"Topalov, V\"]\n[Result \"1-0\"]\n\n1. d4 {a comment} d5 (1... Nf6 2. c4) 1-0\n");
+        DatabaseTab tab = view.activeTab();
+        assertEquals(2, view.gamesToExport(tab).length, "without a selection, everything listed");
+        Path all = tmp.resolve("all.pgn");
+        java.util.List<Integer> progress = new java.util.ArrayList<>();
+        MainView.writePgn(tab, view.gamesToExport(tab), all, progress::add);
+        assertEquals(java.util.List.of(2), progress);
+        String text = java.nio.file.Files.readString(all);
+        assertTrue(text.contains("[White \"Karpov, Anatoly\"]") && text.contains("1. d4 {a comment} 1... d5 (1... Nf6 2. c4) 1-0"), text);
+
+        view.games().filterField().setText("anand");
+        view.games().filterField().postActionEvent();
+        assertEquals(1, view.gamesToExport(tab).length, "only what the search lists");
+        view.games().filterField().setText("");
+        view.games().filterField().postActionEvent();
+        view.games().table().setRowSelectionInterval(0, 0);
+        assertArrayEquals(new int[] {0}, view.gamesToExport(tab), "the selection, if there is one");
+
+        // the list's right-click menu offers the export, after copy and paste
+        javax.swing.JPopupMenu menu = view.games().menu();
+        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 1)).getText());
+
+        // what was exported can be imported again
+        Path copy = tmp.resolve("copy.tby");
+        try (ChessDatabase db = ChessDatabase.create(copy)) {
+            assertEquals(2, db.importPgn(all).imported());
+            assertEquals(tab.db.game(1).pgn(), db.game(1).pgn());
+        }
+    }
+
+    @Test
+    void clickingACommentAsksToEditIt() throws Exception {
+        cz.technecium.tabiya.model.GameTree tree = cz.technecium.tabiya.model.GameTree.of(
+                view.activeTab().db.game(view.activeTab().db.addGame("[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 {A solid reply.} 2. Nf3 *")));
+        NotationPane pane = new NotationPane();
+        pane.setSize(500, 300);
+        MoveNode[] selected = new MoveNode[1], commented = new MoveNode[1];
+        pane.setListener(new NotationPane.Listener() {
+            @Override
+            public void moveSelected(MoveNode node) {
+                selected[0] = node;
+            }
+
+            @Override
+            public void menuRequested(MoveNode node, java.awt.Component on, int x, int y) {}
+
+            @Override
+            public void commentClicked(MoveNode node) {
+                commented[0] = node;
+            }
+        });
+        pane.showGame(tree, tree.root());
+        MoveNode e5 = tree.root().next().next();
+        java.awt.Rectangle at = pane.commentBounds(e5);
+        org.junit.jupiter.api.Assertions.assertNotNull(at);
+        assertNull(pane.commentBounds(tree.root().next()), "1. e4 has no comment");
+        pane.dispatchEvent(new java.awt.event.MouseEvent(pane, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0,
+                at.x + 1, at.y + at.height / 2, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        assertEquals(e5, commented[0]);
+        assertEquals(e5, selected[0], "the commented move becomes the current one");
+    }
+
+    @Test
+    void movesAreShownInTheNotationOfTheLanguage() throws Exception {
+        assertEquals("Nf3", cz.technecium.tabiya.Texts.san("Nf3"));
+        cz.technecium.tabiya.Texts.setLanguage(java.util.Locale.forLanguageTag("cs"));
+        try {
+            assertEquals("Jf3", cz.technecium.tabiya.Texts.san("Nf3"));
+            assertEquals("Dxd8+", cz.technecium.tabiya.Texts.san("Qxd8+"));
+            assertEquals("Vae1", cz.technecium.tabiya.Texts.san("Rae1"));
+            assertEquals("Sb5", cz.technecium.tabiya.Texts.san("Bb5"));
+            assertEquals("Kh1", cz.technecium.tabiya.Texts.san("Kh1"));
+            assertEquals("bxa8=D#", cz.technecium.tabiya.Texts.san("bxa8=Q#"));
+            assertEquals("O-O-O", cz.technecium.tabiya.Texts.san("O-O-O"));
+            assertEquals("1. e4 e5 2. Jf3 Jc6 3. Sb5", KibitzerPanel.san(cz.technecium.tabiya.db.chess.Board.start(),
+                    java.util.List.of("e2e4", "e7e5", "g1f3", "b8c6", "f1b5"), 20));
+            NotationPane pane = new NotationPane();
+            cz.technecium.tabiya.model.GameTree tree = cz.technecium.tabiya.model.GameTree.of(view.activeTab().db.game(0));
+            pane.showGame(tree, tree.root());
+            assertTrue(pane.getText().contains("2. Jf3 e6") && pane.getText().contains("4. Jxd4 Jc6"), pane.getText());
+            assertTrue(tree.toPgn().contains("2. Nf3 e6"), "a saved game keeps the notation of PGN");
+        } finally {
+            cz.technecium.tabiya.Texts.setLanguage(java.util.Locale.ENGLISH);
+        }
     }
 
     @Test

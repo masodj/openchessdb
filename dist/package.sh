@@ -37,9 +37,9 @@ cp "$ROOT"/tabiya-ui/target/lib/*.jar "$WORK/input/"
 "${JAVA_BIN}java" -cp "$WORK/input/*" cz.technecium.tabiya.ui.IconExport "$WORK/icons"
 
 # what goes into the packed Java runtime: only the modules the application uses
-MODULES=java.base,java.desktop,java.prefs,java.logging,java.management
+MODULES=java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming
 COMMON=(--name Tabiya --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.technecium.tabiya.Tabiya
-    --add-modules "$MODULES" --java-options "--enable-native-access=ALL-UNNAMED"
+    --java-options "--enable-native-access=ALL-UNNAMED"
     --vendor "Martin Sobek" --copyright "Copyright (c) 2026 Martin Sobek"
     --description "Chess database" --dest "$OUT")
 
@@ -48,7 +48,7 @@ Darwin)
     ARCH=$(uname -m)
     # macOS does not accept a version that starts with 0
     MAC_VERSION=$VERSION; [ "${VERSION%%.*}" = 0 ] && MAC_VERSION=1.${VERSION#*.}
-    MAC=(--app-version "$MAC_VERSION" --icon "$WORK/icons/tabiya.icns" --mac-package-identifier cz.technecium.tabiya
+    MAC=(--add-modules "$MODULES" --app-version "$MAC_VERSION" --icon "$WORK/icons/tabiya.icns" --mac-package-identifier cz.technecium.tabiya
         --mac-package-name Tabiya)
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${MAC[@]}"
     (cd "$OUT" && ditto -c -k --keepParent Tabiya.app "Tabiya-$VERSION-macos-$ARCH.zip")
@@ -59,7 +59,14 @@ Darwin)
     ;;
 Linux)
     ARCH=$(uname -m)
-    LINUX=(--app-version "$VERSION" --icon "$WORK/icons/tabiya.png")
+    # The runtime is put together here rather than by jpackage, to leave out the sound library of
+    # Java. Tabiya makes no sound, and that library would make the .deb depend on the system's ALSA
+    # package - which has different names in different releases (libasound2, libasound2t64), so the
+    # installation failed wherever the name was not the one of the build machine.
+    "${JAVA_BIN}jlink" --add-modules "$MODULES" --strip-debug --no-header-files --no-man-pages \
+        --strip-native-commands --output "$WORK/runtime"
+    rm -f "$WORK/runtime/lib/libjsound.so"
+    LINUX=(--runtime-image "$WORK/runtime" --app-version "$VERSION" --icon "$WORK/icons/tabiya.png")
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${LINUX[@]}"
     tar -C "$OUT" -czf "$OUT/Tabiya-$VERSION-linux-$ARCH.tar.gz" Tabiya
     if [ "$WANT" = installer ]; then

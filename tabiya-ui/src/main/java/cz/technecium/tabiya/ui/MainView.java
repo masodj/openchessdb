@@ -71,6 +71,7 @@ import javax.swing.text.JTextComponent;
  * database's tab is chosen; it belongs to the database it was loaded from or first saved into. The window frame only hosts it and its menu bar.
  */
 public final class MainView extends JPanel {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(MainView.class);
     /** The move symbols by NAG number; index 0 stands for "no symbol". */
     private static final String[] GLYPHS = {"", "!", "?", "!!", "??", "!?", "?!"};
 
@@ -162,6 +163,11 @@ public final class MainView extends JPanel {
             @Override
             public void menuRequested(MoveNode node, Component on, int x, int y) {
                 moveMenu(node).show(on, x, y);
+            }
+
+            @Override
+            public void commentClicked(MoveNode node) {
+                SwingUtilities.invokeLater(() -> editComment(node)); // a dialog: not from inside the mouse event
             }
         });
 
@@ -276,7 +282,8 @@ public final class MainView extends JPanel {
                 .button(t("action.db.new"), Ribbon.Glyph.DATABASE_NEW, t("action.db.new.tip"), this::newDatabase)
                 .button(t("action.db.open"), Ribbon.Glyph.DATABASE_OPEN, t("action.db.open.tip", key), this::openDatabase)
                 .button(t("action.db.close"), Ribbon.Glyph.DATABASE_CLOSE, t("action.db.close.tip"), this::closeActiveDatabase)
-                .button(t("action.import"), Ribbon.Glyph.IMPORT, t("action.import.tip", key), this::importPgn);
+                .button(t("action.import"), Ribbon.Glyph.IMPORT, t("action.import.tip", key), this::importPgn)
+                .button(t("action.export"), Ribbon.Glyph.EXPORT, t("action.export.tip"), this::exportPgn);
         home.group(t("group.clipboard"))
                 .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyGames)
                 .button(t("action.paste"), Ribbon.Glyph.PASTE, t("action.paste.tip", key), this::pasteGames);
@@ -313,6 +320,7 @@ public final class MainView extends JPanel {
                 .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
                 .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme);
         settings.group(t("group.application"))
+                .button(t("action.log"), Ribbon.Glyph.LOG, t("action.log.tip"), () -> CrashDialog.showLogFolder(window()))
                 .button(t("action.about"), Ribbon.Glyph.ABOUT, t("action.about.tip"), () -> AboutDialog.show(window()));
         return ribbon;
     }
@@ -557,7 +565,7 @@ public final class MainView extends JPanel {
         }
         JPanel p = new JPanel(new BorderLayout(0, 6));
         String heading = node.isRoot() ? t("comment.afterStart")
-                : t("comment.after", node.moveNumber() + (node.white() ? ". " : "... ") + node.san());
+                : t("comment.after", node.moveNumber() + (node.white() ? ". " : "... ") + Texts.san(node.san()));
         JPanel top = new JPanel(new BorderLayout(0, 3));
         top.add(new JLabel(heading), BorderLayout.NORTH);
         top.add(new JScrollPane(after), BorderLayout.CENTER);
@@ -790,7 +798,9 @@ public final class MainView extends JPanel {
         tab.games.onOpen(this::openGame);
         tab.games.onCopy(this::copyGames);
         tab.games.onPaste(this::pasteGames);
+        tab.games.onExport(this::exportPgn);
         open.add(tab);
+        LOG.info("Opened database {} with {} games", tab.path(), tab.db.gameCount());
         databases.addTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString());
         databases.setSelectedIndex(open.size() - 1);
         listCards.show(listArea, "tabs");
@@ -844,6 +854,7 @@ public final class MainView extends JPanel {
             setGame(GameTree.newGame(), -1, null); // its game cannot be saved back any more
         }
         open.remove(index);
+        LOG.info("Closing database {}", tab.path());
         databases.removeTabAt(index);
         try {
             tab.db.close();
@@ -1045,6 +1056,97 @@ public final class MainView extends JPanel {
         }
     }
 
+    /** Writes the games selected in the list - without a selection, all games listed - into a PGN file the user names. */
+    private void exportPgn() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("export.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int[] ids = gamesToExport(tab);
+        if (ids.length == 0) {
+            JOptionPane.showMessageDialog(window(), t("export.nothing"), t("export.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        JFileChooser chooser = new JFileChooser(startDirectory());
+        chooser.setDialogTitle(t("export.choose", ids.length));
+        String name = tab.name().replaceFirst("\\." + ChessDatabase.FILE_EXTENSION + "$", "");
+        chooser.setSelectedFile(new File(name + ".pgn"));
+        if (chooser.showSaveDialog(window()) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        Path chosen = chooser.getSelectedFile().toPath();
+        Path file = chosen.getFileName().toString().contains(".") ? chosen : chosen.resolveSibling(chosen.getFileName() + ".pgn");
+        if (Files.exists(file) && JOptionPane.showConfirmDialog(window(), t("export.overwrite", file.getFileName().toString()),
+                t("export.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        JDialog progress = new JDialog(window(), t("export.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel label = new JLabel(t("export.games", 0, ids.length));
+        JProgressBar bar = new JProgressBar(0, ids.length);
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        p.add(label, BorderLayout.NORTH);
+        p.add(bar, BorderLayout.CENTER);
+        progress.setContentPane(p);
+        progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        progress.setSize(380, 120);
+        progress.setLocationRelativeTo(window());
+
+        SwingWorker<Void, Integer> worker = new SwingWorker<>() {
+            @Override
+            protected Void doInBackground() throws IOException {
+                writePgn(tab, ids, file, this::publish);
+                return null;
+            }
+
+            @Override
+            protected void process(List<Integer> written) {
+                int n = written.get(written.size() - 1);
+                bar.setValue(n);
+                label.setText(t("export.games", n, ids.length));
+            }
+
+            @Override
+            protected void done() {
+                progress.dispose();
+                try {
+                    get();
+                    LOG.info("Exported {} games from {} to {}", ids.length, tab.path(), file);
+                    status.setText(t("export.done", ids.length, file.getFileName().toString()));
+                } catch (Exception e) {
+                    error(t("error.export"), e.getCause() != null ? e.getCause() : e);
+                }
+            }
+        };
+        worker.execute();
+        progress.setVisible(true);
+    }
+
+    /** The games an export takes: those selected in the tab's list, or - without a selection - all that are listed. */
+    int[] gamesToExport(DatabaseTab tab) {
+        int[] selected = tab.games.selectedGames();
+        return selected.length > 0 ? selected : tab.games.listedGames();
+    }
+
+    /** Writes the games as PGN in UTF-8, replacing the file; reports the number written so far now and then. */
+    static void writePgn(DatabaseTab tab, int[] ids, Path file, java.util.function.IntConsumer written) throws IOException {
+        try (java.io.BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            for (int i = 0; i < ids.length; i++) {
+                out.write(tab.db.game(ids[i]).pgn().strip());
+                out.write("\n\n");
+                if ((i + 1) % 500 == 0 || i + 1 == ids.length) {
+                    written.accept(i + 1);
+                }
+            }
+        }
+    }
+
+    DatabaseTab activeTab() {
+        return active();
+    }
+
     private void importPgn() {
         DatabaseTab target = active();
         if (target == null) {
@@ -1103,7 +1205,9 @@ public final class MainView extends JPanel {
             protected void done() {
                 progress.dispose();
                 try {
-                    showImportResult(file.getFileName().toString(), t("import.title"), get());
+                    ImportResult result = get();
+                    LOG.info("Imported {} into {}: {} games, {} rejected", file, target.path(), result.imported(), result.rejected());
+                    showImportResult(file.getFileName().toString(), t("import.title"), result);
                 } catch (Exception e) {
                     error(t("error.import"), e.getCause() != null ? e.getCause() : e);
                 }
@@ -1139,6 +1243,7 @@ public final class MainView extends JPanel {
     }
 
     private void error(String what, Throwable e) {
+        LOG.error("{}", what, e); // the user sees only the message; the log keeps where it came from
         String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
         JOptionPane.showMessageDialog(window(), what + ":\n" + message, "Tabiya", JOptionPane.ERROR_MESSAGE);
     }

@@ -54,6 +54,9 @@ public final class GameListPanel extends JPanel {
     private IntConsumer onOpen = id -> {};
     private Runnable onCopy = () -> {};
     private Runnable onPaste = () -> {};
+    private Runnable onExport = () -> {};
+    /** The menu on a right click in the list. */
+    private final JPopupMenu menu = new JPopupMenu();
     private SortBy sortedBy = SortBy.ID;
     private boolean ascending = true;
 
@@ -63,9 +66,10 @@ public final class GameListPanel extends JPanel {
         // Ctrl+C and Ctrl+V in the list mean whole games, not the text of the cells
         table.getActionMap().put("copy", action(() -> onCopy.run()));
         table.getActionMap().put("paste", action(() -> onPaste.run()));
-        JPopupMenu menu = new JPopupMenu();
         menu.add(t("list.copy")).addActionListener(e -> onCopy.run());
         menu.add(t("list.paste")).addActionListener(e -> onPaste.run());
+        menu.addSeparator();
+        menu.add(t("list.export")).addActionListener(e -> onExport.run());
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -180,6 +184,11 @@ public final class GameListPanel extends JPanel {
         this.onCopy = handler;
     }
 
+    /** Called when the user asks to export the selected games to a PGN file (the list's menu). */
+    public void onExport(Runnable handler) {
+        this.onExport = handler;
+    }
+
     /** Called when the user asks to paste games into this list's database. */
     public void onPaste(Runnable handler) {
         this.onPaste = handler;
@@ -192,6 +201,10 @@ public final class GameListPanel extends JPanel {
                 r.run();
             }
         };
+    }
+
+    JPopupMenu menu() {
+        return menu;
     }
 
     JTable table() {
@@ -223,6 +236,18 @@ public final class GameListPanel extends JPanel {
         ascending = true;
         model.setList(list);
         count.setText(list == null ? " " : t("list.count", list.size()));
+    }
+
+    /** The ids of all games in the list, in its order. */
+    public int[] listedGames() {
+        if (model.list == null) {
+            return new int[0];
+        }
+        int[] ids = new int[model.list.size()];
+        for (int i = 0; i < ids.length; i++) {
+            ids[i] = model.list.id(i);
+        }
+        return ids;
     }
 
     /** The ids of the selected games, in the order of the list. */

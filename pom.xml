@@ -6,7 +6,7 @@
 
     <groupId>cz.technecium</groupId>
     <artifactId>tabiya</artifactId>
-    <version>1.0.1</version>
+    <version>1.0.2</version>
     <packaging>pom</packaging>
     <name>Tabiya</name>
     <description>A chess database application and its storage format</description>
@@ -28,6 +28,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <junit.version>6.0.3</junit.version>
         <flatlaf.version>3.8</flatlaf.version>
+        <logback.version>1.5.38</logback.version>
         <!-- extra JVM options for tests, e.g. -Dtest.jvm.args=-Dsun.awt.fontconfig=... on a machine without fonts -->
         <test.jvm.args></test.jvm.args>
     </properties>
@@ -43,6 +44,12 @@
                 <groupId>com.formdev</groupId>
                 <artifactId>flatlaf</artifactId>
                 <version>${flatlaf.version}</version>
+            </dependency>
+            <dependency>
+                <!-- brings slf4j-api, which the application logs through -->
+                <groupId>ch.qos.logback</groupId>
+                <artifactId>logback-classic</artifactId>
+                <version>${logback.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.junit.jupiter</groupId>

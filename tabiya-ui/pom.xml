@@ -7,7 +7,7 @@
     <parent>
         <groupId>cz.technecium</groupId>
         <artifactId>tabiya</artifactId>
-        <version>1.0.1</version>
+        <version>1.0.2</version>
     </parent>
 
     <artifactId>tabiya-ui</artifactId>
@@ -24,6 +24,10 @@
             <artifactId>flatlaf</artifactId>
         </dependency>
         <dependency>
+            <groupId>ch.qos.logback</groupId>
+            <artifactId>logback-classic</artifactId>
+        </dependency>
+        <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
@@ -31,6 +35,20 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <resource>
+                <!-- the licenses travel inside the jar, as the license of the piece drawings requires -->
+                <directory>${project.basedir}/..</directory>
+                <includes>
+                    <include>LICENSE</include>
+                    <include>THIRD-PARTY.md</include>
+                </includes>
+                <targetPath>META-INF</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -41,7 +59,7 @@
                 </configuration>
             </plugin>
             <plugin>
-                <!-- runnable jar: java -jar target/tabiya-ui-1.0.1.jar, libraries in target/lib -->
+                <!-- runnable jar: java -jar target/tabiya-ui-1.0.2.jar, libraries in target/lib -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>

@@ -48,7 +48,7 @@ Invoke-Checked "${bin}java" @("-cp", (Join-Path $work "input\*"), "cz.technecium
 $common = @(
     "--name", "Tabiya", "--input", (Join-Path $work "input"), "--main-jar", $jar.Name,
     "--main-class", "cz.technecium.tabiya.Tabiya",
-    "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management",
+    "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming",
     "--java-options", "--enable-native-access=ALL-UNNAMED",
     "--app-version", $version, "--icon", (Join-Path $work "icons\tabiya.ico"),
     "--vendor", "Martin Sobek", "--copyright", "Copyright (c) 2026 Martin Sobek",

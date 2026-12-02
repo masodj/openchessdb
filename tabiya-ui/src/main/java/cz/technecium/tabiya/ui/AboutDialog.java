@@ -45,6 +45,7 @@ public final class AboutDialog {
         text.add(Box.createVerticalStrut(10));
         text.add(new JLabel(COPYRIGHT));
         text.add(new JLabel(t("about.license")));
+        text.add(new JLabel(t("about.pieces")));
         for (Component c : text.getComponents()) {
             ((javax.swing.JComponent) c).setAlignmentX(Component.LEFT_ALIGNMENT);
         }

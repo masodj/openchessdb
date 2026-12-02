@@ -27,6 +27,9 @@ public final class NotationPane extends JTextPane {
         void moveSelected(MoveNode node);
 
         void menuRequested(MoveNode node, Component on, int x, int y);
+
+        /** A comment was clicked; the node is the move it belongs to (the root for the comment before the game). */
+        default void commentClicked(MoveNode node) {}
     }
 
     /** Symbols for the position-evaluation NAGs; others are shown as "$n". */
@@ -50,6 +53,8 @@ public final class NotationPane extends JTextPane {
     private final SimpleAttributeSet commentStyle = new SimpleAttributeSet();
     private DefaultHighlighter.DefaultHighlightPainter currentPainter;
     private final List<Span> spans = new ArrayList<>();
+    /** Where the comments are, each with the move it belongs to. */
+    private final List<Span> commentSpans = new ArrayList<>();
     private Listener listener;
     private Object currentTag;
     private DefaultStyledDocument building;
@@ -63,6 +68,14 @@ public final class NotationPane extends JTextPane {
         addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
+                MoveNode commented = at(commentSpans, e.getPoint());
+                if (commented != null && listener != null && e.getButton() == MouseEvent.BUTTON1) {
+                    if (!commented.isRoot()) {
+                        listener.moveSelected(commented);
+                    }
+                    listener.commentClicked(commented);
+                    return;
+                }
                 MoveNode node = nodeAt(e.getPoint());
                 if (node == null || listener == null) {
                     return;
@@ -71,6 +84,14 @@ public final class NotationPane extends JTextPane {
                 if (e.isPopupTrigger() || e.getButton() == MouseEvent.BUTTON3) {
                     listener.menuRequested(node, NotationPane.this, e.getX(), e.getY());
                 }
+            }
+        });
+        addMouseMotionListener(new java.awt.event.MouseMotionAdapter() {
+            @Override
+            public void mouseMoved(MouseEvent e) {
+                // a hand over a comment says that it can be clicked
+                boolean comment = at(commentSpans, e.getPoint()) != null;
+                setCursor(comment ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR) : null);
             }
         });
     }
@@ -94,10 +115,11 @@ public final class NotationPane extends JTextPane {
     /** Lays the whole game out again and marks the current move. Call after any change to the tree. */
     public void showGame(GameTree tree, MoveNode current) {
         spans.clear();
+        commentSpans.clear();
         building = new DefaultStyledDocument();
         MoveNode root = tree.root();
         if (root.comment() != null) {
-            append(root.comment() + "\n", commentStyle);
+            comment(root.comment(), "\n", root);
         }
         if (root.next() != null) {
             line(root.next(), 0);
@@ -136,12 +158,12 @@ public final class NotationPane extends JTextPane {
         boolean needNumber = true;
         for (MoveNode n = first; n != null; n = n.next()) {
             if (n.commentBefore() != null) {
-                append(n.commentBefore() + " ", commentStyle);
+                comment(n.commentBefore(), " ", n);
                 needNumber = true;
             }
             String number = n.white() ? n.moveNumber() + ". " : needNumber ? n.moveNumber() + "... " : "";
             int start = building.getLength();
-            append(number + n.san() + n.symbol(), style);
+            append(number + cz.technecium.tabiya.Texts.san(n.san()) + n.symbol(), style);
             spans.add(new Span(start, building.getLength(), n));
             needNumber = false;
             for (int nag : n.nags()) {
@@ -151,7 +173,7 @@ public final class NotationPane extends JTextPane {
             }
             append(" ", style);
             if (n.comment() != null) {
-                append(n.comment() + " ", commentStyle);
+                comment(n.comment(), " ", n);
                 needNumber = true;
             }
             if (!n.startsVariation()) {
@@ -175,11 +197,38 @@ public final class NotationPane extends JTextPane {
         }
     }
 
+    /** Adds a comment and remembers where it is and which move it belongs to. */
+    private void comment(String text, String after, MoveNode of) {
+        int start = building.getLength();
+        append(text, commentStyle);
+        commentSpans.add(new Span(start, building.getLength(), of));
+        append(after, commentStyle);
+    }
+
     private MoveNode nodeAt(Point p) {
+        return at(spans, p);
+    }
+
+    private MoveNode at(List<Span> where, Point p) {
         int pos = viewToModel2D(p);
-        for (Span s : spans) {
+        for (Span s : where) {
             if (pos >= s.start && pos <= s.end) {
                 return s.node;
+            }
+        }
+        return null;
+    }
+
+    /** Where the comment of the move is on screen, or null if it has none or the pane is not laid out; for tests. */
+    java.awt.Rectangle commentBounds(MoveNode of) {
+        for (Span s : commentSpans) {
+            if (s.node == of) {
+                try {
+                    java.awt.geom.Rectangle2D r = modelToView2D((s.start + s.end) / 2);
+                    return r == null ? null : r.getBounds();
+                } catch (BadLocationException e) {
+                    return null;
+                }
             }
         }
         return null;
