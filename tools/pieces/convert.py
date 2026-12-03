@@ -4,7 +4,7 @@
     python3 tools/pieces/convert.py
 
 reads tools/pieces/cburnett/Chess_<piece><colour>t45.svg and writes
-tabiya-ui/src/main/resources/cz/technecium/tabiya/ui/pieces.txt. The application draws that file
+openchessdb-ui/src/main/resources/cz/technecium/openchessdb/ui/pieces.txt. The application draws that file
 with plain Java 2D, so it needs no SVG library. Only what these drawings use is understood:
 groups, paths and circles, fill and stroke properties, and the transforms translate and matrix.
 
@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SOURCE = os.path.join(HERE, "cburnett")
-TARGET = os.path.join(HERE, "..", "..", "tabiya-ui", "src", "main", "resources", "cz", "technecium", "tabiya", "ui",
+TARGET = os.path.join(HERE, "..", "..", "openchessdb-ui", "src", "main", "resources", "cz", "technecium", "openchessdb", "ui",
                       "pieces.txt")
 PROPERTIES = ("fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill-rule")
 DEFAULTS = {"fill": "#000000", "stroke": "none", "stroke-width": "1", "stroke-linecap": "butt",
