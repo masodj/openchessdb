@@ -468,7 +468,8 @@ public final class ChessDatabase implements AutoCloseable {
                 GameHeader.formatDate(h.date()), h.year(), GameHeader.formatRound((int) (round >>> 16), (int) (round & 0xFFFF)),
                 Result.values()[h.result() & 3], GameHeader.formatEco(h.eco()),
                 h.whiteElo(), h.blackElo(), h.plyCount(),
-                (h.flags() & GameHeader.FLAG_HAS_COMMENTS) != 0, (h.flags() & GameHeader.FLAG_HAS_VARIATIONS) != 0);
+                (h.flags() & GameHeader.FLAG_HAS_COMMENTS) != 0, (h.flags() & GameHeader.FLAG_HAS_VARIATIONS) != 0,
+                (h.flags() & GameHeader.FLAG_CHESS960) != 0);
     }
 
     /** The complete game: tags, moves with comments and variations, and the positions around every move. */
@@ -482,7 +483,7 @@ public final class ChessDatabase implements AutoCloseable {
         try {
             source = GameCodec.decode(h, store.movesRecord(h), store.names());
             String fen = source.tags.get("FEN");
-            Board board = fen != null ? Board.fromFen(fen) : Board.start();
+            Board board = fen != null ? Board.fromStoredFen(fen, (h.flags() & GameHeader.FLAG_CHESS960) != 0) : Board.start();
             startFen = board.toFen();
             main = line(source.main, board, hashes, 1);
         } catch (IllegalStateException | IndexOutOfBoundsException e) {
@@ -516,10 +517,12 @@ public final class ChessDatabase implements AutoCloseable {
             int number = board.fullmove();
             boolean white = board.whiteToMove();
             int promo = Move.promo(m);
+            // castling in Chess960 is stored as the king's move onto its rook; a reader wants to know where the king goes
+            int to = board.isCastling(m) ? Board.castlingKingTarget(m) : Move.to(m);
             board.make(m);
             String fenAfter = board.toFen();
             moves.add(new GameMove(firstPly + moves.size(), number, white, pm.san,
-                    Move.square(Move.from(m)), Move.square(Move.to(m)),
+                    Move.square(Move.from(m)), Move.square(to),
                     promo == 0 ? null : String.valueOf("PNBRQK".charAt(promo - 1)),
                     fenBefore, fenAfter, List.copyOf(pm.nags), pm.commentBefore, pm.commentAfter,
                     List.copyOf(variations)));

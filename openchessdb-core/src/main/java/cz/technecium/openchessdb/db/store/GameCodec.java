@@ -1,6 +1,7 @@
 package cz.technecium.openchessdb.db.store;
 
 import cz.technecium.openchessdb.db.chess.Board;
+import cz.technecium.openchessdb.db.chess.Chess960;
 import cz.technecium.openchessdb.db.chess.San;
 import cz.technecium.openchessdb.db.pgn.PgnGame;
 import cz.technecium.openchessdb.db.pgn.PgnLine;
@@ -148,17 +149,66 @@ public final class GameCodec {
      * @throws GameFormatException for a bad start position or an illegal move in the main line
      */
     public static Prepared prepare(PgnGame g, Scratch scratch) throws GameFormatException {
+        boolean chess960 = Chess960.isVariant(g.tags.get("Variant"));
+        String fen = g.tags.get("FEN");
+        if (fen == null || chess960) {
+            return prepare(g, scratch, chess960);
+        }
+        // A Chess960 game that does not say so: its castling rights (KQkq with the king or a rook
+        // elsewhere than in standard chess) mean nothing by the rules of standard chess. It shows
+        // when the game starts from one of the 960 positions, or when a move - castling - is illegal
+        // by the standard rules and legal by those of Chess960.
+        boolean from960Start = false;
+        try {
+            int number = Chess960.numberOf(Board.fromFen(fen, true));
+            from960Start = number >= 0 && number != Chess960.STANDARD;
+        } catch (IllegalArgumentException e) {
+            // reported below
+        }
+        Prepared standard = null;
+        GameFormatException failure = null;
+        try {
+            standard = prepare(g, scratch, false);
+            if (!from960Start && !standard.truncatedVariations()) {
+                return standard;
+            }
+        } catch (GameFormatException e) {
+            failure = e;
+        }
+        try {
+            Prepared read = prepare(g, scratch, true);
+            if ((read.flags() & GameHeader.FLAG_CHESS960) != 0 && (from960Start || !read.truncatedVariations())) {
+                return read;
+            }
+        } catch (GameFormatException e) {
+            // not that either: it is the standard game it claims to be, right or wrong
+        }
+        if (standard == null) {
+            throw failure;
+        }
+        return standard;
+    }
+
+    private static Prepared prepare(PgnGame g, Scratch scratch, boolean chess960) throws GameFormatException {
         String fen = g.tags.get("FEN");
         Board board = scratch.board;
         if (fen != null) {
             try {
-                board.copyFrom(Board.fromFen(fen));
+                board.copyFrom(Board.fromFen(fen, chess960));
             } catch (IllegalArgumentException e) {
                 throw new GameFormatException(e.getMessage());
+            }
+            String[] fields = fen.trim().split("\\s+");
+            if (board.isChess960() || fields.length > 2 && !fields[2].matches("[KQkq-]*")) {
+                // Rewritten the way the board writes it. A Chess960 position then has its castling
+                // rights by the files of the rooks and says by itself what it is; a standard one has
+                // KQkq, the only rights a game not marked as Chess960 is read with (fromStoredFen).
+                fen = board.toFen();
             }
         } else {
             board.setStart();
         }
+        boolean played960 = board.isChess960();
         Buf main = new Buf(), annotations = new Buf();
         Found found = new Found();
         encodeLine(g.main, board, scratch.legal, main, annotations, found, 0);
@@ -187,7 +237,7 @@ public final class GameCodec {
                 case "WhiteElo" -> canonical = v.isEmpty() ? v : formatElo(whiteElo = GameHeader.parseUnsigned(v, 0xFFFF));
                 case "BlackElo" -> canonical = v.isEmpty() ? v : formatElo(blackElo = GameHeader.parseUnsigned(v, 0xFFFF));
                 case "ECO" -> canonical = v.isEmpty() ? v : GameHeader.formatEco(eco = GameHeader.parseEco(v));
-                case "FEN" -> canonical = v;
+                case "FEN" -> canonical = v; // kept with the moves, see below
                 case "SetUp" -> canonical = fen != null ? v : null;
                 default -> canonical = null;
             }
@@ -221,6 +271,7 @@ public final class GameCodec {
             rec.bytes(annotations);
         }
         int flags = (fen != null ? GameHeader.FLAG_CUSTOM_START : 0)
+                | (chess960 || played960 ? GameHeader.FLAG_CHESS960 : 0)
                 | (found.comments ? GameHeader.FLAG_HAS_COMMENTS : 0)
                 | (found.variations ? GameHeader.FLAG_HAS_VARIATIONS : 0);
         return new Prepared(white, black, event, site, date, round, subround, whiteElo, blackElo, eco, plies, result,
@@ -387,7 +438,7 @@ public final class GameCodec {
         In in = new In(record, h.plyCount());
         int sections = readTags(h, in, names, g.tags);
         String fen = g.tags.get("FEN");
-        Board board = fen != null ? Board.fromFen(fen) : Board.start();
+        Board board = fen != null ? Board.fromStoredFen(fen, (h.flags() & GameHeader.FLAG_CHESS960) != 0) : Board.start();
         In annotations = (sections & SECTION_ANNOTATIONS) != 0 ? in : null;
         decodeLine(g.main, board, record, 0, h.plyCount(), annotations);
         return g;
@@ -424,6 +475,9 @@ public final class GameCodec {
                 String name = in.text(in.u16());
                 tags.put(name, in.text(in.u16()));
             }
+        }
+        if ((h.flags() & GameHeader.FLAG_CHESS960) != 0) {
+            tags.putIfAbsent("Variant", "Chess960"); // recognised by its castling rights when it came without the tag
         }
         return sections;
     }

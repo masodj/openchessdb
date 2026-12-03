@@ -19,10 +19,10 @@ public final class San {
         }
         String s = token.substring(0, len);
         if (s.equals("O-O") || s.equals("0-0")) {
-            return castle(b, legal, n, 2);
+            return castle(b, legal, n, true);
         }
         if (s.equals("O-O-O") || s.equals("0-0-0")) {
-            return castle(b, legal, n, -2);
+            return castle(b, legal, n, false);
         }
 
         int promo = 0;
@@ -78,11 +78,10 @@ public final class San {
         return found;
     }
 
-    private static int castle(Board b, int[] legal, int n, int delta) {
+    private static int castle(Board b, int[] legal, int n, boolean kingSide) {
         for (int k = 0; k < n; k++) {
             int m = legal[k];
-            int from = Move.from(m);
-            if ((b.pieceAt(from) & 7) == Board.KING && Move.to(m) - from == delta) {
+            if (b.isCastling(m) && Board.isKingSide(m) == kingSide) {
                 return m;
             }
         }
@@ -94,8 +93,8 @@ public final class San {
         int from = Move.from(m), to = Move.to(m), promo = Move.promo(m);
         int type = b.pieceAt(from) & 7;
         StringBuilder sb = new StringBuilder(8);
-        if (type == Board.KING && Math.abs(to - from) == 2) {
-            sb.append(to > from ? "O-O" : "O-O-O");
+        if (b.isCastling(m)) {
+            sb.append(Board.isKingSide(m) ? "O-O" : "O-O-O");
         } else {
             boolean capture = b.pieceAt(to) != 0 || (type == Board.PAWN && (from & 7) != (to & 7));
             if (type == Board.PAWN) {

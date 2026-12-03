@@ -316,7 +316,7 @@ public final class MainView extends JPanel {
                 .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyGames)
                 .button(t("action.paste"), Ribbon.Glyph.PASTE, t("action.paste.tip", key), this::pasteGames);
         home.group(t("group.game"))
-                .button(t("action.game.new"), Ribbon.Glyph.GAME_NEW, t("action.game.new.tip", key), this::newGame)
+                .menuButton(t("action.game.new"), Ribbon.Glyph.GAME_NEW, t("action.game.new.tip", key), this::newGameMenu)
                 .button(t("action.save"), Ribbon.Glyph.SAVE, t("action.save.tip", key), this::saveGame)
                 .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), this::editGameData)
                 .button(t("action.delete"), Ribbon.Glyph.DELETE, t("action.delete.tip"), this::deleteGame);
@@ -396,6 +396,10 @@ public final class MainView extends JPanel {
                 d.append(d.isEmpty() ? "" : "  ·  ")
                         .append(tag.equals("Round") ? t("header.round", v) : tag.equals("Date") ? v.replace(".??", "") : v);
             }
+        }
+        if (tree.isChess960()) {
+            int number = cz.technecium.openchessdb.db.chess.Chess960.numberOf(tree.root().board());
+            d.append(d.isEmpty() ? "" : "  ·  ").append(number < 0 ? t("header.chess960") : t("header.chess960.number", number));
         }
         details.setText(d.isEmpty() ? " " : d.toString());
         notation.showGame(tree, current);
@@ -573,6 +577,11 @@ public final class MainView extends JPanel {
         kibitzers.setPreferredSize(new Dimension(560, kibitzers.wantedHeight()));
     }
 
+    /** The line under the players: event, site, round, date, opening, variant; for tests. */
+    String detailsText() {
+        return details.getText();
+    }
+
     MoveNode current() {
         return current;
     }
@@ -705,9 +714,33 @@ public final class MainView extends JPanel {
     }
 
     private void newGame() {
+        startGame(GameTree.newGame());
+    }
+
+    /** Puts a new game into the editor, after asking about unsaved changes of the one that is there. */
+    void startGame(GameTree game) {
         if (confirmLeavingGame()) {
-            setGame(GameTree.newGame(), -1, null);
+            setGame(game, -1, null);
         }
+    }
+
+    /** What the New game button offers: a standard game, a Chess960 game or a game from any position. */
+    private JPopupMenu newGameMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(item(t("menu.newGame.standard"), this::newGame));
+        menu.add(item(t("menu.newGame.chess960"), () -> {
+            Integer number = Chess960Dialog.ask(window());
+            if (number != null) {
+                startGame(GameTree.newGame(cz.technecium.openchessdb.db.chess.Chess960.start(number), true));
+            }
+        }));
+        menu.add(item(t("menu.newGame.position"), () -> {
+            String fen = PositionSearchDialog.ask(window(), current.board(), t("newGame.start"), t("newGame.position.title"));
+            if (fen != null) {
+                startGame(GameTree.newGame(cz.technecium.openchessdb.db.chess.Board.fromFen(fen), false));
+            }
+        }));
+        return menu;
     }
 
     private void setGame(GameTree newTree, int id, DatabaseTab from) {

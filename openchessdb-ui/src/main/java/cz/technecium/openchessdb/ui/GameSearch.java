@@ -12,20 +12,21 @@ import java.util.List;
  *
  * @param eloOf    index into {@link GameFilter.EloOf}
  * @param results  one bit per {@link Result#ordinal()}; 0 means any result
+ * @param chess960 only games of Chess960
  * @param position FEN of a position the main line has to reach, or null
  */
 record GameSearch(String white, String black, boolean ignoreColours, String event, String site,
         String dateFrom, String dateTo, String eloFrom, String eloTo, int eloOf,
         String roundFrom, String roundTo, String ecoFrom, String ecoTo, String movesFrom, String movesTo,
-        int results, boolean comments, boolean variations, String position) {
+        int results, boolean comments, boolean variations, boolean chess960, String position) {
 
     /** No conditions at all. */
     static final GameSearch NONE = new GameSearch("", "", false, "", "", "", "", "", "", 0,
-            "", "", "", "", "", "", 0, false, false, null);
+            "", "", "", "", "", "", 0, false, false, false, null);
 
     GameSearch withPosition(String fen) {
         return new GameSearch(white, black, ignoreColours, event, site, dateFrom, dateTo, eloFrom, eloTo, eloOf,
-                roundFrom, roundTo, ecoFrom, ecoTo, movesFrom, movesTo, results, comments, variations, fen);
+                roundFrom, roundTo, ecoFrom, ecoTo, movesFrom, movesTo, results, comments, variations, chess960, fen);
     }
 
     /** True if there is a condition other than the position. */
@@ -35,12 +36,12 @@ record GameSearch(String white, String black, boolean ignoreColours, String even
 
     private GameSearch withEloOf(int of) {
         return new GameSearch(white, black, ignoreColours, event, site, dateFrom, dateTo, eloFrom, eloTo, of,
-                roundFrom, roundTo, ecoFrom, ecoTo, movesFrom, movesTo, results, comments, variations, position);
+                roundFrom, roundTo, ecoFrom, ecoTo, movesFrom, movesTo, results, comments, variations, chess960, position);
     }
 
     private GameSearch withIgnoreColours(boolean ignore) {
         return new GameSearch(white, black, ignore, event, site, dateFrom, dateTo, eloFrom, eloTo, eloOf,
-                roundFrom, roundTo, ecoFrom, ecoTo, movesFrom, movesTo, results, comments, variations, position);
+                roundFrom, roundTo, ecoFrom, ecoTo, movesFrom, movesTo, results, comments, variations, chess960, position);
     }
 
     /** What is wrong with the input, in the user's language, or null. */
@@ -111,6 +112,9 @@ record GameSearch(String white, String black, boolean ignoreColours, String even
         }
         if (variations) {
             f = f.withVariations();
+        }
+        if (chess960) {
+            f = f.chess960();
         }
         return f;
     }

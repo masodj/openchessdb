@@ -3,7 +3,8 @@ package cz.technecium.openchessdb.db.chess;
 /**
  * A move packed into an int: {@code from << 9 | to << 3 | promotion}.
  * Squares are 0..63 (a1 = 0, h1 = 7, a8 = 56). Promotion is the piece type
- * (2 = N, 3 = B, 4 = R, 5 = Q) or 0. Castling is the king's two-square move.
+ * (2 = N, 3 = B, 4 = R, 5 = Q) or 0. Castling is the king's two-square move; in a Chess960
+ * position it is the king's move onto its own rook, see {@link Board#isCastling(int)}.
  *
  * <p>The natural int order of this packing (from, to, promotion) is the canonical
  * move order of the database format - see {@link Board#legalMoves(int[])}.

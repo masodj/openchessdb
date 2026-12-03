@@ -39,6 +39,34 @@ public final class GameTree {
         return t;
     }
 
+    /**
+     * A new game from the given position with empty game data.
+     *
+     * @param chess960 the game is Chess960, whatever the position (also the standard one can be drawn)
+     */
+    public static GameTree newGame(Board start, boolean chess960) {
+        GameTree t = newGame();
+        String fen = start.toFen();
+        if (fen.equals(Board.START_FEN) && !chess960) {
+            return t;
+        }
+        GameTree from = new GameTree(Board.fromFen(fen));
+        from.tags.putAll(t.tags);
+        if (chess960 || start.isChess960()) {
+            from.tags.put("Variant", "Chess960");
+        }
+        if (!fen.equals(Board.START_FEN)) {
+            from.tags.put("SetUp", "1");
+            from.tags.put("FEN", fen);
+        }
+        return from;
+    }
+
+    /** True if the game is Chess960: its Variant tag says so, or castling in its start position is not that of standard chess. */
+    public boolean isChess960() {
+        return cz.technecium.openchessdb.db.chess.Chess960.isVariant(tags.get("Variant")) || root.board().isChess960();
+    }
+
     /** An editable copy of a game read from the database. */
     public static GameTree of(Game game) {
         GameTree t = new GameTree(Board.fromFen(game.startFen()));

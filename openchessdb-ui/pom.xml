@@ -7,7 +7,7 @@
     <parent>
         <groupId>cz.technecium</groupId>
         <artifactId>openchessdb</artifactId>
-        <version>1.1.0</version>
+        <version>1.1.1</version>
     </parent>
 
     <artifactId>openchessdb-ui</artifactId>
@@ -59,7 +59,7 @@
                 </configuration>
             </plugin>
             <plugin>
-                <!-- runnable jar: java -jar target/openchessdb-ui-1.1.0.jar, libraries in target/lib -->
+                <!-- runnable jar: java -jar target/openchessdb-ui-1.1.1.jar, libraries in target/lib -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>

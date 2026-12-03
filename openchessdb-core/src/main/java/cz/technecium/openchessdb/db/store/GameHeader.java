@@ -33,6 +33,8 @@ public record GameHeader(
     public static final int FLAG_HAS_VARIATIONS = 4;
     /** The game starts from a position stored in its moves record instead of the initial position. */
     public static final int FLAG_CUSTOM_START = 8;
+    /** The game is Chess960: its Variant tag says so, or castling in its start position is not that of standard chess. */
+    public static final int FLAG_CHESS960 = 16;
 
     public static final int RESULT_UNKNOWN = 0, RESULT_WHITE = 1, RESULT_BLACK = 2, RESULT_DRAW = 3;
     private static final String[] RESULTS = {"*", "1-0", "0-1", "1/2-1/2"};

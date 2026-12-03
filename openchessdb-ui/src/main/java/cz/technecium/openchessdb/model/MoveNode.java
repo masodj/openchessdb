@@ -58,8 +58,9 @@ public final class MoveNode {
         return isRoot() ? -1 : Move.from(move);
     }
 
+    /** Where the moved piece went; for castling the king's square, also where Chess960 stores it as the king's move onto the rook. */
     public int toSquare() {
-        return isRoot() ? -1 : Move.to(move);
+        return isRoot() ? -1 : parent.board.isCastling(move) ? Board.castlingKingTarget(move) : Move.to(move);
     }
 
     public boolean white() {

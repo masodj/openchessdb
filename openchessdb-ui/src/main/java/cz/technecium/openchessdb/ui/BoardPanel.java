@@ -140,7 +140,16 @@ public final class BoardPanel extends JComponent {
             }
         }
         if (matches == 0) {
-            return false;
+            // Chess960 writes castling as the king's move onto its rook; the square the king ends on does as well
+            for (int i = 0; i < legalCount; i++) {
+                if (Move.from(legal[i]) == from && board.isCastling(legal[i]) && Board.castlingKingTarget(legal[i]) == to) {
+                    first = legal[i];
+                    matches++;
+                }
+            }
+            if (matches != 1) {
+                return false;
+            }
         }
         selected = -1;
         if (matches == 1) {

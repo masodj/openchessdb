@@ -10,7 +10,8 @@ searching, above all by exact position:
 - adding, editing and deleting games after the initial import
 - PGN import on all cores and PGN export
 
-Standard chess only (no Chess960).
+Standard chess and Chess960 (Fischer random chess): `Chess960.start(number)` gives any of the 960
+start positions, `GameFilter.chess960()` the Chess960 games of a database.
 
 ## Requirements and build
 
@@ -20,11 +21,11 @@ Java 25 and Maven.
 mvn package
 ```
 
-This runs the tests and produces `target/openchessdb-core-1.1.0.jar`.
+This runs the tests and produces `target/openchessdb-core-1.1.1.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.technecium:openchessdb-core:1.1.0`.
+Maven coordinates: `cz.technecium:openchessdb-core:1.1.1`.
 
 Everything an application needs is in the package `cz.technecium.openchessdb.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `util`) are internals.
@@ -112,7 +113,7 @@ cancelled. Only one process may have a database open at a time; nothing enforces
 The jar is also a small command-line tool on top of the same API.
 
 ```
-java -jar target/openchessdb-core-1.1.0.jar <command> <db> ...
+java -jar target/openchessdb-core-1.1.1.jar <command> <db> ...
 ```
 
 | Command | What it does |
@@ -142,9 +143,9 @@ Search filters:
 Example:
 
 ```
-java -jar target/openchessdb-core-1.1.0.jar import mydb.tby games.pgn
-java -jar target/openchessdb-core-1.1.0.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
-java -jar target/openchessdb-core-1.1.0.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+java -jar target/openchessdb-core-1.1.1.jar import mydb.tby games.pgn
+java -jar target/openchessdb-core-1.1.1.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/openchessdb-core-1.1.1.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
 ```
 
 ## How position search works
@@ -200,7 +201,7 @@ A 48-byte file header (magic `TBY-HDR1`) followed by 48-byte records:
 | eco | u16 | `letter * 100 + number`, `0xFFFF` = unknown |
 | plyCount | u16 | half-moves in the main line |
 | result | u8 | 0 = `*`, 1 = `1-0`, 2 = `0-1`, 3 = `1/2-1/2` |
-| flags | u8 | 1 = deleted, 2 = has comments, 4 = has variations, 8 = custom start position |
+| flags | u8 | 1 = deleted, 2 = has comments, 4 = has variations, 8 = custom start position, 16 = Chess960 |
 | movesOffset | u64 | position of the game's record in `moves.dat` |
 | movesLen | u32 | length of that record |
 | subround | u16 | the part of the round after the dot (2 for `3.2`), 0 = none |
@@ -216,7 +217,7 @@ An 8-byte magic (`TBY-MOV1`), then one record per game:
 ```
 u8[plyCount]   main line, one byte per move
 u8             sections: bit 0 = start position, bit 1 = extra tags, bit 2 = annotations
-[start]        u16 length, UTF-8 FEN
+[start]        u16 length, UTF-8 FEN (castling rights of a Chess960 position by the files of the rooks, e.g. HAha)
 [tags]         u16 count, then per tag: u16 length + name, u16 length + value
 [annotations]  comments, NAGs and variations of the move tree, to the end of the record
 ```
@@ -226,6 +227,9 @@ played in, with that list sorted by (from square, to square, promotion piece); s
 a1 = 0 to h8 = 63 and promotions N < B < R < Q. This order is part of the format and independent of
 how a move generator produces its moves. A position has at most 218 legal moves, so one byte is
 always enough. Variations use the same encoding.
+Castling is the king's move of two squares. In a Chess960 position - one whose castling rights
+belong to a king off the e-file or to a rook out of the corner - it is the king's move onto its own
+rook, a move no king can make otherwise.
 
 **Annotations.** The main line comes first so that replaying a game for the position index reads
 only `plyCount` bytes. The annotation block attaches comments, NAGs and variations to move indexes
@@ -286,7 +290,6 @@ Building the index for a large import needs temporary disk space of about 12 byt
 
 ## Limitations
 
-- Standard chess only; Chess960 castling is not supported.
 - A main line can have at most 65 535 half-moves; variations can nest 64 levels deep.
 - Deleted games and the old records of edited games stay in `moves.dat`; there is no compaction of
   that file yet. Deleted games are filtered out of search results.

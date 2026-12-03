@@ -29,7 +29,7 @@ public final class FakeEngine {
         int multiPv = 1;
         for (String line; (line = in.readLine()) != null; ) {
             if (line.equals("uci")) {
-                System.out.println("id name FakeFish 1.0\nid author nobody\noption name MultiPV type spin default 1 min 1 max 256\nuciok");
+                System.out.println("id name FakeFish 1.0\nid author nobody\noption name MultiPV type spin default 1 min 1 max 256\noption name UCI_Chess960 type check default false\nuciok");
             } else if (line.equals("isready")) {
                 System.out.println("readyok");
             } else if (line.startsWith("setoption name MultiPV value ")) {

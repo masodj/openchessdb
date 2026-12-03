@@ -211,6 +211,11 @@ public final class KibitzerPanel extends JPanel {
             engine.analyse(null);
             output.setText(position.inCheck() ? t("kib.checkmate") : t("kib.stalemate"));
             info.setText(" ");
+        } else if (UciEngine.isChess960(fen) && !engine.knowsChess960()) {
+            // it would take the castling rights for nonsense and analyse another game
+            engine.analyse(null);
+            output.setText(t("kib.noChess960"));
+            info.setText(" ");
         } else {
             output.setText("");
             info.setText(t("kib.thinking"));

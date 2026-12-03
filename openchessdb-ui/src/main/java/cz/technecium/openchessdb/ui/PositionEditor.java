@@ -49,6 +49,9 @@ final class PositionEditor extends JPanel {
     private final SetupBoard board = new SetupBoard();
     private final JRadioButton whiteToMove = new JRadioButton(t("pos.white"), true), blackToMove = new JRadioButton(t("pos.black"));
     private final JCheckBox whiteShort = new JCheckBox(t("pos.castle.whiteShort")), whiteLong = new JCheckBox(t("pos.castle.whiteLong"));
+    private final JCheckBox chess960 = new JCheckBox(t("pos.castle.chess960"));
+    /** The rooks the castling rights of the position shown first belonged to (Chess960), -1 for none. */
+    private final int[] castlingRook = {-1, -1, -1, -1};
     private final JCheckBox blackShort = new JCheckBox(t("pos.castle.blackShort")), blackLong = new JCheckBox(t("pos.castle.blackLong"));
     private final JComboBox<String> enPassant = new JComboBox<>(epFiles);
     private final JTextField fenField = new JTextField(34);
@@ -98,11 +101,13 @@ final class PositionEditor extends JPanel {
         side.add(whiteToMove);
         side.add(blackToMove);
 
-        JPanel castling = new JPanel(new GridLayout(2, 2, 4, 0));
+        JPanel castling = new JPanel(new GridLayout(3, 2, 4, 0));
         castling.add(whiteShort);
         castling.add(whiteLong);
         castling.add(blackShort);
         castling.add(blackLong);
+        chess960.setToolTipText(t("pos.castle.chess960.tip"));
+        castling.add(chess960);
         castling.setBorder(BorderFactory.createTitledBorder(t("pos.castling")));
 
         JPanel ep = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
@@ -128,7 +133,7 @@ final class PositionEditor extends JPanel {
         add(bottom, BorderLayout.SOUTH);
 
         for (javax.swing.AbstractButton b : new javax.swing.AbstractButton[] {whiteToMove, blackToMove, whiteShort,
-                whiteLong, blackShort, blackLong}) {
+                whiteLong, blackShort, blackLong, chess960}) {
             b.addActionListener(e -> changed());
         }
         enPassant.addActionListener(e -> changed());
@@ -155,6 +160,10 @@ final class PositionEditor extends JPanel {
         whiteLong.setSelected((position.castling() & Board.WQ) != 0);
         blackShort.setSelected((position.castling() & Board.BK) != 0);
         blackLong.setSelected((position.castling() & Board.BQ) != 0);
+        chess960.setSelected(position.isChess960());
+        for (int right = 0; right < 4; right++) {
+            castlingRook[right] = position.isChess960() ? position.castlingRookSquare(right) : -1;
+        }
         enPassant.setSelectedIndex(position.epSquare() < 0 ? 0 : (position.epSquare() & 7) + 1);
         loading = false;
         changed();
@@ -172,7 +181,7 @@ final class PositionEditor extends JPanel {
     void clear() {
         loading = true;
         java.util.Arrays.fill(pieces, 0);
-        for (JCheckBox c : new JCheckBox[] {whiteShort, whiteLong, blackShort, blackLong}) {
+        for (JCheckBox c : new JCheckBox[] {whiteShort, whiteLong, blackShort, blackLong, chess960}) {
             c.setSelected(false);
         }
         enPassant.setSelectedIndex(0);
@@ -234,11 +243,33 @@ final class PositionEditor extends JPanel {
             }
         }
         boolean white = whiteToMove.isSelected();
-        String castling = (whiteShort.isSelected() ? "K" : "") + (whiteLong.isSelected() ? "Q" : "")
-                + (blackShort.isSelected() ? "k" : "") + (blackLong.isSelected() ? "q" : "");
+        StringBuilder rights = new StringBuilder();
+        JCheckBox[] boxes = {whiteShort, whiteLong, blackShort, blackLong};
+        for (int right = 0; right < 4; right++) {
+            if (!boxes[right].isSelected()) {
+                continue;
+            }
+            int rook = castlingRook[right], colour = right < 2 ? 0 : Board.BLACK;
+            if (chess960.isSelected() && rook >= 0 && pieces[rook] == (Board.ROOK | colour)) {
+                // the right stays with the rook it came with, also when another rook stands further out
+                rights.append((char) ((right < 2 ? 'A' : 'a') + (rook & 7)));
+            } else {
+                rights.append("KQkq".charAt(right));
+            }
+        }
+        String castling = rights.toString();
         int epFile = enPassant.getSelectedIndex();
         String ep = epFile == 0 ? "-" : epFiles[epFile] + (white ? "6" : "3");
-        return sb + (white ? " w " : " b ") + (castling.isEmpty() ? "-" : castling) + " " + ep + " 0 1";
+        String fen = sb + (white ? " w " : " b ") + (castling.isEmpty() ? "-" : castling) + " " + ep + " 0 1";
+        if (chess960.isSelected()) {
+            try {
+                // castling with the outermost rook on that side of the king, written by the files of the rooks
+                return Board.fromFen(fen, true).toFen();
+            } catch (IllegalArgumentException e) {
+                return fen; // not a position yet: problem() says why
+            }
+        }
+        return fen;
     }
 
     /** Why the position cannot be searched for, in words for the user; null if it can. */

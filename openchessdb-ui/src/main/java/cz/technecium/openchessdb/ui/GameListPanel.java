@@ -362,7 +362,7 @@ public final class GameListPanel extends JPanel {
                 case 6 -> g.date().replace(".??", "").replace("????", "");
                 case 7 -> g.event();
                 case 8 -> g.round().equals("?") ? "" : g.round();
-                case 9 -> g.eco() == null ? "" : g.eco();
+                case 9 -> g.eco() != null ? g.eco() : g.chess960() ? "960" : ""; // openings have no codes in Chess960
                 case 10 -> g.moveCount();
                 default -> (g.hasComments() ? "C" : "") + (g.hasVariations() ? "V" : "");
             };

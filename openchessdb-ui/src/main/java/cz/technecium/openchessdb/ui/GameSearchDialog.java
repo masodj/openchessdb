@@ -68,6 +68,7 @@ final class GameSearchDialog {
         final JCheckBox[] results = {new JCheckBox("1-0"), new JCheckBox("½-½"), new JCheckBox("0-1"), new JCheckBox("*")};
         private static final Result[] RESULTS = {Result.WHITE_WINS, Result.DRAW, Result.BLACK_WINS, Result.UNKNOWN};
         final JCheckBox comments = new JCheckBox(t("find.comments")), variations = new JCheckBox(t("find.variations"));
+        final JCheckBox chess960 = new JCheckBox(t("find.chess960"));
         private final JLabel positionState = new JLabel();
         private final JButton removePosition = new JButton(t("find.position.remove"));
         private final Board mainPosition;
@@ -104,6 +105,7 @@ final class GameSearchDialog {
             row(y++, t("find.moves"), range(movesFrom, movesTo));
             row(y++, t("data.result"), flow(results));
             row(y++, t("find.annotations"), flow(comments, variations));
+            row(y++, t("find.variant"), flow(chess960));
             row(y, t("find.position"), flow(positionState, setPosition, removePosition));
             setPosition(null);
         }
@@ -165,6 +167,7 @@ final class GameSearchDialog {
             }
             comments.setSelected(s.comments());
             variations.setSelected(s.variations());
+            chess960.setSelected(s.chess960());
             setPosition(s.position());
         }
 
@@ -178,7 +181,7 @@ final class GameSearchDialog {
             return new GameSearch(text(white), text(black), ignoreColours.isSelected(), text(event), text(site),
                     text(dateFrom), text(dateTo), text(eloFrom), text(eloTo), eloOf.getSelectedIndex(),
                     text(roundFrom), text(roundTo), text(ecoFrom), text(ecoTo), text(movesFrom), text(movesTo),
-                    mask, comments.isSelected(), variations.isSelected(), position);
+                    mask, comments.isSelected(), variations.isSelected(), chess960.isSelected(), position);
         }
 
         private static String text(JTextField field) {

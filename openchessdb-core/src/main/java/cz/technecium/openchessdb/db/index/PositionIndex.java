@@ -422,7 +422,8 @@ public final class PositionIndex implements AutoCloseable {
             if ((t.flags(id) & GameHeader.FLAG_CUSTOM_START) != 0) {
                 byte[] record = new byte[t.movesLen(id)];
                 MemorySegment.copy(moves, ValueLayout.JAVA_BYTE, offset, record, 0, record.length);
-                board.copyFrom(Board.fromFen(GameCodec.startFen(record, plies)));
+                board.copyFrom(Board.fromStoredFen(GameCodec.startFen(record, plies),
+                        (t.flags(id) & GameHeader.FLAG_CHESS960) != 0));
             } else {
                 board.setStart();
             }

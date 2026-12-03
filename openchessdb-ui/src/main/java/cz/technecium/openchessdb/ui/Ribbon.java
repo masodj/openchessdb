@@ -90,6 +90,14 @@ final class Ribbon extends JTabbedPane {
             return add(text, new GlyphIcon(null, symbol), tip, action);
         }
 
+        /** A button that opens a menu under itself. */
+        Group menuButton(String text, Glyph glyph, String tip, java.util.function.Supplier<javax.swing.JPopupMenu> menu) {
+            add(text, new GlyphIcon(glyph, null), tip, () -> {});
+            JButton b = (JButton) buttons.getComponent(buttons.getComponentCount() - 1);
+            b.addActionListener(e -> menu.get().show(b, 0, b.getHeight()));
+            return this;
+        }
+
         private Group add(String text, Icon icon, String tip, Runnable action) {
             JButton b = new JButton(text, icon);
             b.setVerticalTextPosition(SwingConstants.BOTTOM);

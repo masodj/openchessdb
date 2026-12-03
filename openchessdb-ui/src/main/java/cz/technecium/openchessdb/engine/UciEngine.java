@@ -39,6 +39,7 @@ public final class UciEngine implements AutoCloseable {
     private volatile String name = "Engine";
     private volatile boolean closing;
     private volatile boolean uciOk;
+    private volatile boolean knowsChess960;
 
     // guarded by this
     private String searching;      // FEN being searched, or null
@@ -47,6 +48,8 @@ public final class UciEngine implements AutoCloseable {
     private String pending;        // the waiting request: a FEN, or null for "just stop"
     private int lines = 1;
     private boolean linesChanged = true;
+    /** What the engine was last told about Chess960 castling; null before the first search. */
+    private Boolean chess960;
 
     private UciEngine(Process process, Listener listener) {
         this.process = process;
@@ -107,6 +110,11 @@ public final class UciEngine implements AutoCloseable {
         return name;
     }
 
+    /** Whether the engine can analyse Chess960 positions: it offered the option UCI_Chess960 when it started. */
+    public boolean knowsChess960() {
+        return knowsChess960;
+    }
+
     /** How many best lines to report (UCI MultiPV); takes effect at once, restarting a running search. */
     public synchronized void setLines(int n) {
         if (n != lines) {
@@ -144,6 +152,12 @@ public final class UciEngine implements AutoCloseable {
         }
         searching = pending;
         stopSent = false;
+        boolean frc = isChess960(searching);
+        if (chess960 == null ? frc : chess960 != frc) {
+            // castling is then written as the king taking its rook, by the engine and by us
+            sendQuietly("setoption name UCI_Chess960 value " + frc);
+            chess960 = frc;
+        }
         sendQuietly("position fen " + searching);
         sendQuietly("go infinite");
     }
@@ -166,6 +180,8 @@ public final class UciEngine implements AutoCloseable {
     private void handle(String line) {
         if (line.startsWith("id name ")) {
             name = line.substring(8).trim();
+        } else if (line.startsWith("option name UCI_Chess960")) {
+            knowsChess960 = true;
         } else if (line.equals("uciok")) {
             uciOk = true;
             ready.countDown();
@@ -185,6 +201,12 @@ public final class UciEngine implements AutoCloseable {
                 listener.line(fen, parsed);
             }
         }
+    }
+
+    /** True if the castling rights of the FEN are given by the files of the rooks, as for a Chess960 position. */
+    public static boolean isChess960(String fen) {
+        String[] parts = fen.trim().split("\\s+");
+        return parts.length > 2 && !parts[2].matches("[KQkq-]+");
     }
 
     /** Parses a UCI "info" line; null if it carries no line of play (e.g. "info string", "currmove"). */

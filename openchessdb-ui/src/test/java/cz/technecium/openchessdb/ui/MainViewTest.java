@@ -449,6 +449,71 @@ class MainViewTest {
     }
 
     @Test
+    void chess960GameIsPlayedSavedAndFound() throws Exception {
+        // position 0: bishops a1 b1, queen c1, knights d1 e1, rook f1, king g1, rook h1 ... not handy for castling;
+        // RNBKQBNR has the king on d1 between the rooks in the corners
+        cz.technecium.openchessdb.db.chess.Board start = cz.technecium.openchessdb.db.chess.Board.fromFen(
+                "rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w HAha - 0 1");
+        int number = cz.technecium.openchessdb.db.chess.Chess960.numberOf(start);
+        assertTrue(number >= 0);
+        javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(
+                cz.technecium.openchessdb.model.GameTree.newGame(cz.technecium.openchessdb.db.chess.Chess960.start(number), true)));
+        assertEquals("Chess960 no. " + number, view.detailsText());
+        String[][] moves = {{"e2", "e4"}, {"e7", "e5"}, {"g1", "f3"}, {"g8", "f6"}, {"f1", "c4"}, {"f8", "c5"},
+                {"e1", "e2"}, {"e8", "e7"},
+                {"d1", "h1"},   // White castles short the Chess960 way: the king onto its rook
+                {"d8", "g8"}};  // Black by dropping the king on the square it ends on
+        for (String[] m : moves) {
+            javax.swing.SwingUtilities.invokeAndWait(() -> drag(m[0], m[1]));
+        }
+        assertEquals("O-O", view.current().san());
+        assertEquals("O-O", view.current().parent().san());
+        assertEquals(62, view.current().toSquare(), "the last move is marked where the king went: g8");
+        assertEquals(59, view.current().fromSquare(), "and where it came from: d8");
+        assertEquals("rnb2rk1/ppppqppp/5n2/2b1p3/2B1P3/5N2/PPPPQPPP/RNB2RK1 w - - 8 6", view.current().board().toFen());
+
+        javax.swing.SwingUtilities.invokeAndWait(() -> assertTrue(view.saveGame()));
+        int id = view.openGameId();
+        javax.swing.JTable table = view.games().table();
+        int eco = table.convertColumnIndexToView(9);
+        assertEquals("960", table.getValueAt(id, eco), "no opening code, but the variant");
+        assertEquals("", table.getValueAt(0, eco));
+
+        // only the Chess960 games
+        GameSearchDialog.Form form = new GameSearchDialog.Form(view.current().board());
+        form.chess960.setSelected(true);
+        javax.swing.SwingUtilities.invokeAndWait(() -> view.searchGames(form.get()));
+        assertEquals(1, table.getRowCount());
+        javax.swing.SwingUtilities.invokeAndWait(() -> view.searchGames(GameSearch.NONE));
+
+        // read again from the database it is the same game
+        javax.swing.SwingUtilities.invokeAndWait(() -> view.openGame(id));
+        assertEquals("Chess960 no. " + number, view.detailsText());
+        javax.swing.SwingUtilities.invokeAndWait(() -> view.goToEnd());
+        assertEquals("O-O", view.current().san());
+        assertEquals("rnb2rk1/ppppqppp/5n2/2b1p3/2B1P3/5N2/PPPPQPPP/RNB2RK1 w - - 8 6", view.current().board().toFen());
+    }
+
+    @Test
+    void engineIsToldAboutChess960() throws Exception {
+        assertFalse(cz.technecium.openchessdb.engine.UciEngineAccess.isChess960(cz.technecium.openchessdb.db.chess.Board.START_FEN));
+        assertFalse(cz.technecium.openchessdb.engine.UciEngineAccess.isChess960("8/8/8/8/8/8/8/K6k w - - 0 1"));
+        assertTrue(cz.technecium.openchessdb.engine.UciEngineAccess.isChess960("rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w HAha - 0 1"));
+
+        // the kibitzer follows a Chess960 game: the engine's castling move (king takes rook) is read as O-O
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        try {
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
+                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/8/8/8/8/8/8/1K5R w H - 0 1"), true)));
+            kibitzer.startEngine(cz.technecium.openchessdb.engine.FakeEngine.command());
+            await(() -> kibitzer.text().contains("1. "), "analysis of the Chess960 position");
+            assertEquals("1. O-O", KibitzerPanel.san(view.current().board(), java.util.List.of("b1h1"), 5));
+        } finally {
+            view.shutdown();
+        }
+    }
+
+    @Test
     void severalKibitzersFollowTheBoardSideBySide() throws Exception {
         KibitzerArea area = view.kibitzers();
         assertEquals(KibitzerArea.EMPTY_HEIGHT, area.wantedHeight());

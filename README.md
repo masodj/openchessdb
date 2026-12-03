@@ -34,6 +34,8 @@ engines kibitz along.
   (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
 - **PGN in and out.** Import PGN files of any size; export a whole database, a search result or
   just the selected games.
+- **Chess960.** Games of Fischer random chess are imported, stored, searched and replayed like any
+  others; start a new one from any of the 960 positions and let the engines analyse it.
 - **Printing.** Print the game on the board or the games selected in the list the way chess books
   set them: two columns, main line in bold, variations and comments, and diagrams wherever you
   ask for one. The print dialog of your system can also save the pages as a PDF.
@@ -100,7 +102,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.1.0.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.1.1.jar [database.tby]
 ```
 
 ## A short tour

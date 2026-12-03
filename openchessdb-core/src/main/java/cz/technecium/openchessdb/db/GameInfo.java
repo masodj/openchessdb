@@ -13,10 +13,11 @@ package cz.technecium.openchessdb.db;
  * @param plyCount  number of half-moves in the main line
  * @param hasComments    the game has at least one comment
  * @param hasVariations  the game has at least one variation
+ * @param chess960       the game is Chess960 (Fischer random chess)
  */
 public record GameInfo(int id, String white, String black, String event, String site, String date, int year,
         String round, Result result, String eco, int whiteElo, int blackElo, int plyCount,
-        boolean hasComments, boolean hasVariations) {
+        boolean hasComments, boolean hasVariations, boolean chess960) {
 
     /** Number of full moves, rounded up. */
     public int moveCount() {

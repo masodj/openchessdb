@@ -3,7 +3,12 @@ package cz.technecium.openchessdb.db.chess;
 import java.util.Arrays;
 
 /**
- * Chess position with legal move generation (standard chess, no Chess960 castling).
+ * Chess position with legal move generation, for standard chess and for Chess960.
+ *
+ * <p>A position is a Chess960 position if a castling right belongs to a king that is not on the
+ * e-file or to a rook that is not in the corner ({@link #isChess960()}). Castling is then written
+ * as the king moving onto its own rook; in a standard position it stays the king's move of two
+ * squares, so that nothing changes for games of standard chess.
  *
  * <p>Pieces are {@code type | (black ? 8 : 0)}, 0 = empty square. Internally bitboards plus a
  * mailbox; legal moves are generated directly (pins and checks), without trying moves out.
@@ -29,6 +34,7 @@ public final class Board {
     /** The whole line through two squares on a common line, else 0. */
     private static final long[][] LINE = new long[64][64];
     private static final int[] CASTLE_MASK = new int[64];
+    private static final int STANDARD_ROOKS = 7 | 0 << 6 | 63 << 12 | 56 << 18;
 
     /** Zobrist keys by piece code and square, by castling rights, by en passant file. */
     private static final long[][] Z_PIECE = new long[16][64];
@@ -113,6 +119,9 @@ public final class Board {
     private long whiteBB, blackBB;
     private boolean white = true;
     private int castling;
+    /** The squares of the rooks the castling rights belong to, 6 bits each in the order WK, WQ, BK, BQ. */
+    private int castleRooks = STANDARD_ROOKS;
+    private boolean chess960;
     private int ep = -1;
     private int halfmove;
     private int fullmove = 1;
@@ -127,6 +136,19 @@ public final class Board {
 
     /** @throws IllegalArgumentException if the FEN is malformed or the position cannot be played from */
     public static Board fromFen(String fen) {
+        return fromFen(fen, false);
+    }
+
+    /**
+     * Reads a position. Castling rights may be given as {@code KQkq} or, for Chess960, by the files
+     * of the rooks ({@code HAha}, Shredder-FEN), which is also how {@link #toFen()} writes them.
+     *
+     * @param chess960 how to read {@code KQkq}: false - the rights of standard chess, which need
+     *                 the king on the e-file and the rook in the corner; true - castling with the
+     *                 outermost rook on that side of the king, wherever the two stand (X-FEN)
+     * @throws IllegalArgumentException if the FEN is malformed or the position cannot be played from
+     */
+    public static Board fromFen(String fen, boolean chess960) {
         String[] p = fen.trim().split("\\s+");
         if (p.length < 2) {
             throw new IllegalArgumentException("FEN needs at least placement and side to move: " + fen);
@@ -166,12 +188,10 @@ public final class Board {
             throw new IllegalArgumentException("Bad FEN side to move: " + fen);
         }
         if (p.length > 2) {
-            // Rights without king and rook on their home squares are dropped.
-            String c = p[2];
-            if (c.indexOf('K') >= 0 && b.sq[4] == KING && b.sq[7] == ROOK) b.castling |= WK;
-            if (c.indexOf('Q') >= 0 && b.sq[4] == KING && b.sq[0] == ROOK) b.castling |= WQ;
-            if (c.indexOf('k') >= 0 && b.sq[60] == (KING | BLACK) && b.sq[63] == (ROOK | BLACK)) b.castling |= BK;
-            if (c.indexOf('q') >= 0 && b.sq[60] == (KING | BLACK) && b.sq[56] == (ROOK | BLACK)) b.castling |= BQ;
+            // Rights without the king on its rank and a rook to castle with are dropped.
+            for (int i = 0; i < p[2].length(); i++) {
+                b.readCastlingRight(p[2].charAt(i), chess960);
+            }
         }
         if (p.length > 3 && p[3].length() == 2) {
             // Kept only if a pawn could really have just made the double step.
@@ -192,6 +212,73 @@ public final class Board {
             throw new IllegalArgumentException("Side not to move is in check: " + fen);
         }
         return b;
+    }
+
+    /**
+     * Reads the start position stored with a game. A game that is not marked as Chess960 is read
+     * by the rules its moves were stored under: castling rights are {@code KQkq} only, and rights
+     * written any other way do not exist - which is how every version before Chess960 read them.
+     *
+     * @param chess960Game the game is marked as Chess960
+     */
+    public static Board fromStoredFen(String fen, boolean chess960Game) {
+        if (!chess960Game) {
+            String[] p = fen.trim().split("\\s+");
+            if (p.length > 2 && !p[2].matches("[KQkq-]*")) {
+                p[2] = p[2].replaceAll("[^KQkq]", "");
+                if (p[2].isEmpty()) {
+                    p[2] = "-";
+                }
+                return fromFen(String.join(" ", p));
+            }
+        }
+        return fromFen(fen);
+    }
+
+    /** The square of the rook the castling right (0..3 for white short, white long, black short, black long) belongs to, or -1 without that right. */
+    public int castlingRookSquare(int right) {
+        return (castling & 1 << right) == 0 ? -1 : castleRook(right);
+    }
+
+    private void readCastlingRight(char c, boolean outermostRook) {
+        boolean forWhite = Character.isUpperCase(c);
+        int colour = forWhite ? 0 : BLACK, base = forWhite ? 0 : 56;
+        int king = Long.numberOfTrailingZeros(bb[KING] & (forWhite ? whiteBB : blackBB));
+        if ((king & 56) != base) {
+            return;
+        }
+        int kingFile = king & 7, rookFile = -1;
+        char u = Character.toUpperCase(c);
+        if (u == 'K' || u == 'Q') {
+            if (outermostRook) {
+                int step = u == 'K' ? -1 : 1;
+                for (int f = u == 'K' ? 7 : 0; f != kingFile; f += step) {
+                    if (sq[base + f] == (ROOK | colour)) {
+                        rookFile = f;
+                        break;
+                    }
+                }
+            } else if (kingFile == 4 && sq[base + (u == 'K' ? 7 : 0)] == (ROOK | colour)) {
+                rookFile = u == 'K' ? 7 : 0;
+            }
+        } else if (u >= 'A' && u <= 'H' && sq[base + u - 'A'] == (ROOK | colour)) {
+            rookFile = u - 'A';
+        }
+        if (rookFile < 0) {
+            return;
+        }
+        boolean kingSide = rookFile > kingFile;
+        int right = (forWhite ? 0 : 2) + (kingSide ? 0 : 1);
+        castling |= 1 << right;
+        castleRooks = castleRooks & ~(63 << 6 * right) | (base + rookFile) << 6 * right;
+        if (kingFile != 4 || rookFile != (kingSide ? 7 : 0)) {
+            chess960 = true;
+        }
+    }
+
+    /** The square of the rook a castling right belongs to; the right is 0..3 for WK, WQ, BK, BQ. */
+    private int castleRook(int right) {
+        return castleRooks >>> 6 * right & 63;
     }
 
     private static int number(String s, int fallback) {
@@ -229,6 +316,13 @@ public final class Board {
         sb.append(white ? " w " : " b ");
         if (castling == 0) {
             sb.append('-');
+        } else if (chess960) {
+            // by the file of the rook, which says it all wherever king and rooks stand
+            for (int right = 0; right < 4; right++) {
+                if ((castling & 1 << right) != 0) {
+                    sb.append((char) ((right < 2 ? 'A' : 'a') + (castleRook(right) & 7)));
+                }
+            }
         } else {
             if ((castling & WK) != 0) sb.append('K');
             if ((castling & WQ) != 0) sb.append('Q');
@@ -258,6 +352,8 @@ public final class Board {
         blackBB = o.blackBB;
         white = o.white;
         castling = o.castling;
+        castleRooks = o.castleRooks;
+        chess960 = o.chess960;
         ep = o.ep;
         halfmove = o.halfmove;
         fullmove = o.fullmove;
@@ -274,6 +370,31 @@ public final class Board {
 
     public int castling() {
         return castling;
+    }
+
+    /** True if castling in this position follows Chess960: the king or a castling rook did not start where they do in standard chess. */
+    public boolean isChess960() {
+        return chess960;
+    }
+
+    /**
+     * True if the move of this position is castling: the king's move of two squares, or - in a
+     * Chess960 position - the king's move onto its own rook.
+     */
+    public boolean isCastling(int m) {
+        int from = Move.from(m), to = Move.to(m);
+        int p = sq[from];
+        return (p & 7) == KING && (Math.abs(to - from) == 2 || sq[to] != 0 && ((sq[to] ^ p) & BLACK) == 0);
+    }
+
+    /** For a castling move: true if it is castling short (O-O). */
+    public static boolean isKingSide(int castlingMove) {
+        return Move.to(castlingMove) > Move.from(castlingMove);
+    }
+
+    /** For a castling move: the square the king ends on (the g- or the c-file). */
+    public static int castlingKingTarget(int castlingMove) {
+        return (Move.from(castlingMove) & 56) + (isKingSide(castlingMove) ? 6 : 2);
     }
 
     /** Square behind a pawn that just made a double step, or -1. Set regardless of whether a capture is possible. */
@@ -421,7 +542,9 @@ public final class Board {
                             t |= c & -c;
                         }
                     }
-                    if (checkers == 0 && castling != 0) {
+                    if (checkers == 0 && castling != 0 && chess960) {
+                        t |= chess960Castling(ksq, occ, opp);
+                    } else if (checkers == 0 && castling != 0) {
                         int shift = white ? 0 : 56;
                         int rights = white ? castling : castling >> 2;
                         if ((rights & WK) != 0 && (occ & 0x60L << shift) == 0
@@ -443,6 +566,41 @@ public final class Board {
             }
         }
         return n;
+    }
+
+    /**
+     * The rooks the king may castle with in a Chess960 position, as a set of squares. King and rook
+     * end where they do in standard chess; every square either of them passes or lands on must be
+     * empty but for the two, and the king may not pass or land on an attacked square - attacked,
+     * that is, once the rook has left its square.
+     */
+    private long chess960Castling(int ksq, long occ, long opp) {
+        long rooks = 0;
+        int base = ksq & 56;
+        long kingBit = 1L << ksq;
+        for (int side = 0; side < 2; side++) {
+            int right = (white ? 0 : 2) + side;
+            if ((castling & 1 << right) == 0) {
+                continue;
+            }
+            int rsq = castleRook(right);
+            int kingTo = base + (side == 0 ? 6 : 2), rookTo = base + (side == 0 ? 5 : 3);
+            long rookBit = 1L << rsq;
+            long kingPath = BETWEEN[ksq][kingTo] | 1L << kingTo;
+            long rookPath = BETWEEN[rsq][rookTo] | 1L << rookTo;
+            if ((occ & (kingPath | rookPath) & ~(kingBit | rookBit)) != 0) {
+                continue;
+            }
+            long without = occ ^ kingBit ^ rookBit;
+            boolean safe = true;
+            for (long path = kingPath; path != 0 && safe; path &= path - 1) {
+                safe = (attackersTo(Long.numberOfTrailingZeros(path), without) & opp) == 0;
+            }
+            if (safe) {
+                rooks |= rookBit;
+            }
+        }
+        return rooks;
     }
 
     private void put(int s, int piece) {
@@ -475,6 +633,23 @@ public final class Board {
         int from = Move.from(m), to = Move.to(m), promo = Move.promo(m);
         int p = sq[from];
         int type = p & 7;
+        if (type == KING && sq[to] != 0 && ((sq[to] ^ p) & BLACK) == 0) {
+            // Chess960 castling, written as the king moving onto its rook
+            int rook = sq[to], base = from & 56;
+            boolean kingSide = to > from;
+            remove(from);
+            remove(to);
+            put(base + (kingSide ? 6 : 2), p);
+            put(base + (kingSide ? 5 : 3), rook);
+            castling &= white ? ~(WK | WQ) : ~(BK | BQ);
+            ep = -1;
+            halfmove++;
+            if (!white) {
+                fullmove++;
+            }
+            white = !white;
+            return;
+        }
         boolean capture = sq[to] != 0;
         if (capture) {
             remove(to);
@@ -495,7 +670,18 @@ public final class Board {
                 put(to + 1, rook);
             }
         }
-        castling &= CASTLE_MASK[from] & CASTLE_MASK[to];
+        if (!chess960) {
+            castling &= CASTLE_MASK[from] & CASTLE_MASK[to];
+        } else if (castling != 0) {
+            if (type == KING) {
+                castling &= white ? ~(WK | WQ) : ~(BK | BQ);
+            }
+            for (int right = 0; right < 4; right++) {
+                if ((castling & 1 << right) != 0 && (castleRook(right) == from || castleRook(right) == to)) {
+                    castling &= ~(1 << right);
+                }
+            }
+        }
         ep = type == PAWN && Math.abs(to - from) == 16 ? (from + to) / 2 : -1;
         halfmove = type == PAWN || capture ? 0 : halfmove + 1;
         if (!white) {

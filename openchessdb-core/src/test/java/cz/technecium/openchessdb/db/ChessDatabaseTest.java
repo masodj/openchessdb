@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import cz.technecium.openchessdb.db.chess.Board;
 import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -575,5 +576,91 @@ class ChessDatabaseTest {
             assertEquals("2.1", db.game(0).tags().get("Round"));
             assertTrue(db.game(0).pgn().contains("[Round \"2.1\"]"));
         }
+    }
+
+    @Test
+    void chess960GamesAreStoredSearchedAndExported(@TempDir Path tmp) throws Exception {
+        String start = "rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w ";
+        String moves = "1. e4 e5 2. Nf3 Nf6 3. Bc4 Bc5 4. Qe2 Qe7 5. O-O O-O 6. d3 d6 *";
+        try (ChessDatabase db = ChessDatabase.create(tmp.resolve("frc.tby"))) {
+            // as most programs write it: the Variant tag and the castling rights as KQkq
+            int tagged = db.addGame("[White \"A\"]\n[Black \"B\"]\n[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"" + start
+                    + "KQkq - 0 1\"]\n\n" + moves);
+            // without the tag: the rights as KQkq, which standard chess does not have in this position ...
+            int untagged = db.addGame("[White \"C\"]\n[Black \"D\"]\n[SetUp \"1\"]\n[FEN \"" + start + "KQkq - 0 1\"]\n\n" + moves);
+            // ... and by the files of the rooks
+            int byFiles = db.addGame("[White \"E\"]\n[Black \"F\"]\n[SetUp \"1\"]\n[FEN \"" + start + "HAha - 0 1\"]\n\n" + moves);
+            int standard = db.addGame("[White \"G\"]\n[Black \"H\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O *");
+            // the standard position under the name of the variant: played by the standard rules, listed as Chess960
+            int position518 = db.addGame("[White \"I\"]\n[Black \"J\"]\n[Variant \"Fischerandom\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. O-O *");
+
+            String castled = "rnb2rk1/ppppqppp/5n2/2b1p3/2B1P3/5N2/PPPPQPPP/RNB2RK1 w - - 8 6";
+            for (int id : new int[] {tagged, untagged, byFiles}) {
+                Game game = db.game(id);
+                assertTrue(game.info().chess960(), "game " + id);
+                assertEquals(start + "HAha - 0 1", game.startFen());
+                assertEquals("Chess960", game.tags().get("Variant"));
+                assertTrue(game.pgn().contains(moves.replace(" *", "")), game.pgn());
+                assertEquals(castled, game.mainLine().moves().get(9).fenAfter(), "after 5... O-O");
+            }
+            assertFalse(db.info(standard).chess960());
+            assertTrue(db.info(position518).chess960());
+            assertEquals(4, db.find(GameFilter.all().chess960()).size());
+
+            // the position after both sides have castled is found in the three games, by either notation of no rights left
+            assertEquals(3, db.find(GameFilter.all().position(castled)).size());
+            // the start position, searched for the way the database writes it
+            assertEquals(3, db.find(GameFilter.all().position(start + "HAha - 0 1")).size());
+
+            // what is exported comes back as the same games
+            String pgn = db.game(untagged).pgn();
+            int again = db.addGame(pgn);
+            assertEquals(db.game(untagged).pgn(), db.game(again).pgn());
+            assertTrue(db.info(again).chess960());
+        }
+    }
+
+    @Test
+    void chess960IsRecognisedWithoutMisreadingOtherGames(@TempDir Path tmp) throws Exception {
+        String start = "rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w ";
+        try (ChessDatabase db = ChessDatabase.create(tmp.resolve("mixed.tby"))) {
+            // from one of the 960 start positions, no Variant tag, nobody castles: Chess960 all the same
+            int quiet = db.addGame("[White \"A\"]\n[Black \"B\"]\n[SetUp \"1\"]\n[FEN \"" + start + "KQkq - 0 1\"]\n\n1. e4 e5 2. Nf3 Nf6 *");
+            assertTrue(db.info(quiet).chess960());
+            assertEquals(start + "HAha - 0 1", db.game(quiet).startFen());
+
+            // a tag of its own stays what it is
+            int fromPosition = db.addGame("[White \"A\"]\n[Black \"B\"]\n[Variant \"From Position\"]\n[SetUp \"1\"]\n[FEN \"" + start
+                    + "HAha - 0 1\"]\n\n1. e4 e5 *");
+            assertTrue(db.info(fromPosition).chess960());
+            assertEquals("From Position", db.game(fromPosition).tags().get("Variant"));
+
+            // another variant from a Chess960 start position: its own moves are not chess, and its tag stays
+            assertThrows(InvalidGameException.class, () -> db.addGame("[White \"A\"]\n[Black \"B\"]\n[Variant \"Crazyhouse960\"]\n[SetUp \"1\"]\n[FEN \""
+                    + start + "KQkq - 0 1\"]\n\n1. e4 d5 2. exd5 Qxd5 3. P@e4 *"));
+            int played = db.addGame("[White \"A\"]\n[Black \"B\"]\n[Variant \"Crazyhouse960\"]\n[SetUp \"1\"]\n[FEN \""
+                    + start + "KQkq - 0 1\"]\n\n1. e4 d5 *");
+            assertEquals("Crazyhouse960", db.game(played).tags().get("Variant"));
+
+            // the standard position with the rights written by the files of the rooks is a standard game
+            int standard = db.addGame("[White \"A\"]\n[Black \"B\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1\"]\n\n"
+                    + "1. e4 e5 2. Nf3 Nf6 3. Bc4 Bc5 4. O-O O-O *");
+            assertFalse(db.info(standard).chess960());
+            assertEquals(Board.START_FEN, db.game(standard).startFen());
+            assertTrue(db.game(standard).pgn().contains("4. O-O O-O"));
+
+            // where the king goes when it castles, also in Chess960, where the move is stored as king takes rook
+            int castles = db.addGame("[White \"A\"]\n[Black \"B\"]\n[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"" + start
+                    + "KQkq - 0 1\"]\n\n1. e4 e5 2. Nf3 Nf6 3. Bc4 Bc5 4. Qe2 Qe7 5. O-O *");
+            GameMove castling = db.game(castles).mainLine().moves().get(8);
+            assertEquals("O-O", castling.san());
+            assertEquals("d1", castling.from());
+            assertEquals("g1", castling.to());
+        }
+        // a start position stored by an earlier version with rights it did not understand: they still do not exist
+        assertEquals(0, Board.fromStoredFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1", false).castling());
+        assertEquals(15, Board.fromStoredFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1", true).castling());
+        assertEquals(15, Board.fromStoredFen(Board.START_FEN, false).castling());
+        assertEquals(3, Board.fromStoredFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQha - 0 1", false).castling());
     }
 }

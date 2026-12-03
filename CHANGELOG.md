@@ -2,6 +2,24 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.1.1 – 2026-12-03
+
+### Added
+- **Chess960 (Fischer random chess).** Games of Chess960 are imported from PGN – recognised by
+  their `Variant` tag or by castling rights that standard chess does not have –, stored, replayed,
+  searched by position and exported again. *New game* now opens a small menu: a standard game, a
+  Chess960 game from one of the 960 start positions (by number or drawn at random) or a game from
+  any position set up on the board. Castle by moving the king onto the rook or onto the square it
+  ends on. The engines are told that the game is Chess960; an engine that does not know the
+  variant says so instead of analysing nonsense. In the game list the ECO column shows
+  *960* for these games, and the search dialog can show only them. Databases of standard games
+  are read and written exactly as before.
+  (Library: `Chess960`, `Board.fromFen(fen, chess960)`, `Board.isChess960()`, `isCastling(move)`,
+  `GameFilter.chess960()`, `GameInfo.chess960()`; a Chess960 start position is stored with its
+  castling rights by the files of the rooks, and castling in it is the king's move onto the rook.)
+- **New game from a position.** *New game → Game from a position…* starts a game from a position
+  set up in the position editor.
+
 ## 1.1.0 – 2026-12-03
 
 ### Changed

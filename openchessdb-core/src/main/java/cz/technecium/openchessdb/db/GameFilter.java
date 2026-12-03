@@ -211,6 +211,13 @@ public final class GameFilter implements Cloneable {
         return f;
     }
 
+    /** Only games of Chess960 (Fischer random chess). */
+    public GameFilter chess960() {
+        GameFilter f = copy();
+        f.flags |= GameHeader.FLAG_CHESS960;
+        return f;
+    }
+
     /** Only games with at least one variation. */
     public GameFilter withVariations() {
         GameFilter f = copy();
