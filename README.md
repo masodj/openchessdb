@@ -78,6 +78,33 @@ The packages are not signed. Windows therefore shows a SmartScreen warning the f
 info → Run anyway*), and macOS refuses to open the application until you allow it in *System
 Settings → Privacy & Security → Open Anyway*.
 
+### Checking a download
+
+Every release comes with the file `SHA256SUMS`, the checksums of its packages:
+
+```
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+On macOS the command is `shasum -a 256 --check --ignore-missing SHA256SUMS`. On Windows,
+`Get-FileHash OpenChessDB-…-windows-x64.msi` in PowerShell prints the checksum to compare with the
+line in `SHA256SUMS`.
+
+`SHA256SUMS.asc` is the signature of that file, made with the key in [KEYS](KEYS)
+(fingerprint `3B5D 773C C13F 9683 E462  8111 07C4 630F 24F4 2218`):
+
+```
+gpg --import KEYS
+gpg --verify SHA256SUMS.asc SHA256SUMS
+```
+
+Each package also carries an attestation that GitHub built it from this repository. The
+[GitHub CLI](https://cli.github.com/) checks it:
+
+```
+gh attestation verify OpenChessDB-…-linux-x86_64.tar.gz --repo masodj/openchessdb
+```
+
 ### Building a package yourself
 
 One command builds the package for the system it runs on:

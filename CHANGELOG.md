@@ -2,6 +2,12 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## Unreleased
+
+- Releases come with checksums (`SHA256SUMS`), signed with the key in `KEYS`, and every package
+  with an attestation that GitHub built it from this repository; see *Checking a download* in the
+  README.
+
 ## 1.1.1 – 2026-12-03
 
 ### Added

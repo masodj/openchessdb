@@ -8,10 +8,14 @@
 #
 #   -MvnArgs "-o -DskipTests"   extra arguments for Maven
 #   -SkipBuild                  package what is in openchessdb-ui\target without running Maven
+#   -SignWith "signtool sign /fd SHA256 ..."
+#                               a command that signs the file whose path is added as its last argument;
+#                               it is run for OpenChessDB.exe before it is packed and for the .msi
 param(
     [switch]$Installer,
     [switch]$SkipBuild,
-    [string]$MvnArgs = ""
+    [string]$MvnArgs = "",
+    [string]$SignWith = ""
 )
 $ErrorActionPreference = "Stop"
 
@@ -30,6 +34,12 @@ function Invoke-Checked([string]$program, [string[]]$arguments) {
     if ($LASTEXITCODE -ne 0) { throw "$program failed with exit code $LASTEXITCODE" }
 }
 
+function Invoke-Sign([string]$file) {
+    if (-not $SignWith) { return }
+    $words = $SignWith -split " " | Where-Object { $_ }
+    Invoke-Checked $words[0] (@($words | Select-Object -Skip 1) + @($file))
+}
+
 if (-not $SkipBuild) {
     $mvn = @("-q") + ($MvnArgs -split " " | Where-Object { $_ }) + @("package")
     Invoke-Checked "mvn" $mvn
@@ -44,26 +54,32 @@ Copy-Item $jar.FullName (Join-Path $work "input")
 Copy-Item (Join-Path $root "openchessdb-ui\target\lib\*.jar") (Join-Path $work "input")
 Invoke-Checked "${bin}java" @("-cp", (Join-Path $work "input\*"), "cz.technecium.openchessdb.ui.IconExport", (Join-Path $work "icons"))
 
-# what goes into the packed Java runtime: only the modules the application uses
 $common = @(
-    "--name", "OpenChessDB", "--input", (Join-Path $work "input"), "--main-jar", $jar.Name,
-    "--main-class", "cz.technecium.openchessdb.OpenChessDB",
-    "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming",
-    "--java-options", "--enable-native-access=ALL-UNNAMED",
-    "--app-version", $version, "--icon", (Join-Path $work "icons\openchessdb.ico"),
+    "--name", "OpenChessDB", "--app-version", $version,
     "--vendor", "Martin Sobek", "--copyright", "Copyright (c) 2026 Martin Sobek",
     "--description", "Chess database", "--dest", $out
 )
+# what goes into the packed Java runtime: only the modules the application uses
+$application = @(
+    "--input", (Join-Path $work "input"), "--main-jar", $jar.Name,
+    "--main-class", "cz.technecium.openchessdb.OpenChessDB",
+    "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming",
+    "--java-options", "--enable-native-access=ALL-UNNAMED",
+    "--icon", (Join-Path $work "icons\openchessdb.ico")
+)
 
-Invoke-Checked "${bin}jpackage" (@("--type", "app-image") + $common)
+Invoke-Checked "${bin}jpackage" (@("--type", "app-image") + $common + $application)
+Invoke-Sign (Join-Path $out "OpenChessDB\OpenChessDB.exe")
 Compress-Archive -Path (Join-Path $out "OpenChessDB") -DestinationPath (Join-Path $out "OpenChessDB-$version-windows-x64.zip")
 
 if ($Installer) {
-    # the upgrade code stays the same for every version, so that a newer installer replaces an older installation
-    Invoke-Checked "${bin}jpackage" (@("--type", "msi", "--win-menu", "--win-shortcut", "--win-dir-chooser",
+    # The installer is made of the application built above, so that it holds the signed OpenChessDB.exe.
+    # The upgrade code stays the same for every version, so that a newer installer replaces an older installation.
+    Invoke-Checked "${bin}jpackage" (@("--type", "msi", "--app-image", (Join-Path $out "OpenChessDB"), "--win-menu", "--win-shortcut", "--win-dir-chooser",
         "--win-per-user-install", "--license-file", (Join-Path $root "LICENSE"), "--win-menu-group", "OpenChessDB",
         "--win-upgrade-uuid", "6f0f3c0e-6c0b-4d5c-9a55-0c3a1d7e5b21") + $common)
     Move-Item (Join-Path $out "OpenChessDB-$version.msi") (Join-Path $out "OpenChessDB-$version-windows-x64.msi")
+    Invoke-Sign (Join-Path $out "OpenChessDB-$version-windows-x64.msi")
 }
 
 Remove-Item $work -Recurse -Force

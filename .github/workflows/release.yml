@@ -4,6 +4,10 @@
 #   git tag v1.0.0 && git push origin v1.0.0     builds everything and publishes the release v1.0.0
 #   "Run workflow" on the Actions page            builds everything; the packages are kept as
 #                                                 artifacts of the run, no release is made
+#
+# Every package of a release gets a build attestation (gh attestation verify) and the release a
+# SHA256SUMS file. With the secret GPG_PRIVATE_KEY set (an armored private key; GPG_PASSPHRASE if
+# it has one), SHA256SUMS is signed as SHA256SUMS.asc.
 name: Release
 
 on:
@@ -12,7 +16,9 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write   # to create the release and attach files to it
+  contents: write       # to create the release and attach files to it
+  id-token: write       # for the build attestations
+  attestations: write
 
 jobs:
   release:
@@ -85,6 +91,18 @@ jobs:
             dist/out/*.rpm
             dist/out/*.msi
 
+      - name: Attest where the packages were built
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/out/*.zip
+            dist/out/*.dmg
+            dist/out/*.tar.gz
+            dist/out/*.deb
+            dist/out/*.rpm
+            dist/out/*.msi
+
       - name: Attach the packages to the release
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -95,3 +113,42 @@ jobs:
           shopt -s nullglob
           files=(dist/out/*.zip dist/out/*.dmg dist/out/*.tar.gz dist/out/*.deb dist/out/*.rpm dist/out/*.msi)
           gh release upload "$TAG" "${files[@]}" --clobber
+
+  checksums:
+    name: Checksums
+    needs: package
+    # also when one system failed: the others are published, and running the failed job again runs this one again
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+    steps:
+      - name: Checksums of the packages of the release
+        run: |
+          mkdir packages && cd packages
+          gh release download "$TAG" -p '*.zip' -p '*.dmg' -p '*.tar.gz' -p '*.deb' -p '*.rpm' -p '*.msi'
+          sha256sum -- * > ../SHA256SUMS
+          cat ../SHA256SUMS
+
+      - name: Sign the checksums
+        if: env.GPG_PRIVATE_KEY != ''
+        run: |
+          export GNUPGHOME="$(mktemp -d)"
+          printf '%s\n' "$GPG_PRIVATE_KEY" | gpg --batch --import
+          printf '%s' "$GPG_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --armor --detach-sign --output SHA256SUMS.asc SHA256SUMS
+          gpg --verify SHA256SUMS.asc SHA256SUMS
+          rm -rf "$GNUPGHOME"
+
+      - name: No key, no signature
+        if: env.GPG_PRIVATE_KEY == ''
+        run: echo "::warning::The secret GPG_PRIVATE_KEY is not set, SHA256SUMS is published without a signature"
+
+      - name: Attach the checksums to the release
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" SHA256SUMS SHA256SUMS.asc* --clobber
