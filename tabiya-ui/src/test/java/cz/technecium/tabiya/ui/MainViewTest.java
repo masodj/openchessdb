@@ -409,16 +409,17 @@ class MainViewTest {
 
     @Test
     void kibitzerClosedWhileItsEngineStartsLeavesNoProcessBehind() throws Exception {
-        long before = ProcessHandle.current().children().count();
+        // engines of the tests before this one may still be on their way out: only new processes count
+        java.util.Set<Long> before = ProcessHandle.current().children().map(ProcessHandle::pid)
+                .collect(java.util.stream.Collectors.toSet());
         KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
         javax.swing.SwingUtilities.invokeAndWait(() -> {
             kibitzer.startEngine(cz.technecium.tabiya.engine.FakeEngine.command());
             kibitzer.shutdown(); // long before the engine has answered
         });
-        await(() -> ProcessHandle.current().children().count() > before
-                || !kibitzer.infoText().contains("Starting"), "the engine process");
-        Thread.sleep(1500); // the engine answers and is sent away
-        await(() -> ProcessHandle.current().children().count() == before, "the engine process to end");
+        await(() -> !kibitzer.starting(), "the engine to answer");
+        await(() -> ProcessHandle.current().children().noneMatch(p -> p.isAlive() && !before.contains(p.pid())),
+                "the engine process to end");
     }
 
     @Test

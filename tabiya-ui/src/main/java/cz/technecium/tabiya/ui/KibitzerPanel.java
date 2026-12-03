@@ -49,7 +49,7 @@ public final class KibitzerPanel extends JPanel {
     private Board position = Board.start();
     private volatile String fen = position.toFen();
     private UciEngine engine;
-    private boolean starting;
+    private volatile boolean starting;
     /** {@link #shutdown} was called: an engine that is still starting must not be taken into use. */
     private boolean closed;
     /** The engine's newest line per rank for {@link #fen}; written by the engine thread. */
@@ -278,6 +278,11 @@ public final class KibitzerPanel extends JPanel {
     String text() {
         render();
         return output.getText();
+    }
+
+    /** Whether the engine program has been started and has not answered yet, for tests. */
+    boolean starting() {
+        return starting;
     }
 
     String infoText() {
