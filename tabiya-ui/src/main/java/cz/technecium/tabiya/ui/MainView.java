@@ -1001,6 +1001,7 @@ public final class MainView extends JPanel {
         }
         for (DatabaseTab tab : open) {
             SwingUtilities.updateComponentTreeUI(tab.games); // also the lists of the tabs that are not showing
+            SwingUtilities.updateComponentTreeUI(tab.games.menu()); // and their menus, which are part of no window
         }
         notation.themeChanged();
         notation.showGame(tree, current);

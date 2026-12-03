@@ -25,6 +25,15 @@ final class DatabaseTab {
     }
 
     boolean isAt(Path dir) {
-        return db.path().toAbsolutePath().normalize().equals(dir.toAbsolutePath().normalize());
+        return real(db.path()).equals(real(dir));
+    }
+
+    /** The path with links resolved and in the letter case of the file system, so that one directory has one spelling. */
+    private static Path real(Path dir) {
+        try {
+            return dir.toRealPath();
+        } catch (java.io.IOException | RuntimeException e) {
+            return dir.toAbsolutePath().normalize(); // it does not exist (any more)
+        }
     }
 }

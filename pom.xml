@@ -6,7 +6,7 @@
 
     <groupId>cz.technecium</groupId>
     <artifactId>tabiya</artifactId>
-    <version>1.0.3</version>
+    <version>1.0.4</version>
     <packaging>pom</packaging>
     <name>Tabiya</name>
     <description>A chess database application and its storage format</description>

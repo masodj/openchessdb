@@ -30,7 +30,11 @@ final class GameDataDialog {
         JTextField event = field(tags, "Event", 26), site = field(tags, "Site", 26);
         JTextField date = field(tags, "Date", 10), round = field(tags, "Round", 5), eco = field(tags, "ECO", 5);
         JComboBox<String> result = new JComboBox<>(RESULTS);
-        result.setSelectedItem(tags.getOrDefault("Result", "*"));
+        String oldResult = tags.getOrDefault("Result", "*");
+        if (!java.util.List.of(RESULTS).contains(oldResult)) {
+            result.addItem(oldResult); // an unusual result stays unless the user picks another one
+        }
+        result.setSelectedItem(oldResult);
 
         JPanel p = new JPanel(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();

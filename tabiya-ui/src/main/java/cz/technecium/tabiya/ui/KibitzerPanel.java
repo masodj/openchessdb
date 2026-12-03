@@ -50,6 +50,8 @@ public final class KibitzerPanel extends JPanel {
     private volatile String fen = position.toFen();
     private UciEngine engine;
     private boolean starting;
+    /** {@link #shutdown} was called: an engine that is still starting must not be taken into use. */
+    private boolean closed;
     /** The engine's newest line per rank for {@link #fen}; written by the engine thread. */
     private final TreeMap<Integer, EngineLine> lines = new TreeMap<>();
     private volatile boolean changed;
@@ -107,10 +109,18 @@ public final class KibitzerPanel extends JPanel {
     /** The position to analyse from now on. */
     public void setPosition(Board board) {
         position = board;
-        fen = board.toFen();
-        clearLines();
-        if (engine != null) {
+        synchronized (lines) { // together, so that the engine thread cannot slip in a line of the old position
+            fen = board.toFen();
+            lines.clear();
+            changed = false;
+        }
+        if (engine == null) {
+            return;
+        }
+        if (run.isSelected()) {
             analyseCurrent();
+        } else {
+            output.setText(""); // paused: the lines on show belong to the position that was left
         }
     }
 
@@ -154,11 +164,11 @@ public final class KibitzerPanel extends JPanel {
                 UciEngine started = UciEngine.start(command, config.threads(), config.hashMb(), new UciEngine.Listener() {
                     @Override
                     public void line(String forFen, EngineLine line) {
-                        if (forFen.equals(fen)) {
-                            synchronized (lines) {
+                        synchronized (lines) {
+                            if (forFen.equals(fen)) {
                                 lines.put(line.rank(), line);
+                                changed = true;
                             }
-                            changed = true;
                         }
                     }
 
@@ -169,6 +179,10 @@ public final class KibitzerPanel extends JPanel {
                 });
                 SwingUtilities.invokeLater(() -> {
                     starting = false;
+                    if (closed) {
+                        started.close(); // the kibitzer was closed while its engine was starting
+                        return;
+                    }
                     engine = started;
                     LOG.info("Engine {} started: {} ({} threads, {} MB hash)", config.name(), engine.name(), config.threads(), config.hashMb());
                     // the name the user gave it is on show; what the program calls itself is a hover away
@@ -205,6 +219,9 @@ public final class KibitzerPanel extends JPanel {
     }
 
     private void engineGone(String reason) {
+        if (closed) {
+            return;
+        }
         LOG.warn("Engine {} ({}) is gone: {}", config.name(), config.path(), reason);
         engine = null;
         run.setSelected(false);
@@ -221,6 +238,7 @@ public final class KibitzerPanel extends JPanel {
 
     /** Stops the engine process; call when the application ends. */
     public void shutdown() {
+        closed = true;
         refresh.stop();
         stopEngine();
     }

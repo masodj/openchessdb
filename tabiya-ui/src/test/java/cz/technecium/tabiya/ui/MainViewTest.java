@@ -391,6 +391,63 @@ class MainViewTest {
     }
 
     @Test
+    void pausedKibitzerStaysPausedWhenThePositionChanges() throws Exception {
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        try {
+            kibitzer.startEngine(cz.technecium.tabiya.engine.FakeEngine.command());
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis of the start position");
+            javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.setRunning(false));
+            javax.swing.SwingUtilities.invokeAndWait(() -> drag("e2", "e4"));
+            Thread.sleep(500); // time enough for an engine that was wrongly set off again to report
+            assertEquals("", kibitzer.text(), "nothing is analysed, and the lines of the position left are gone");
+            assertTrue(kibitzer.infoText().contains("paused"), kibitzer.infoText());
+            assertFalse(kibitzer.isRunning());
+        } finally {
+            view.shutdown();
+        }
+    }
+
+    @Test
+    void kibitzerClosedWhileItsEngineStartsLeavesNoProcessBehind() throws Exception {
+        long before = ProcessHandle.current().children().count();
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            kibitzer.startEngine(cz.technecium.tabiya.engine.FakeEngine.command());
+            kibitzer.shutdown(); // long before the engine has answered
+        });
+        await(() -> ProcessHandle.current().children().count() > before
+                || !kibitzer.infoText().contains("Starting"), "the engine process");
+        Thread.sleep(1500); // the engine answers and is sent away
+        await(() -> ProcessHandle.current().children().count() == before, "the engine process to end");
+    }
+
+    @Test
+    void headerClickSortsByTheColumnShownThere() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.addGame("[Date \"1993.03.09\"]\n[White \"B\"]\n[Black \"C\"]\n[Result \"1-0\"]\n\n1. d4 1-0");
+            db.addGame("[Date \"1991.10.01\"]\n[White \"A\"]\n[Black \"C\"]\n[Result \"1-0\"]\n\n1. e4 1-0");
+        }
+        view.openDatabase(dir);
+        javax.swing.JTable table = view.games().table();
+        table.moveColumn(6, 0); // the user drags Date to the front
+        javax.swing.table.JTableHeader header = table.getTableHeader();
+        java.awt.event.MouseEvent click = new java.awt.event.MouseEvent(header, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                0, 0, header.getHeaderRect(0).x + 5, 5, 0, 0, 1, false, java.awt.event.MouseEvent.BUTTON1);
+        for (java.awt.event.MouseListener l : header.getMouseListeners()) {
+            l.mouseClicked(click);
+        }
+        int number = table.convertColumnIndexToView(0);
+        String ids = table.getValueAt(0, number) + "," + table.getValueAt(1, number) + "," + table.getValueAt(2, number);
+        assertEquals("1,3,2", ids, "by date: unknown, 1991, 1993");
+    }
+
+    @Test
+    void savedStateShowsTheGameNumberAsTheTitleDoes() {
+        assertTrue(cz.technecium.tabiya.Texts.t("state.saved", "db.tby", 12345).endsWith("game 12345"));
+    }
+
+    @Test
     void severalKibitzersFollowTheBoardSideBySide() throws Exception {
         KibitzerArea area = view.kibitzers();
         assertEquals(KibitzerArea.EMPTY_HEIGHT, area.wantedHeight());

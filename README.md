@@ -96,7 +96,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar tabiya-ui/target/tabiya-ui-1.0.3.jar [database.tby]
+java -jar tabiya-ui/target/tabiya-ui-1.0.4.jar [database.tby]
 ```
 
 ## A short tour

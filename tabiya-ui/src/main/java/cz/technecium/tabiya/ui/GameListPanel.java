@@ -119,6 +119,9 @@ public final class GameListPanel extends JPanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 int column = table.columnAtPoint(e.getPoint());
+                if (column >= 0) {
+                    column = table.convertColumnIndexToModel(column); // the user may have dragged the columns around
+                }
                 if (column >= 0 && SORT[column] != null && model.list != null) {
                     ascending = sortedBy != SORT[column] || !ascending;
                     sortedBy = SORT[column];

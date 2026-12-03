@@ -136,17 +136,38 @@ public final class EngineDialog {
             return;
         }
         String path = chooser.getSelectedFile().getAbsolutePath();
-        String name;
+        // Off the event thread: a program that is no engine may leave us waiting for many seconds.
         dialog.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        try {
-            name = probe(path);
-        } catch (IOException | RuntimeException e) {
-            JOptionPane.showMessageDialog(dialog, t("kib.startFailed", String.valueOf(e.getMessage())),
-                    t("engines.title"), JOptionPane.ERROR_MESSAGE);
-            return;
-        } finally {
-            dialog.setCursor(null);
+        java.awt.Component glass = dialog.getRootPane().getGlassPane();
+        if (glass.getMouseListeners().length == 0) {
+            glass.addMouseListener(new java.awt.event.MouseAdapter() {}); // a glass pane that listens swallows the clicks
         }
+        glass.setVisible(true); // nothing to click meanwhile
+        new javax.swing.SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws IOException {
+                return probe(path);
+            }
+
+            @Override
+            protected void done() {
+                dialog.getRootPane().getGlassPane().setVisible(false);
+                dialog.setCursor(null);
+                String name;
+                try {
+                    name = get();
+                } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+                    Throwable cause = e.getCause() == null ? e : e.getCause();
+                    JOptionPane.showMessageDialog(dialog, t("kib.startFailed", String.valueOf(cause.getMessage())),
+                            t("engines.title"), JOptionPane.ERROR_MESSAGE);
+                    return;
+                }
+                added(name, path);
+            }
+        }.execute();
+    }
+
+    private void added(String name, String path) {
         EngineConfig added = form(new EngineConfig(name, path, EngineConfig.defaultThreads(), EngineConfig.DEFAULT_HASH_MB));
         if (added != null) {
             model.addElement(added);

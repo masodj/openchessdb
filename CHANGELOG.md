@@ -2,6 +2,22 @@
 
 All notable changes to Tabiya are listed here, newest first.
 
+## 1.0.4 – 2026-12-03
+
+### Fixed
+- A paused kibitzer started to analyse again as soon as another move was shown.
+- Closing a kibitzer while its engine was still starting left the engine running in the background.
+- After the columns of the game list had been dragged into another order, a click on a column
+  header sorted by the wrong column.
+- A database reached by a link, or written in another letter case, could be opened in a second
+  tab next to itself.
+- *Game data* replaced an unusual result (anything but `1-0`, `0-1`, `1/2-1/2`, `*`) by `*`.
+- Adding a program that is not a chess engine could freeze the window for up to 15 seconds.
+- Smaller things: a line of the previous position could flash in a kibitzer, an engine that quit
+  at once was reported as "stopped" instead of "could not be started", the right-click menu of
+  the game list kept the colours of the previous theme, and the saved-state label wrote the game
+  number with a thousands separator.
+
 ## 1.0.3 – 2026-12-02
 
 ### Added

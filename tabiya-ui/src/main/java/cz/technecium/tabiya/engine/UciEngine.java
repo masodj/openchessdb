@@ -158,7 +158,7 @@ public final class UciEngine implements AutoCloseable {
             reason = t("engine.stoppedWith", String.valueOf(e.getMessage()));
         }
         ready.countDown();
-        if (!closing) {
+        if (!closing && uciOk) { // before the handshake is done, start() reports the failure itself
             listener.died(reason);
         }
     }
