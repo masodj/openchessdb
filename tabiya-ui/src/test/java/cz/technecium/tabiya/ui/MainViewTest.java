@@ -603,13 +603,20 @@ class MainViewTest {
                 commented[0] = node;
             }
         });
-        pane.showGame(tree, tree.root());
         MoveNode e5 = tree.root().next().next();
-        java.awt.Rectangle at = pane.commentBounds(e5);
-        org.junit.jupiter.api.Assertions.assertNotNull(at);
-        assertNull(pane.commentBounds(tree.root().next()), "1. e4 has no comment");
-        pane.dispatchEvent(new java.awt.event.MouseEvent(pane, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0,
-                at.x + 1, at.y + at.height / 2, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        java.awt.Rectangle[] bounds = new java.awt.Rectangle[2];
+        // on the event thread, as in the application: laid out from here, the text would be laid out by two threads at once
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            pane.showGame(tree, tree.root());
+            bounds[0] = pane.commentBounds(e5);
+            bounds[1] = pane.commentBounds(tree.root().next());
+            if (bounds[0] != null) {
+                pane.dispatchEvent(new java.awt.event.MouseEvent(pane, java.awt.event.MouseEvent.MOUSE_PRESSED, 0, 0,
+                        bounds[0].x + 1, bounds[0].y + bounds[0].height / 2, 1, false, java.awt.event.MouseEvent.BUTTON1));
+            }
+        });
+        org.junit.jupiter.api.Assertions.assertNotNull(bounds[0]);
+        assertNull(bounds[1], "1. e4 has no comment");
         assertEquals(e5, commented[0]);
         assertEquals(e5, selected[0], "the commented move becomes the current one");
     }
