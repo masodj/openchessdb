@@ -1,4 +1,4 @@
-# Builds the Tabiya packages for Linux, macOS and Windows - each with its own Java runtime inside -
+# Builds the OpenChessDB packages for Linux, macOS and Windows - each with its own Java runtime inside -
 # and attaches them to a GitHub release.
 #
 #   git tag v1.0.0 && git push origin v1.0.0     builds everything and publishes the release v1.0.0
@@ -25,7 +25,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Tabiya ${TAG#v}" --generate-notes
+        run: gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "OpenChessDB ${TAG#v}" --generate-notes
 
   package:
     name: ${{ matrix.name }}
@@ -75,7 +75,7 @@ jobs:
       - name: Keep the packages with this run
         uses: actions/upload-artifact@v4
         with:
-          name: tabiya-${{ matrix.os }}
+          name: openchessdb-${{ matrix.os }}
           if-no-files-found: error
           path: |
             dist/out/*.zip

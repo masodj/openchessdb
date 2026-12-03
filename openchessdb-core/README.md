@@ -1,0 +1,306 @@
+# OpenChessDB database
+
+The game database of the OpenChessDB chess application: a library that stores chess games in its own
+compact on-disk format (`.tby`), written in Java with no runtime dependencies. It is built for fast
+searching, above all by exact position:
+
+- search by position (FEN), including side to move, castling rights and en passant
+- search by player, event, site, date, rating, round, result, ECO code and length, in any combination with a position
+- comments, annotation glyphs (NAGs) and nested variations
+- adding, editing and deleting games after the initial import
+- PGN import on all cores and PGN export
+
+Standard chess only (no Chess960).
+
+## Requirements and build
+
+Java 25 and Maven.
+
+```
+mvn package
+```
+
+This runs the tests and produces `target/openchessdb-core-1.1.0.jar`.
+
+## Using it from an application
+
+Maven coordinates: `cz.technecium:openchessdb-core:1.1.0`.
+
+Everything an application needs is in the package `cz.technecium.openchessdb.db`, starting from one
+class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `util`) are internals.
+
+```java
+try (ChessDatabase db = ChessDatabase.create(Path.of("my-games.tby"))) {   // or ChessDatabase.open(...)
+    ImportResult imported = db.importPgn(Path.of("games.pgn"));
+
+    // search, sort, fill a table
+    GameList list = db.find(GameFilter.all()
+                .player("kasparov")
+                .years(1990, 2005)
+                .position("rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"))
+            .sorted(SortBy.DATE, false);
+    for (GameInfo row : list.page(0, 50)) {
+        System.out.println(row.white() + " - " + row.black() + "  " + row.result());
+    }
+
+    // show a game
+    Game game = db.game(list.id(0));
+    for (GameMove move : game.moves()) {
+        System.out.println(move.san() + move.symbol() + "  " + move.fenAfter());
+    }
+}
+```
+
+### API overview
+
+| Task | API |
+|---|---|
+| Create / open | `ChessDatabase.create(dir)`, `open(dir)`, `isDatabase(dir)`, `close()` |
+| Import PGN | `importPgn(file)` or `importPgn(file, charset, listener)`; returns an `ImportResult` |
+| Add, edit, delete | `addGame(pgn)`, `replaceGame(id, pgn)`, `deleteGame(id)` |
+| Search | `find(GameFilter)`, `allGames()`; both return a `GameList` |
+| List rows | `GameList.size()`, `get(row)`, `page(firstRow, count)`, `sorted(SortBy, ascending)` |
+| One row | `info(id)` returns a `GameInfo` (players, event, date, result, ECO, Elo, ply count, has comments / variations) |
+| Show a game | `game(id)` returns a `Game`: tags, move tree, `fenAfter(ply)`, `plyOfPosition(fen)`, `pgn()` |
+| Name suggestions | `playerNames(text, limit)` |
+| Repair | `rebuildPositionIndex()` |
+
+**Filters.** `GameFilter` is immutable; each method adds a condition and all conditions must hold:
+`player`, `white`, `black`, `event`, `site` (the name contains every word of the text, in any order,
+ignoring case and diacritics: `"Novak,Jan"` finds `Novák, Jan`), `ignoreColours` (White and Black
+may be the other way round), `year`, `years`, `dates` (`"2023.09"` to `"2024"`), `elo` (a range for
+both players, at least one, or their average), `rounds` (`"3"` covers 3.1, 3.2 …), `moves`,
+`result`, `results`, `eco` (single code or range), `commented`, `withVariations` and `position`
+(FEN; the move counters are ignored). `a.and(b)` combines two filters, for two conditions of the
+same kind.
+
+**Game lists.** A `GameList` holds only game ids, so a result with millions of games is cheap, and
+rows are read when asked for. It is a snapshot: games added later are not in it, and a game deleted
+later is still listed and readable.
+
+**Moves, comments and variations.** A `GameMove` carries its SAN, origin and destination squares,
+promotion piece, the position before and after it (`fenBefore`, `fenAfter`), its NAGs, the
+move-quality mark (`symbol()`: `!`, `?`, `!!`, `??`, `!?`, `?!`), a comment before and after the
+move, and its `variations`. Each variation is a `GameLine` of further `GameMove`s that starts from
+the parent move's `fenBefore` and can have variations of its own. `Game.mainLine().trailingComment()`
+is the comment that ends the game.
+
+**Editing.** `replaceGame(id, pgn)` stores an edited version of a game. The game keeps its id,
+whatever was edited - tags, comments, variations or the moves of the main line - and position
+search finds it by its new moves. Ids are never reused.
+
+**Threads.** All `ChessDatabase` methods can be called from any thread, but calls are serialized. A
+long import blocks other calls until it finishes, so run it off the UI thread. An import cannot be
+cancelled. Only one process may have a database open at a time; nothing enforces this.
+
+### What import does with imperfect PGN
+
+- A game with an illegal or ambiguous move in the **main line**, or with an invalid start position,
+  is rejected. `ImportResult.errors()` lists the first rejections with their line in the file.
+- An illegal move inside a **variation** (annotators' null moves `--`, typos) cuts that variation
+  short at that move; the rest of the game is imported. `gamesWithTruncatedVariations()` counts
+  the games this happened to.
+- Text between games that is neither tags nor moves (a stray character, the DOS end-of-file mark)
+  is ignored. A comment right after a game's result is kept as part of that game.
+- Bytes that cannot be decoded in the given charset are replaced, they do not stop the import.
+- Whitespace inside comments is collapsed to single spaces.
+- Tags are kept losslessly, including non-standard values such as `Round "3.1"` or `Date "1994"`.
+  The one exception: `WhiteElo`, `BlackElo` and `ECO` with an empty value are treated as absent.
+
+## Command line
+
+The jar is also a small command-line tool on top of the same API.
+
+```
+java -jar target/openchessdb-core-1.1.0.jar <command> <db> ...
+```
+
+| Command | What it does |
+|---|---|
+| `import <db> <file.pgn>... [--charset NAME]` | Import PGN files (default UTF-8), creating the database if needed |
+| `search <db> [filters] [--limit N]` | List matching games (default limit 50) |
+| `show <db> <id>` | Print one game as PGN |
+| `info <db>` | Number of games |
+| `index <db>` | Rebuild the position index from scratch |
+
+Search filters:
+
+```
+--fen "FEN"                                   main line reaches this exact position
+--player TEXT | --white TEXT | --black TEXT   name contains every word of TEXT (case and accents ignored)
+--event TEXT | --site TEXT
+--year Y | --year Y1-Y2
+--date D | --date D1-D2                       D is 2024, 2024.05 or 2024.05.17
+--result 1-0 | 0-1 | 1/2-1/2 | *
+--eco B33 | --eco B30-B39
+--elo MIN | --elo MIN-MAX                     both players
+--round R | --round R1-R2                     R is 3 or 3.2
+--moves N | --moves N1-N2
+--sort id|date|white|black|event|result|eco|white_elo|black_elo|ply_count [--desc]
+```
+
+Example:
+
+```
+java -jar target/openchessdb-core-1.1.0.jar import mydb.tby games.pgn
+java -jar target/openchessdb-core-1.1.0.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/openchessdb-core-1.1.0.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+```
+
+## How position search works
+
+Every position of every main line is hashed with a 64-bit Zobrist hash, and an inverted index maps
+each hash to the ids of the games that reach it. Transpositions are found for free, because the
+hash depends only on the position, not on the moves that led to it.
+
+The hash is the key of the Polyglot opening book format, so it can be checked against any Polyglot
+implementation. Two positions are the same when they have the same piece placement, side to move
+and castling rights. The en passant square counts only when a pawn of the side to move stands next
+to the pawn that just made a double step. Move counters are not part of the position.
+
+A match is a hash match. A 64-bit collision is very unlikely but possible; `Game.plyOfPosition(fen)`
+replays the game and returns -1 if the position is not really in it.
+
+Positions that occur only in variations are not indexed.
+
+## On-disk format
+
+A database is a directory, by convention named with the extension `.tby` (for example
+`my-games.tby`; `ChessDatabase.FILE_EXTENSION`). The extension is not enforced: any directory with
+the files below is a database. All integers are little-endian.
+
+```
+manifest          text, "format=1"
+games.hdr         one fixed-width record per game; game id = record index
+moves.dat         append-only game records: moves, extra tags, comments, variations
+names.dat         dictionaries of player, event and site names
+dirty             empty marker file, present only while there are uncommitted appends
+pos/index         text: number of indexed games, list of segments
+pos/seg-N.idx     immutable position index segments
+```
+
+`games.hdr`, `moves.dat` and `names.dat` are the source of truth. Everything under `pos/` is
+derived and can be deleted; it is rebuilt from the games, also automatically when a segment turns
+out to be missing or damaged.
+
+**Crash safety.** A header is never written before the moves and names it refers to. If a session
+dies with uncommitted appends (the `dirty` marker is still there at the next open), every header is
+checked and the games from the first incomplete one on are dropped; games committed earlier are
+never affected.
+
+### games.hdr
+
+A 48-byte file header (magic `TBY-HDR1`) followed by 48-byte records:
+
+| Field | Type | Meaning |
+|---|---|---|
+| whiteId, blackId, eventId, siteId | 4 × u32 | ids into the name dictionaries |
+| date | u32 | `year << 9 \| month << 5 \| day`, 0 for an unknown part |
+| round, whiteElo, blackElo | 3 × u16 | 0 = unknown |
+| eco | u16 | `letter * 100 + number`, `0xFFFF` = unknown |
+| plyCount | u16 | half-moves in the main line |
+| result | u8 | 0 = `*`, 1 = `1-0`, 2 = `0-1`, 3 = `1/2-1/2` |
+| flags | u8 | 1 = deleted, 2 = has comments, 4 = has variations, 8 = custom start position |
+| movesOffset | u64 | position of the game's record in `moves.dat` |
+| movesLen | u32 | length of that record |
+| subround | u16 | the part of the round after the dot (2 for `3.2`), 0 = none |
+| reserved | u16 | |
+
+Fixed width makes metadata edits an in-place overwrite, and lets a metadata search scan the
+memory-mapped file without allocating.
+
+### moves.dat
+
+An 8-byte magic (`TBY-MOV1`), then one record per game:
+
+```
+u8[plyCount]   main line, one byte per move
+u8             sections: bit 0 = start position, bit 1 = extra tags, bit 2 = annotations
+[start]        u16 length, UTF-8 FEN
+[tags]         u16 count, then per tag: u16 length + name, u16 length + value
+[annotations]  comments, NAGs and variations of the move tree, to the end of the record
+```
+
+**Move encoding.** A move is stored as its index in the list of legal moves of the position it is
+played in, with that list sorted by (from square, to square, promotion piece); squares are numbered
+a1 = 0 to h8 = 63 and promotions N < B < R < Q. This order is part of the format and independent of
+how a move generator produces its moves. A position has at most 218 legal moves, so one byte is
+always enough. Variations use the same encoding.
+
+**Annotations.** The main line comes first so that replaying a game for the position index reads
+only `plyCount` bytes. The annotation block attaches comments, NAGs and variations to move indexes
+of a line, recursively for variations. The exact layout is in the class comment of
+`cz.technecium.openchessdb.db.store.GameCodec`.
+
+**Tags.** Tags with a header field are stored there. Any other tag, and any header tag whose text
+does not survive the round trip through its field, is stored verbatim as an extra tag.
+
+### names.dat
+
+An 8-byte magic (`TBY-NAM1`), then an append-only log. A name's id is its ordinal among the "add"
+records of its kind (0 = player, 1 = event, 2 = site):
+
+```
+add:     u8 kind          u16 length, UTF-8
+rename:  u8 kind | 0x80   u32 id, u16 length, UTF-8
+```
+
+The dictionaries are held in memory while the database is open.
+
+### Position index
+
+Each segment covers a contiguous range of game ids and stores (hash, game id) pairs sorted by hash:
+
+```
+magic "TBY-POS1"
+blocks        about 8 kB each: runs of (hash, list of game ids), delta-encoded varints
+block index   per block: u64 first hash, u64 file offset
+footer        u64 index offset, u64 block count, u64 pair count, magic "TBY-END1"
+```
+
+A lookup binary-searches the in-memory block index and decodes one block per segment. The details
+of the block encoding are in the class comment of `cz.technecium.openchessdb.db.index.SegmentWriter`.
+
+The newest games are kept in an in-memory table instead of a segment. Nothing is logged for it: when
+the database is opened, the games after the last segment are replayed. Once the table grows past
+about a million positions it becomes a new segment, and when more than eight segments exist they
+are merged into one.
+
+## Performance
+
+Measured on a 6-core machine with synthetic games (random legal moves, about 79 plies per game).
+Real games were not measured; they share far more positions, which should make the index smaller.
+
+| Operation | Result |
+|---|---|
+| Import of 2 million games (1.25 GB of PGN), position index included | 23 s |
+| Building the position index alone, 157 million positions | 11 s |
+| Position lookup of a rare position (about 10 games), warm process | about 2 µs |
+| Position search returning 2 million games, from the command line | 132 ms including JVM start |
+| Metadata scan of 2 million games (year + result + ECO), warm process | about 10 ms |
+
+Sizes for those 2 million games: 92 MB headers, 152 MB moves, 546 MB position index (about 8.6
+bytes per indexed position, close to the worst case because almost every position was unique).
+
+Building the index for a large import needs temporary disk space of about 12 bytes per position.
+
+## Limitations
+
+- Standard chess only; Chess960 castling is not supported.
+- A main line can have at most 65 535 half-moves; variations can nest 64 levels deep.
+- Deleted games and the old records of edited games stay in `moves.dat`; there is no compaction of
+  that file yet. Deleted games are filtered out of search results.
+- Merging index segments rewrites the whole index. With a very large database and many separate
+  imports this becomes noticeable.
+- No file locking: opening the same database from two processes at once will corrupt it.
+- The Zobrist constants in `PolyglotKeys` are the "Random64" table of the Polyglot book format.
+
+## Project layout
+
+```
+src/main/java/cz/technecium/openchessdb/db/          public API: ChessDatabase, GameFilter, GameList, Game, GameMove, ...
+src/main/java/cz/technecium/openchessdb/db/chess/    board, legal move generation, SAN, Zobrist hash
+src/main/java/cz/technecium/openchessdb/db/pgn/      PGN parser, splitter for parallel import, writer
+src/main/java/cz/technecium/openchessdb/db/store/    games.hdr, moves.dat, names.dat, record codec, importer
+src/main/java/cz/technecium/openchessdb/db/index/    position index
+```

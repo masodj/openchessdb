@@ -1,14 +1,14 @@
 # Third-party content
 
-Tabiya itself is under the MIT License (see [LICENSE](LICENSE)). It contains or is distributed
+OpenChessDB itself is under the MIT License (see [LICENSE](LICENSE)). It contains or is distributed
 with the following work of others.
 
 ## Chess pieces
 
 The drawings of the chess pieces (`tools/pieces/cburnett/*.svg`, and
-`tabiya-ui/src/main/resources/cz/technecium/tabiya/ui/pieces.txt` made from them) are by
+`openchessdb-ui/src/main/resources/cz/technecium/openchessdb/ui/pieces.txt` made from them) are by
 Colin M.L. Burnett, published on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces)
-under several licenses of the user's choice. Tabiya uses them under the BSD 3-Clause License:
+under several licenses of the user's choice. OpenChessDB uses them under the BSD 3-Clause License:
 
 ```
 Copyright (c) Colin M.L. Burnett

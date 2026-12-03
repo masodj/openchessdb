@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Builds Tabiya as a self-contained application for the system this script runs on (macOS or
+# Builds OpenChessDB as a self-contained application for the system this script runs on (macOS or
 # Linux). The Java runtime is packed inside, so the user does not need Java installed.
 #
 #   dist/package.sh              the application, zipped (macOS) or as a .tar.gz (Linux)
@@ -10,7 +10,7 @@
 # on the system it is for; for Windows see package.ps1. The result is in dist/out.
 #
 # Environment:  MVN_ARGS  extra arguments for Maven, e.g. "-o -DskipTests"
-#               SKIP_BUILD=1  package what is in tabiya-ui/target without running Maven
+#               SKIP_BUILD=1  package what is in openchessdb-ui/target without running Maven
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -27,18 +27,18 @@ if [ -z "${SKIP_BUILD:-}" ]; then
     mvn -q ${MVN_ARGS:-} package
 fi
 
-JAR=$(ls "$ROOT"/tabiya-ui/target/tabiya-ui-*.jar | head -n 1)
-VERSION=$(basename "$JAR" .jar); VERSION=${VERSION#tabiya-ui-}; VERSION=${VERSION%-SNAPSHOT}
+JAR=$(ls "$ROOT"/openchessdb-ui/target/openchessdb-ui-*.jar | head -n 1)
+VERSION=$(basename "$JAR" .jar); VERSION=${VERSION#openchessdb-ui-}; VERSION=${VERSION%-SNAPSHOT}
 
 rm -rf "$WORK" "$OUT"
 mkdir -p "$WORK/input" "$WORK/icons" "$OUT"
 cp "$JAR" "$WORK/input/"
-cp "$ROOT"/tabiya-ui/target/lib/*.jar "$WORK/input/"
-"${JAVA_BIN}java" -cp "$WORK/input/*" cz.technecium.tabiya.ui.IconExport "$WORK/icons"
+cp "$ROOT"/openchessdb-ui/target/lib/*.jar "$WORK/input/"
+"${JAVA_BIN}java" -cp "$WORK/input/*" cz.technecium.openchessdb.ui.IconExport "$WORK/icons"
 
 # what goes into the packed Java runtime: only the modules the application uses
 MODULES=java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming
-COMMON=(--name Tabiya --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.technecium.tabiya.Tabiya
+COMMON=(--name OpenChessDB --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.technecium.openchessdb.OpenChessDB
     --java-options "--enable-native-access=ALL-UNNAMED"
     --vendor "Martin Sobek" --copyright "Copyright (c) 2026 Martin Sobek"
     --description "Chess database" --dest "$OUT")
@@ -48,29 +48,29 @@ Darwin)
     ARCH=$(uname -m)
     # macOS does not accept a version that starts with 0
     MAC_VERSION=$VERSION; [ "${VERSION%%.*}" = 0 ] && MAC_VERSION=1.${VERSION#*.}
-    MAC=(--add-modules "$MODULES" --app-version "$MAC_VERSION" --icon "$WORK/icons/tabiya.icns" --mac-package-identifier cz.technecium.tabiya
-        --mac-package-name Tabiya)
+    MAC=(--add-modules "$MODULES" --app-version "$MAC_VERSION" --icon "$WORK/icons/openchessdb.icns" --mac-package-identifier cz.technecium.openchessdb
+        --mac-package-name OpenChessDB)
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${MAC[@]}"
-    (cd "$OUT" && ditto -c -k --keepParent Tabiya.app "Tabiya-$VERSION-macos-$ARCH.zip")
+    (cd "$OUT" && ditto -c -k --keepParent OpenChessDB.app "OpenChessDB-$VERSION-macos-$ARCH.zip")
     if [ "$WANT" = installer ]; then
         "${JAVA_BIN}jpackage" --type dmg "${COMMON[@]}" "${MAC[@]}"
-        mv "$OUT/Tabiya-$MAC_VERSION.dmg" "$OUT/Tabiya-$VERSION-macos-$ARCH.dmg"
+        mv "$OUT/OpenChessDB-$MAC_VERSION.dmg" "$OUT/OpenChessDB-$VERSION-macos-$ARCH.dmg"
     fi
     ;;
 Linux)
     ARCH=$(uname -m)
     # The runtime is put together here rather than by jpackage, to leave out the sound library of
-    # Java. Tabiya makes no sound, and that library would make the .deb depend on the system's ALSA
+    # Java. OpenChessDB makes no sound, and that library would make the .deb depend on the system's ALSA
     # package - which has different names in different releases (libasound2, libasound2t64), so the
     # installation failed wherever the name was not the one of the build machine.
     "${JAVA_BIN}jlink" --add-modules "$MODULES" --strip-debug --no-header-files --no-man-pages \
         --strip-native-commands --output "$WORK/runtime"
     rm -f "$WORK/runtime/lib/libjsound.so"
-    LINUX=(--runtime-image "$WORK/runtime" --app-version "$VERSION" --icon "$WORK/icons/tabiya.png")
+    LINUX=(--runtime-image "$WORK/runtime" --app-version "$VERSION" --icon "$WORK/icons/openchessdb.png")
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${LINUX[@]}"
-    tar -C "$OUT" -czf "$OUT/Tabiya-$VERSION-linux-$ARCH.tar.gz" Tabiya
+    tar -C "$OUT" -czf "$OUT/OpenChessDB-$VERSION-linux-$ARCH.tar.gz" OpenChessDB
     if [ "$WANT" = installer ]; then
-        INSTALLER=(--license-file "$ROOT/LICENSE" --linux-shortcut --linux-menu-group "Game;BoardGame" --linux-app-category games --linux-package-name tabiya)
+        INSTALLER=(--license-file "$ROOT/LICENSE" --linux-shortcut --linux-menu-group "Game;BoardGame" --linux-app-category games --linux-package-name openchessdb)
         if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
             "${JAVA_BIN}jpackage" --type deb "${COMMON[@]}" "${LINUX[@]}" "${INSTALLER[@]}"
         elif command -v rpmbuild >/dev/null; then

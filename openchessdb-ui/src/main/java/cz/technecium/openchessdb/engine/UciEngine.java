@@ -1,0 +1,269 @@
+package cz.technecium.openchessdb.engine;
+
+import static cz.technecium.openchessdb.Texts.t;
+
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * A chess engine that speaks UCI (Stockfish and most others), run as a separate process and used
+ * for one thing: analysing a position until told to analyse another one or to stop.
+ *
+ * <p>The engine is asked to "go infinite". Switching to another position first stops the running
+ * search and waits for the engine's "bestmove", so that lines of the old search are never taken for
+ * lines of the new one. {@link Listener} methods are called on the engine's reader thread.
+ */
+public final class UciEngine implements AutoCloseable {
+    public interface Listener {
+        /** A new or improved line for the position given by its FEN (the one passed to {@link #analyse}). */
+        void line(String fen, EngineLine line);
+
+        /** The engine process ended unexpectedly. */
+        void died(String reason);
+    }
+
+    private static final int HANDSHAKE_SECONDS = 15;
+
+    private final Process process;
+    private final BufferedWriter out;
+    private final Listener listener;
+    private final CountDownLatch ready = new CountDownLatch(1);
+    private volatile String name = "Engine";
+    private volatile boolean closing;
+    private volatile boolean uciOk;
+
+    // guarded by this
+    private String searching;      // FEN being searched, or null
+    private boolean stopSent;      // "stop" was sent for it and its "bestmove" has not arrived yet
+    private boolean hasPending;    // a request is waiting for that "bestmove"
+    private String pending;        // the waiting request: a FEN, or null for "just stop"
+    private int lines = 1;
+    private boolean linesChanged = true;
+
+    private UciEngine(Process process, Listener listener) {
+        this.process = process;
+        this.listener = listener;
+        this.out = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Starts the engine and waits until it has identified itself.
+     *
+     * @param command the executable and its arguments
+     * @throws IOException if it cannot be started or does not answer like a UCI engine
+     */
+    public static UciEngine start(List<String> command, Listener listener) throws IOException {
+        return start(command, EngineConfig.defaultThreads(), EngineConfig.DEFAULT_HASH_MB, listener);
+    }
+
+    /**
+     * Starts the engine and waits until it has identified itself.
+     *
+     * @param command the executable and its arguments
+     * @param threads the UCI option Threads
+     * @param hashMb  the UCI option Hash, in megabytes
+     * @throws IOException if it cannot be started or does not answer like a UCI engine
+     */
+    public static UciEngine start(List<String> command, int threads, int hashMb, Listener listener) throws IOException {
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        UciEngine engine = new UciEngine(process, listener);
+        Thread reader = new Thread(engine::read, "uci-engine-reader");
+        reader.setDaemon(true);
+        reader.start();
+        try {
+            try {
+                engine.send("uci");
+            } catch (IOException e) {
+                throw new IOException(t("engine.notUci"), e); // it quit at once
+            }
+            if (!engine.ready.await(HANDSHAKE_SECONDS, TimeUnit.SECONDS) || !engine.uciOk) {
+                throw new IOException(t("engine.notUci"));
+            }
+            // Harmless for an engine that does not know these options.
+            engine.send("setoption name Threads value " + Math.max(1, threads));
+            engine.send("setoption name Hash value " + Math.max(1, hashMb));
+            engine.send("isready");
+            return engine;
+        } catch (IOException | RuntimeException e) {
+            engine.close();
+            throw e;
+        } catch (InterruptedException e) {
+            engine.close();
+            Thread.currentThread().interrupt();
+            throw new IOException(t("engine.interrupted"));
+        }
+    }
+
+    /** The engine's name as it reports it, e.g. "Stockfish 17.1". */
+    public String name() {
+        return name;
+    }
+
+    /** How many best lines to report (UCI MultiPV); takes effect at once, restarting a running search. */
+    public synchronized void setLines(int n) {
+        if (n != lines) {
+            lines = Math.max(1, n);
+            linesChanged = true;
+            if (searching != null) {
+                analyse(hasPending ? pending : searching);
+            }
+        }
+    }
+
+    /** Analyses the position until the next call; null stops the analysis. */
+    public synchronized void analyse(String fen) {
+        hasPending = true;
+        pending = fen;
+        if (searching == null) {
+            startPending();
+        } else if (!stopSent) {
+            stopSent = true;
+            sendQuietly("stop");
+        }
+    }
+
+    private void startPending() {
+        if (!hasPending) {
+            return;
+        }
+        hasPending = false;
+        if (pending == null) {
+            return;
+        }
+        if (linesChanged) {
+            sendQuietly("setoption name MultiPV value " + lines);
+            linesChanged = false;
+        }
+        searching = pending;
+        stopSent = false;
+        sendQuietly("position fen " + searching);
+        sendQuietly("go infinite");
+    }
+
+    private void read() {
+        String reason = t("engine.stopped");
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            for (String line; (line = in.readLine()) != null; ) {
+                handle(line.trim());
+            }
+        } catch (IOException | RuntimeException e) {
+            reason = t("engine.stoppedWith", String.valueOf(e.getMessage()));
+        }
+        ready.countDown();
+        if (!closing && uciOk) { // before the handshake is done, start() reports the failure itself
+            listener.died(reason);
+        }
+    }
+
+    private void handle(String line) {
+        if (line.startsWith("id name ")) {
+            name = line.substring(8).trim();
+        } else if (line.equals("uciok")) {
+            uciOk = true;
+            ready.countDown();
+        } else if (line.startsWith("bestmove")) {
+            synchronized (this) {
+                searching = null;
+                stopSent = false;
+                startPending();
+            }
+        } else if (line.startsWith("info ")) {
+            String fen;
+            synchronized (this) {
+                fen = stopSent ? null : searching; // after "stop" the remaining lines belong to an abandoned search
+            }
+            EngineLine parsed = fen == null ? null : parseInfo(line);
+            if (parsed != null) {
+                listener.line(fen, parsed);
+            }
+        }
+    }
+
+    /** Parses a UCI "info" line; null if it carries no line of play (e.g. "info string", "currmove"). */
+    static EngineLine parseInfo(String line) {
+        String[] tokens = line.split("\\s+");
+        int rank = 1, depth = 0;
+        Integer cp = null, mate = null;
+        long nodes = 0, nps = 0;
+        List<String> moves = null;
+        try {
+            for (int i = 1; i < tokens.length; i++) {
+                switch (tokens[i]) {
+                    case "depth" -> depth = Integer.parseInt(tokens[++i]);
+                    case "multipv" -> rank = Integer.parseInt(tokens[++i]);
+                    case "nodes" -> nodes = Long.parseLong(tokens[++i]);
+                    case "nps" -> nps = Long.parseLong(tokens[++i]);
+                    case "score" -> {
+                        String kind = tokens[++i];
+                        int value = Integer.parseInt(tokens[++i]);
+                        if (kind.equals("cp")) {
+                            cp = value;
+                        } else if (kind.equals("mate")) {
+                            mate = value;
+                        }
+                    }
+                    case "lowerbound", "upperbound" -> {
+                        return null; // an intermediate bound, soon followed by the exact score
+                    }
+                    case "string" -> {
+                        return null;
+                    }
+                    case "pv" -> {
+                        moves = new ArrayList<>(tokens.length - i - 1);
+                        while (++i < tokens.length) {
+                            moves.add(tokens[i]);
+                        }
+                    }
+                    default -> {
+                        // seldepth, time, hashfull, tbhits, wdl ...: skipped along with their values
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            return null; // not the format we know
+        }
+        if (moves == null || moves.isEmpty() || (cp == null && mate == null)) {
+            return null;
+        }
+        return new EngineLine(rank, depth, cp, mate, List.copyOf(moves), nodes, nps);
+    }
+
+    private void send(String command) throws IOException {
+        synchronized (out) {
+            out.write(command);
+            out.write('\n');
+            out.flush();
+        }
+    }
+
+    private void sendQuietly(String command) {
+        try {
+            send(command);
+        } catch (IOException e) {
+            // the reader thread notices the dead engine and reports it
+        }
+    }
+
+    /** Stops the engine process. */
+    @Override
+    public void close() {
+        closing = true;
+        sendQuietly("quit");
+        try {
+            if (!process.waitFor(500, TimeUnit.MILLISECONDS)) {
+                process.destroy();
+            }
+        } catch (InterruptedException e) {
+            process.destroy();
+            Thread.currentThread().interrupt();
+        }
+    }
+}

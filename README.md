@@ -1,20 +1,21 @@
 <p align="center">
-  <img src="docs/splash.png" alt="Tabiya – chess database" width="620">
+  <img src="docs/splash.png" alt="OpenChessDB – chess database" width="620">
 </p>
 
-# Tabiya
+# OpenChessDB
 
 **A lightweight, super-fast chess database.**
 
-Tabiya keeps millions of games in a compact format of its own and finds every game that reached
+OpenChessDB keeps millions of games in a compact format of its own and finds every game that reached
 the position on your board in a blink. It is a desktop application for Windows, macOS and Linux in
 the spirit of ChessBase: browse and search games, replay and annotate them, and let one or more
 engines kibitz along.
 
-> *Tabiya* (from Arabic *ṭabīʿa*) is a well-known opening position from which the real game begins –
-> the position both players reach by heart before they start to think.
+> OpenChessDB was called *Tabiya* up to version 1.0.5. The name changed because another chess
+> program already carries it; the database format and the `.tby` extension stayed as they were,
+> so existing databases open as before.
 
-![The Tabiya main window](docs/screenshot.png)
+![The OpenChessDB main window](docs/screenshot.png)
 
 ## Highlights
 
@@ -46,7 +47,7 @@ engines kibitz along.
 ## Speed
 
 Measured with 2 million games (1.25 GB of PGN, 157 million positions); details in
-[tabiya-db/README.md](tabiya-db/README.md#performance).
+[openchessdb-core/README.md](openchessdb-core/README.md#performance).
 
 | Operation | Time |
 |---|---|
@@ -55,19 +56,19 @@ Measured with 2 million games (1.25 GB of PGN, 157 million positions); details i
 | Position search returning 2 million games, from the command line | 132 ms including JVM start |
 | Metadata scan of 2 million games (year + result + ECO) | about 10 ms |
 
-## Getting Tabiya
+## Getting OpenChessDB
 
-**[Download the latest release](https://github.com/masodj/tabiya/releases/latest)** and pick the
+**[Download the latest release](https://github.com/masodj/openchessdb/releases/latest)** and pick the
 file for your system from the list under *Assets*:
 
 | Your system | File to download | What to do with it |
 |---|---|---|
-| Windows | `Tabiya-…-windows-x64.msi` | Run it to install Tabiya |
-| Windows, without installing | `Tabiya-…-windows-x64.zip` | Unpack anywhere and run `Tabiya.exe` |
-| macOS, Apple silicon (M1 and newer) | `Tabiya-…-macos-arm64.dmg` | Open it and drag Tabiya to Applications |
-| macOS, Intel | `Tabiya-…-macos-x86_64.dmg` | Open it and drag Tabiya to Applications |
-| Debian, Ubuntu, Mint | `tabiya_…_amd64.deb` (`arm64` for ARM) | `sudo apt install ./tabiya_….deb` |
-| Any other Linux | `Tabiya-…-linux-x86_64.tar.gz` (`aarch64` for ARM) | Unpack anywhere and run `Tabiya/bin/Tabiya` |
+| Windows | `OpenChessDB-…-windows-x64.msi` | Run it to install OpenChessDB |
+| Windows, without installing | `OpenChessDB-…-windows-x64.zip` | Unpack anywhere and run `OpenChessDB.exe` |
+| macOS, Apple silicon (M1 and newer) | `OpenChessDB-…-macos-arm64.dmg` | Open it and drag OpenChessDB to Applications |
+| macOS, Intel | `OpenChessDB-…-macos-x86_64.dmg` | Open it and drag OpenChessDB to Applications |
+| Debian, Ubuntu, Mint | `openchessdb_…_amd64.deb` (`arm64` for ARM) | `sudo apt install ./openchessdb_….deb` |
+| Any other Linux | `OpenChessDB-…-linux-x86_64.tar.gz` (`aarch64` for ARM) | Unpack anywhere and run `OpenChessDB/bin/OpenChessDB` |
 
 Every package contains its own Java runtime, so Java does not have to be installed.
 
@@ -81,11 +82,11 @@ One command builds the package for the system it runs on:
 
 | System | Command | Result in `dist/out` |
 |---|---|---|
-| macOS | `dist/package.sh` | `Tabiya.app`, zipped |
+| macOS | `dist/package.sh` | `OpenChessDB.app`, zipped |
 | macOS | `dist/package.sh installer` | a `.dmg` in addition |
-| Linux | `dist/package.sh` | `Tabiya-…-linux-….tar.gz` |
+| Linux | `dist/package.sh` | `OpenChessDB-…-linux-….tar.gz` |
 | Linux | `dist/package.sh installer` | a `.deb` or `.rpm` in addition |
-| Windows | `dist\package.ps1` | `Tabiya-…-windows-x64.zip` with `Tabiya.exe` |
+| Windows | `dist\package.ps1` | `OpenChessDB-…-windows-x64.zip` with `OpenChessDB.exe` |
 | Windows | `dist\package.ps1 -Installer` | an `.msi` in addition (needs the WiX Toolset) |
 
 A package can only be built on the system it is for.
@@ -99,7 +100,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar tabiya-ui/target/tabiya-ui-1.0.5.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.1.0.jar [database.tby]
 ```
 
 ## A short tour
@@ -138,10 +139,10 @@ On macOS use ⌘ instead of Ctrl.
 
 ## The database format
 
-A Tabiya database is a directory, by convention named `something.tby`. Inside are fixed-size game
+A OpenChessDB database is a directory, by convention named `something.tby`. Inside are fixed-size game
 headers, moves packed into one byte each, name dictionaries and a position index of immutable
 sorted segments keyed by Zobrist hash. The format, the Java API and a command-line tool are
-described in [tabiya-db/README.md](tabiya-db/README.md).
+described in [openchessdb-core/README.md](openchessdb-core/README.md).
 
 The database library has no dependencies and can be used on its own:
 
@@ -158,8 +159,8 @@ try (ChessDatabase db = ChessDatabase.create(Path.of("games.tby"))) {
 ## Project layout
 
 ```
-tabiya-db/   the database format and library, no dependencies
-tabiya-ui/   the desktop application (Swing, FlatLaf)
+openchessdb-core/   the database format and library, no dependencies
+openchessdb-ui/   the desktop application (Swing, FlatLaf)
 dist/        packaging scripts for Windows, macOS and Linux
 tools/       the piece drawings and the script that prepares them for the application
 docs/        images for this page
@@ -174,14 +175,14 @@ docs/        images for this page
 
 ## Reporting a problem
 
-Tabiya keeps a log of what it does and, if something goes wrong unexpectedly, of where. Please
+OpenChessDB keeps a log of what it does and, if something goes wrong unexpectedly, of where. Please
 attach it when you report a problem: *Settings → Log* opens the folder with the log files.
 
 | System | Log folder |
 |---|---|
-| Windows | `%LOCALAPPDATA%\Tabiya\logs` |
-| macOS | `~/Library/Logs/Tabiya` |
-| Linux | `~/.local/state/tabiya` |
+| Windows | `%LOCALAPPDATA%\OpenChessDB\logs` |
+| macOS | `~/Library/Logs/OpenChessDB` |
+| Linux | `~/.local/state/openchessdb` |
 
 The log holds file names and paths of your databases and engines, but no games. It is limited to
 four files of 2 MB.
@@ -192,7 +193,7 @@ See the [changelog](CHANGELOG.md).
 
 ## License
 
-Tabiya is open source under the [MIT License](LICENSE): use it, change it and pass it on freely,
+OpenChessDB is open source under the [MIT License](LICENSE): use it, change it and pass it on freely,
 as long as the copyright notice stays.
 
 The chess pieces are the set by Colin M.L. Burnett, used under the BSD 3-Clause License. The

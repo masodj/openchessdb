@@ -5,10 +5,10 @@
     <modelVersion>4.0.0</modelVersion>
 
     <groupId>cz.technecium</groupId>
-    <artifactId>tabiya</artifactId>
-    <version>1.0.5</version>
+    <artifactId>openchessdb</artifactId>
+    <version>1.1.0</version>
     <packaging>pom</packaging>
-    <name>Tabiya</name>
+    <name>OpenChessDB</name>
     <description>A chess database application and its storage format</description>
 
     <licenses>
@@ -19,8 +19,8 @@
     </licenses>
 
     <modules>
-        <module>tabiya-db</module>
-        <module>tabiya-ui</module>
+        <module>openchessdb-core</module>
+        <module>openchessdb-ui</module>
     </modules>
 
     <properties>
@@ -37,7 +37,7 @@
         <dependencies>
             <dependency>
                 <groupId>cz.technecium</groupId>
-                <artifactId>tabiya-db</artifactId>
+                <artifactId>openchessdb-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

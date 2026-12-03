@@ -1,0 +1,579 @@
+package cz.technecium.openchessdb.db;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ChessDatabaseTest {
+    private static final String PGN = """
+            [Event "Paris"]
+            [Site "Paris FRA"]
+            [Date "1858.??.??"]
+            [Round "?"]
+            [White "Morphy, Paul"]
+            [Black "Duke Karl / Count Isouard"]
+            [Result "1-0"]
+            [ECO "C41"]
+            [Annotator "nobody"]
+
+            1.e4 e5 2.Nf3 d6 3.d4 Bg4 {a weak move} 4.dxe5 Bxf3 5.Qxf3 dxe5 6.Bc4 Nf6 7.Qb3 Qe7
+            8.Nc3 c6 9.Bg5 b5 10.Nxb5 cxb5 11.Bxb5+ Nbd7 12.O-O-O Rd8 (12...Qb4)
+            13.Rxd7 Rxd7 14.Rd1 Qe6 15.Bxd7+ Nxd7 16.Qb8+ Nxb8 17.Rd8# 1-0
+
+            [Event "World Championship"]
+            [Site "Moscow"]
+            [Date "1985.10.15"]
+            [Round "16"]
+            [White "Karpov, Anatoly"]
+            [Black "Kasparov, Garry"]
+            [Result "0-1"]
+            [WhiteElo "2720"]
+            [BlackElo "2700"]
+            [ECO "B44"]
+
+            1. e4 c5 2. Nf3 e6 3. d4 cxd4 4. Nxd4 Nc6 0-1
+
+            [Event "Broken"]
+            [White "Nobody"]
+            [Black "No one"]
+            [Result "0-1"]
+
+            1. e4 e5 2. Ke3 0-1
+
+            [Event "Blitz"]
+            [Site "Praha"]
+            [Date "2020.05.17"]
+            [Round "2"]
+            [White "kasparov, Garry"]
+            [Black "Morphy, Paul"]
+            [Result "1/2-1/2"]
+            [WhiteElo "2812"]
+            [ECO "B33"]
+
+            1. e4 c5 2. Nf3 1/2-1/2
+
+            [Event "Study"]
+            [White "Composer"]
+            [Black "?"]
+            [Result "*"]
+            [SetUp "1"]
+            [FEN "8/P7/8/8/8/8/k7/7K w - - 0 1"]
+
+            1. a8=Q+ Kb3 *
+            """;
+    private static final String AFTER_E4_C5_NF3 = "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2";
+
+    @TempDir
+    Path tmp;
+    private Path dir;
+    private Path pgnFile;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        dir = tmp.resolve("db");
+        pgnFile = tmp.resolve("games.pgn");
+        Files.writeString(pgnFile, PGN);
+    }
+
+    private static List<Integer> ids(GameList list) {
+        List<Integer> ids = new ArrayList<>();
+        for (int row = 0; row < list.size(); row++) {
+            ids.add(list.id(row));
+        }
+        return ids;
+    }
+
+    @Test
+    void createOpenAndTheirGuards() throws IOException {
+        assertFalse(ChessDatabase.isDatabase(dir));
+        assertThrows(NoSuchFileException.class, () -> ChessDatabase.open(dir));
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            assertEquals(0, db.gameCount());
+            assertTrue(db.allGames().isEmpty());
+        }
+        assertTrue(ChessDatabase.isDatabase(dir));
+        assertThrows(FileAlreadyExistsException.class, () -> ChessDatabase.create(dir));
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals(0, db.gameCount());
+            db.close(); // twice is fine
+            assertThrows(IllegalStateException.class, db::allGames);
+        }
+    }
+
+    @Test
+    void importReportsWhatHappened() throws IOException {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            boolean[] indexing = {false};
+            ImportResult r = db.importPgn(pgnFile, java.nio.charset.StandardCharsets.UTF_8, new ImportListener() {
+                @Override
+                public void indexingPositions() {
+                    indexing[0] = true;
+                }
+            });
+            assertEquals(4, r.imported());
+            assertEquals(1, r.rejected());
+            assertEquals(0, r.gamesWithTruncatedVariations());
+            assertTrue(r.errors().get(0).contains("'Ke3' at ply 3"), r.errors().toString());
+            assertTrue(indexing[0]);
+            assertEquals(4, db.gameCount());
+        }
+    }
+
+    @Test
+    void listRowsAndPaging() throws IOException {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            GameList all = db.allGames();
+            assertEquals(4, all.size());
+
+            GameInfo g = all.get(1);
+            assertEquals(1, g.id());
+            assertEquals("Karpov, Anatoly", g.white());
+            assertEquals("Kasparov, Garry", g.black());
+            assertEquals("World Championship", g.event());
+            assertEquals("Moscow", g.site());
+            assertEquals("1985.10.15", g.date());
+            assertEquals(1985, g.year());
+            assertEquals("16", g.round());
+            assertEquals(Result.BLACK_WINS, g.result());
+            assertEquals("B44", g.eco());
+            assertEquals(2720, g.whiteElo());
+            assertEquals(2700, g.blackElo());
+            assertEquals(8, g.plyCount());
+            assertEquals(4, g.moveCount());
+
+            GameInfo study = all.get(3);
+            assertEquals("????.??.??", study.date());
+            assertEquals(0, study.year());
+            assertEquals("?", study.round());
+            assertNull(study.eco());
+            assertEquals(Result.UNKNOWN, study.result());
+
+            assertEquals(List.of(1, 2), all.page(1, 2).stream().map(GameInfo::id).toList());
+            assertEquals(List.of(3), all.page(3, 50).stream().map(GameInfo::id).toList());
+            assertEquals(List.of(), all.page(4, 50));
+        }
+    }
+
+    @Test
+    void findByTheRemainingGameData() throws IOException {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            GameFilter all = GameFilter.all();
+            assertEquals(List.of(1), ids(db.find(all.site("moscow"))));
+            assertEquals(List.of(0), ids(db.find(all.site("paris fra"))));
+
+            // colours: as given, or either way round
+            assertEquals(List.of(), ids(db.find(all.white("morphy").black("kasparov"))));
+            assertEquals(List.of(2), ids(db.find(all.white("morphy").black("kasparov").ignoreColours())));
+            assertEquals(List.of(1, 2), ids(db.find(all.white("kasparov").ignoreColours())));
+            assertEquals(List.of(1), ids(db.find(all.white("karpov").black("kasparov").ignoreColours())));
+
+            // two conditions of one kind
+            assertEquals(List.of(2), ids(db.find(all.player("kasparov").and(all.player("morphy")))));
+            assertEquals(List.of(1), ids(db.find(all.white("karpov").black("kasparov").ignoreColours().and(all.black("garry")))));
+            assertEquals(List.of(), ids(db.find(all.player("kasparov").and(all.player("morphy")).and(all.year(1985)))));
+
+            // dates: a shorter date covers its whole year or month, an empty end is open
+            assertEquals(List.of(1, 2), ids(db.find(all.dates("1985.10.15", "2020.05.17"))));
+            assertEquals(List.of(2), ids(db.find(all.dates("1985.10.16", null))));
+            assertEquals(List.of(0, 1), ids(db.find(all.dates("", "1985.10"))));
+            assertEquals(List.of(0), ids(db.find(all.dates("1858", "1858"))), "a game that only knows its year");
+            assertEquals(List.of(2), ids(db.find(all.dates("2020.05", "2020.05"))));
+            assertEquals(List.of(), ids(db.find(all.dates("2020.06", "2020"))));
+            assertEquals(List.of(0, 1, 2), ids(db.find(all.dates(null, "2100"))), "an unknown date never matches");
+            assertThrows(IllegalArgumentException.class, () -> all.dates("May 2020", null));
+            assertThrows(IllegalArgumentException.class, () -> all.dates("2020.??.17", null));
+
+            // ratings
+            assertEquals(List.of(1), ids(db.find(all.elo(2700, Integer.MAX_VALUE, GameFilter.EloOf.BOTH))));
+            assertEquals(List.of(1, 2), ids(db.find(all.elo(2700, Integer.MAX_VALUE, GameFilter.EloOf.ONE))));
+            assertEquals(List.of(2), ids(db.find(all.elo(2800, 2900, GameFilter.EloOf.ONE))));
+            assertEquals(List.of(1), ids(db.find(all.elo(2705, 2715, GameFilter.EloOf.AVERAGE))));
+            assertEquals(List.of(1, 2), ids(db.find(all.elo(0, 3000, GameFilter.EloOf.AVERAGE))), "unrated games are out");
+
+            // rounds
+            assertEquals(List.of(1, 2), ids(db.find(all.rounds("2", null))));
+            assertEquals(List.of(2), ids(db.find(all.rounds(null, "15"))));
+            assertEquals(List.of(1), ids(db.find(all.rounds("16", "16"))));
+            assertThrows(IllegalArgumentException.class, () -> all.rounds("final", null));
+
+            // length, results, annotations
+            assertEquals(List.of(1, 2), ids(db.find(all.moves(2, 4))));
+            assertEquals(List.of(0), ids(db.find(all.moves(5, Integer.MAX_VALUE))));
+            assertEquals(List.of(2, 3), ids(db.find(all.moves(0, 2))));
+            assertEquals(List.of(0, 2), ids(db.find(all.results(Result.WHITE_WINS, Result.DRAW))));
+            assertEquals(List.of(0, 1, 2, 3), ids(db.find(all.result(Result.DRAW).results())));
+            assertEquals(List.of(0), ids(db.find(all.commented())));
+            assertEquals(List.of(0), ids(db.find(all.commented().withVariations())));
+            assertEquals(List.of(), ids(db.find(all.withVariations().site("moscow"))));
+        }
+    }
+
+    @Test
+    void roundRangeCoversSubrounds() throws IOException {
+        Path file = dir.resolveSibling("rounds.pgn");
+        StringBuilder pgn = new StringBuilder();
+        for (String round : new String[] {"1.2", "2", "2.1", "2.10", "3.1", "?"}) {
+            pgn.append("[White \"A\"]\n[Black \"B\"]\n[Round \"").append(round).append("\"]\n[Result \"*\"]\n\n1. e4 *\n\n");
+        }
+        Files.writeString(file, pgn);
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(file);
+            assertEquals(List.of(1, 2, 3), ids(db.find(GameFilter.all().rounds("2", "2"))));
+            assertEquals(List.of(2, 3, 4), ids(db.find(GameFilter.all().rounds("2.1", "3"))));
+            assertEquals(List.of(0, 1, 2), ids(db.find(GameFilter.all().rounds(null, "2.1"))));
+        }
+    }
+
+    @Test
+    void findByMetadataAndPosition() throws IOException {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().player("KASPAROV"))));
+            assertEquals(List.of(2), ids(db.find(GameFilter.all().white("kasparov"))));
+            assertEquals(List.of(2), ids(db.find(GameFilter.all().white("Kasparov,Garry"))), "no space after the comma");
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().player("garry kasparov"))), "words in any order");
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().black("kasparov"))));
+            assertEquals(List.of(0, 2), ids(db.find(GameFilter.all().player("morphy"))));
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().event("championship"))));
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().years(1985, 2020))));
+            assertEquals(List.of(0), ids(db.find(GameFilter.all().year(1858))));
+            assertEquals(List.of(0), ids(db.find(GameFilter.all().result(Result.WHITE_WINS))));
+            assertEquals(List.of(3), ids(db.find(GameFilter.all().result(Result.UNKNOWN))));
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().eco("B30", "B49"))));
+            assertEquals(List.of(2), ids(db.find(GameFilter.all().eco("B33"))));
+            assertEquals(List.of(), ids(db.find(GameFilter.all().player("nobody"))), "rejected game left no trace");
+            assertEquals(List.of(0, 1, 2, 3), ids(db.find(GameFilter.all().player("  "))), "blank text is no condition");
+
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+            assertEquals(List.of(2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3).result(Result.DRAW))));
+            assertEquals(List.of(3), ids(db.find(GameFilter.all().position("8/P7/8/8/8/8/k7/7K w - - 5 40"))),
+                    "move counters of the query are ignored");
+            assertEquals(List.of(), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3.replace(" b ", " w ")))));
+
+            assertThrows(IllegalArgumentException.class, () -> GameFilter.all().position("not a fen"));
+            assertThrows(IllegalArgumentException.class, () -> GameFilter.all().eco("Z99"));
+        }
+    }
+
+    @Test
+    void sorting() throws IOException {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            GameList all = db.allGames();
+            assertEquals(List.of(3, 0, 1, 2), ids(all.sorted(SortBy.DATE, true)));
+            assertEquals(List.of(2, 1, 0, 3), ids(all.sorted(SortBy.DATE, false)));
+            // Composer, Karpov, kasparov (case-insensitive), Morphy
+            assertEquals(List.of(3, 1, 2, 0), ids(all.sorted(SortBy.WHITE, true)));
+            assertEquals(List.of(2, 1, 0, 3), ids(all.sorted(SortBy.WHITE_ELO, false)), "ties stay in id order");
+            assertEquals(List.of(3, 2, 1, 0), ids(all.sorted(SortBy.PLY_COUNT, true)));
+            assertEquals(List.of(0, 1, 2, 3), ids(all.sorted(SortBy.DATE, false).sorted(SortBy.ID, true)));
+            assertEquals(List.of(2, 1), ids(db.find(GameFilter.all().player("kasparov")).sorted(SortBy.DATE, false)));
+        }
+    }
+
+    @Test
+    void gameForDisplay() throws IOException {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            Game opera = db.game(0);
+            assertEquals("Morphy, Paul", opera.info().white());
+            assertEquals("nobody", opera.tags().get("Annotator"));
+            assertEquals(33, opera.plyCount());
+            assertEquals("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", opera.startFen());
+            assertEquals(opera.startFen(), opera.fenAfter(0));
+
+            GameMove first = opera.moves().get(0);
+            assertEquals(1, first.ply());
+            assertEquals(1, first.moveNumber());
+            assertTrue(first.white());
+            assertEquals("e4", first.san());
+            assertEquals("e2", first.from());
+            assertEquals("e4", first.to());
+            assertNull(first.promotion());
+            assertEquals(opera.startFen(), first.fenBefore());
+            assertEquals("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 0 1", first.fenAfter());
+            assertEquals(first.fenAfter(), opera.moves().get(1).fenBefore());
+            assertEquals("e2e4", first.uci());
+            assertEquals("a weak move", opera.moves().get(5).comment());
+            assertEquals("Qb4", opera.moves().get(23).variations().get(0).moves().get(0).san());
+            assertTrue(opera.info().hasComments() && opera.info().hasVariations());
+            assertFalse(db.info(1).hasComments() || db.info(1).hasVariations());
+            GameMove castle = opera.moves().get(22);
+            assertEquals("O-O-O", castle.san());
+            assertEquals(12, castle.moveNumber());
+            assertEquals("e1c1", castle.uci());
+            GameMove mate = opera.moves().get(32);
+            assertEquals("Rd8#", mate.san());
+            assertEquals(33, mate.ply());
+            assertEquals("1n1Rkb1r/p4ppp/4q3/4p1B1/4P3/8/PPP2PPP/2K5 b k - 1 17", mate.fenAfter());
+            assertEquals(mate.fenAfter(), opera.fenAfter(33));
+
+            Game study = db.game(3);
+            assertEquals("8/P7/8/8/8/8/k7/7K w - - 0 1", study.startFen());
+            GameMove promotion = study.moves().get(0);
+            assertEquals("a8=Q+", promotion.san());
+            assertEquals("Q", promotion.promotion());
+            assertEquals("a7a8q", promotion.uci());
+            assertFalse(study.moves().get(1).white());
+
+            Game sicilian = db.game(1);
+            assertEquals(3, sicilian.plyOfPosition(AFTER_E4_C5_NF3));
+            assertEquals(0, sicilian.plyOfPosition(sicilian.startFen()));
+            assertEquals(-1, opera.plyOfPosition(AFTER_E4_C5_NF3));
+
+            assertTrue(opera.pgn().startsWith("[Event \"Paris\"]\n"), opera.pgn());
+            assertTrue(opera.pgn().contains("16. Qb8+ Nxb8 17. Rd8# 1-0"), opera.pgn());
+            assertThrows(UnsupportedOperationException.class, () -> opera.moves().clear());
+            assertThrows(IndexOutOfBoundsException.class, () -> db.game(99));
+        }
+    }
+
+    @Test
+    void addDeleteAndReopen() throws Exception {
+        int added;
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            added = db.addGame("""
+                    [White "New, Player"]
+                    [Black "Kasparov, Garry"]
+                    [Result "1-0"]
+
+                    1. e4 c5 2. Nf3 d6 1-0
+                    """);
+            assertEquals(4, added);
+            assertEquals(5, db.gameCount());
+            assertEquals(List.of(1, 2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))),
+                    "a game is searchable by position right after it is added");
+
+            InvalidGameException e = assertThrows(InvalidGameException.class, () -> db.addGame("1. e4 e5 2. Ke3 *"));
+            assertTrue(e.getMessage().contains("Ke3"), e.getMessage());
+            assertThrows(InvalidGameException.class, () -> db.addGame("   "));
+            assertEquals(5, db.gameCount());
+
+            GameList before = db.allGames();
+            db.deleteGame(1);
+            db.deleteGame(1);
+            assertEquals(4, db.gameCount());
+            assertEquals(List.of(0, 2, 3, 4), ids(db.allGames()));
+            assertEquals(List.of(2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+            assertEquals("Karpov, Anatoly", before.get(1).white(), "an older list can still show the deleted row");
+        }
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals(4, db.gameCount());
+            assertEquals(List.of(0, 2, 3, 4), ids(db.allGames()));
+            assertEquals("New, Player", db.info(added).white());
+            assertEquals(List.of(2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+            assertEquals(List.of("Kasparov, Garry", "kasparov, Garry"), db.playerNames("kasp", 10));
+            assertEquals(1, db.playerNames("", 1).size());
+        }
+    }
+
+    private static final String ANNOTATED = """
+            [Event "Annotated"]
+            [Site "?"]
+            [Date "????.??.??"]
+            [Round "?"]
+            [White "A"]
+            [Black "B"]
+            [Result "1-0"]
+
+            {Game intro} 1. e4! {best by
+            test} e5 (1... c5 {Sicilian} 2. Nf3 (2. c3 $5 d5) 2... d6 {main}) (1... e6 2. d4 -- 3. Nc3)
+            {back to the game} 2. Nf3 $14 Nc6 ; line comment
+            3. Bb5 ?! a6 {final} 1-0
+            """;
+    private static final String ANNOTATED_MOVETEXT = "{Game intro} 1. e4! {best by test} 1... e5 "
+            + "(1... c5 {Sicilian} 2. Nf3 (2. c3!? d5) 2... d6 {main}) (1... e6 2. d4) "
+            + "{back to the game} 2. Nf3 $14 Nc6 {line comment} 3. Bb5?! a6 {final} 1-0";
+
+    private static String movetext(Game g) {
+        String pgn = g.pgn();
+        return pgn.substring(pgn.indexOf("\n\n") + 2).trim().replace('\n', ' ');
+    }
+
+    @Test
+    void commentsAndVariations() throws Exception {
+        Path annotatedFile = tmp.resolve("annotated.pgn");
+        Files.writeString(annotatedFile, ANNOTATED);
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            ImportResult r = db.importPgn(annotatedFile);
+            assertEquals(1, r.imported());
+            assertEquals(1, r.gamesWithTruncatedVariations(), "the null move cuts its variation short");
+
+            Game g = db.game(0);
+            assertTrue(g.info().hasComments() && g.info().hasVariations());
+            assertEquals(List.of("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), g.moves().stream().map(GameMove::san).toList());
+
+            GameMove e4 = g.moves().get(0);
+            assertEquals("Game intro", e4.commentBefore());
+            assertEquals("best by test", e4.comment());
+            assertEquals(List.of(1), e4.nags());
+            assertEquals("!", e4.symbol());
+
+            GameMove e5 = g.moves().get(1);
+            assertEquals(2, e5.variations().size());
+            GameLine sicilian = e5.variations().get(0);
+            assertEquals(List.of("c5", "Nf3", "d6"), sicilian.moves().stream().map(GameMove::san).toList());
+            GameMove c5 = sicilian.moves().get(0);
+            assertEquals("Sicilian", c5.comment());
+            assertEquals(2, c5.ply());
+            assertEquals(1, c5.moveNumber());
+            assertFalse(c5.white());
+            assertEquals(e5.fenBefore(), c5.fenBefore(), "a variation starts where its parent move does");
+            assertEquals("rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq c6 0 2", c5.fenAfter());
+            GameLine alapin = sicilian.moves().get(1).variations().get(0);
+            assertEquals(List.of("c3", "d5"), alapin.moves().stream().map(GameMove::san).toList());
+            assertEquals("!?", alapin.moves().get(0).symbol());
+            assertEquals(3, alapin.moves().get(0).ply());
+            assertEquals("main", sicilian.moves().get(2).comment());
+            assertEquals(List.of("e6", "d4"), e5.variations().get(1).moves().stream().map(GameMove::san).toList());
+
+            GameMove nf3 = g.moves().get(2);
+            assertEquals("back to the game", nf3.commentBefore());
+            assertEquals(List.of(14), nf3.nags());
+            assertEquals("", nf3.symbol());
+            assertEquals("line comment", g.moves().get(3).comment());
+            assertEquals("?!", g.moves().get(4).symbol());
+            assertEquals("final", g.moves().get(5).comment());
+            assertNull(g.mainLine().trailingComment());
+
+            assertEquals(ANNOTATED_MOVETEXT, movetext(g));
+
+            // variations are not searchable: 1...c5 occurs only in one
+            assertTrue(db.find(GameFilter.all().position(c5.fenAfter())).isEmpty());
+            assertEquals(1, db.find(GameFilter.all().position(e5.fenAfter())).size());
+
+            // what was exported imports back to the same thing
+            int copy = db.addGame(g.pgn());
+            assertEquals(g.pgn(), db.game(copy).pgn());
+        }
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals(ANNOTATED_MOVETEXT, movetext(db.game(0)));
+        }
+    }
+
+    @Test
+    void lineEndingCommentAndCommentOnlyGame() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            int id = db.addGame("1. e4 e5 (1... c5 2. Nf3 {end of variation}) {after the variation} *");
+            Game g = db.game(id);
+            assertEquals("after the variation", g.mainLine().trailingComment());
+            assertNull(g.moves().get(1).comment());
+            assertEquals("end of variation", g.moves().get(1).variations().get(0).moves().get(1).comment());
+            assertEquals("1. e4 e5 (1... c5 2. Nf3 {end of variation}) {after the variation} *", movetext(g));
+
+            int empty = db.addGame("[White \"X\"]\n\n{nothing was played} *");
+            assertEquals(0, db.game(empty).plyCount());
+            assertEquals("nothing was played", db.game(empty).mainLine().trailingComment());
+            assertTrue(db.info(empty).hasComments());
+        }
+    }
+
+    @Test
+    void replaceGameKeepsTheId() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile);
+            // annotate game 1: same moves, new comment, variation and a tag
+            String edited = db.game(1).pgn()
+                    .replace("[Site \"Moscow\"]", "[Site \"Moskva\"]")
+                    .replace("2. Nf3", "2. Nf3 {the open Sicilian} (2. c3)");
+            assertEquals(1, db.replaceGame(1, edited));
+            Game g = db.game(1);
+            assertEquals("Moskva", g.info().site());
+            assertEquals("the open Sicilian", g.moves().get(2).comment());
+            assertEquals("c3", g.moves().get(2).variations().get(0).moves().get(0).san());
+            assertTrue(g.info().hasComments() && g.info().hasVariations());
+            assertEquals(4, db.gameCount());
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+
+            // a different main line: the game keeps its id, and is found by its new positions only
+            String beforeEdit = db.game(1).moves().get(7).fenAfter();
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().position(beforeEdit))));
+            int same = db.replaceGame(1, g.pgn().replace("4. Nxd4 Nc6", "4. Nxd4 a6"));
+            assertEquals(1, same);
+            assertEquals(4, db.gameCount());
+            assertEquals(List.of(0, 1, 2, 3), ids(db.allGames()));
+            assertEquals("a6", db.game(1).moves().get(7).san());
+            assertEquals("the open Sicilian", db.game(1).moves().get(2).comment());
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+            assertEquals(List.of(), ids(db.find(GameFilter.all().position(beforeEdit))), "the old position is gone");
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().position(db.game(1).moves().get(7).fenAfter()))));
+
+            assertThrows(InvalidGameException.class, () -> db.replaceGame(2, "1. e4 e5 2. Ke3 *"));
+            assertEquals(3, db.game(2).plyCount(), "a failed replace changes nothing");
+        }
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals("the open Sicilian", db.game(1).moves().get(2).comment());
+            assertEquals(List.of(0, 1, 2, 3), ids(db.allGames()));
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().position(db.game(1).moves().get(7).fenAfter()))),
+                    "found by the new position after reopening too");
+            assertEquals(List.of(1, 2), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+        }
+    }
+
+    @Test
+    void importProblemsAreReportedNotThrownAsSurprises() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            // a directory instead of a file: a plain IOException, nothing unchecked
+            assertThrows(IOException.class, () -> db.importPgn(tmp));
+            assertEquals(0, db.gameCount());
+
+            // one game with an absurd name is rejected; its neighbours are imported
+            Path file = tmp.resolve("long-name.pgn");
+            Files.writeString(file, "[White \"A\"]\n\n1. e4 *\n\n[White \"" + "x".repeat(70_000)
+                    + "\"]\n\n1. d4 *\n\n[White \"C\"]\n\n1. c4 1-0 {text after the result}\n\n");
+            ImportResult r = db.importPgn(file);
+            assertEquals(2, r.imported());
+            assertEquals(1, r.rejected());
+            assertTrue(r.errors().get(0).contains("longer than 65535 bytes"), r.errors().toString());
+            assertEquals(2, db.gameCount());
+            assertEquals(List.of("A", "C"), db.allGames().page(0, 10).stream().map(GameInfo::white).toList());
+            assertEquals("text after the result", db.game(1).moves().get(0).comment());
+            db.rebuildPositionIndex();
+            assertEquals(2, db.find(GameFilter.all().position(db.game(0).startFen())).size());
+        }
+    }
+
+    @Test
+    void gamesSortByRoundAndThenBySubround() throws Exception {
+        String[] rounds = {"2.1", "10.2", "1.2", "?", "2", "1.10", "1.1", "10.1", "2.10", "1.2.3", "final"};
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            for (String round : rounds) {
+                db.addGame("[White \"A\"]\n[Black \"B\"]\n[Round \"" + round + "\"]\n\n1. e4 *");
+            }
+        }
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            GameList byRound = db.allGames().sorted(SortBy.ROUND, true);
+            List<String> order = new ArrayList<>();
+            for (int i = 0; i < byRound.size(); i++) {
+                order.add(byRound.get(i).round());
+            }
+            // unknown first; then by round as a number, and within a round by the number after the dot
+            assertEquals(List.of("?", "?", "1.1", "1.2", "1.2", "1.10", "2", "2.1", "2.10", "10.1", "10.2"), order);
+            assertEquals(List.of(3, 10, 6, 2, 9, 5, 4, 0, 8, 7, 1), ids(byRound), "equal rounds stay in id order");
+            GameList descending = db.allGames().sorted(SortBy.ROUND, false);
+            assertEquals("10.2", descending.get(0).round());
+            assertEquals("?", descending.get(descending.size() - 1).round());
+            // what the list shows is the round the search uses; the game itself keeps its tag to the letter
+            assertEquals("1.2.3", db.game(9).tags().get("Round"));
+            assertEquals("final", db.game(10).tags().get("Round"));
+            assertEquals("2.1", db.game(0).tags().get("Round"));
+            assertTrue(db.game(0).pgn().contains("[Round \"2.1\"]"));
+        }
+    }
+}

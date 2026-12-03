@@ -1,0 +1,25 @@
+package cz.technecium.openchessdb.db;
+
+/**
+ * One row of a game list: everything about a game except its moves.
+ *
+ * @param id        the game's id in its database; stable for the life of the database
+ * @param date      PGN date, unknown parts as question marks, e.g. "1994.03.??"
+ * @param year      0 if unknown
+ * @param round     the round number as text, "?" if unknown
+ * @param eco       ECO code such as "B33", or null
+ * @param whiteElo  0 if unknown
+ * @param blackElo  0 if unknown
+ * @param plyCount  number of half-moves in the main line
+ * @param hasComments    the game has at least one comment
+ * @param hasVariations  the game has at least one variation
+ */
+public record GameInfo(int id, String white, String black, String event, String site, String date, int year,
+        String round, Result result, String eco, int whiteElo, int blackElo, int plyCount,
+        boolean hasComments, boolean hasVariations) {
+
+    /** Number of full moves, rounded up. */
+    public int moveCount() {
+        return (plyCount + 1) / 2;
+    }
+}

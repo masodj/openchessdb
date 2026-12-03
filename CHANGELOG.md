@@ -1,6 +1,17 @@
 # Changelog
 
-All notable changes to Tabiya are listed here, newest first.
+All notable changes to OpenChessDB are listed here, newest first.
+
+## 1.1.0 – 2026-12-03
+
+### Changed
+- **New name: OpenChessDB.** The application was called Tabiya; another chess program already
+  carries that name. The database format and the `.tby` extension are unchanged, so existing
+  databases open as before, and the settings (language, theme, engines, open databases) are taken
+  over on the first start. The log now lives in a folder named after the new name, and the Linux
+  package is called `openchessdb` – remove the old `tabiya` package by hand.
+  (Library: the Maven artifact is now `cz.technecium:openchessdb-core` and the packages are under
+  `cz.technecium.openchessdb`.)
 
 ## 1.0.5 – 2026-12-03
 
@@ -74,7 +85,7 @@ All notable changes to Tabiya are listed here, newest first.
   English notation of PGN.
 - **Click a comment to edit it.** A click on a comment in the notation opens it for editing and
   goes to its move.
-- **Log file.** Tabiya writes a log of what it does: start, databases opened and closed, imports
+- **Log file.** OpenChessDB writes a log of what it does: start, databases opened and closed, imports
   and exports, engines, and every error. *Settings → Log* opens the folder with the log files, so
   that they can be sent along with a problem report.
 - **Unexpected errors are reported.** If something goes wrong that the application did not expect,
@@ -82,7 +93,7 @@ All notable changes to Tabiya are listed here, newest first.
 
 ### Fixed
 - The `.deb` package could not be installed on systems where the ALSA sound library has a different
-  package name than on the build machine. Tabiya makes no sound, so the package no longer asks
+  package name than on the build machine. OpenChessDB makes no sound, so the package no longer asks
   for it.
 
 ### Changed
@@ -93,7 +104,7 @@ All notable changes to Tabiya are listed here, newest first.
 
 ### Added
 - **Dark mode.** *Settings → Dark mode* switches the look in place; the game, the open databases
-  and the running kibitzers stay as they are. On the first start Tabiya follows the appearance set
+  and the running kibitzers stay as they are. On the first start OpenChessDB follows the appearance set
   in macOS or Windows.
 
 ### Changed
