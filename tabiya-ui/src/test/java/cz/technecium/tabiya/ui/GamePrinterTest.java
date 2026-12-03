@@ -124,7 +124,12 @@ class GamePrinterTest {
 
     @Test
     void largerTypeNeedsMoreLinesForTheSameGame() throws Exception {
-        GameTree game = game(GAME);
+        // a long game: whatever the fonts of the machine, type a third larger cannot fit into as many lines
+        StringBuilder moves = new StringBuilder("[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n");
+        for (int i = 1; i < 120; i += 2) {
+            moves.append(i).append(". Nf3 Nf6 ").append(i + 1).append(". Ng1 Ng8 ");
+        }
+        GameTree game = game(moves + "*");
         int before = 0, smallest = 0;
         String text = null;
         for (float size : GamePrinter.FONT_SIZES) {
