@@ -33,6 +33,9 @@ engines kibitz along.
   (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
 - **PGN in and out.** Import PGN files of any size; export a whole database, a search result or
   just the selected games.
+- **Printing.** Print the game on the board or the games selected in the list the way chess books
+  set them: two columns, main line in bold, variations and comments, and diagrams wherever you
+  ask for one. The print dialog of your system can also save the pages as a PDF.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings.
 - **Open source.** MIT licensed, the database library included.
@@ -96,7 +99,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar tabiya-ui/target/tabiya-ui-1.0.4.jar [database.tby]
+java -jar tabiya-ui/target/tabiya-ui-1.0.5.jar [database.tby]
 ```
 
 ## A short tour
@@ -108,7 +111,9 @@ java -jar tabiya-ui/target/tabiya-ui-1.0.4.jar [database.tby]
    *Position…* to search for the position on the board or one you set up.
 4. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
-5. **Analyse**: *Engine → Kibitzer* opens an engine on the current position. Set up your engines
+5. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
+   pages. *Annotate → Diagram* marks the moves after which a diagram is printed.
+6. **Analyse**: *Engine → Kibitzer* opens an engine on the current position. Set up your engines
    under *Engine → Engines*.
 
 ### Keyboard
@@ -124,6 +129,7 @@ java -jar tabiya-ui/target/tabiya-ui-1.0.4.jar [database.tby]
 | Ctrl+O / Ctrl+I | Open a database / import PGN |
 | Ctrl+F | Search for a position |
 | Ctrl+G | Search games by players, event, date, Elo, result … |
+| Ctrl+P | Print the game or the selected games |
 | Ctrl+E | Start or stop the kibitzers |
 | Ctrl+B | Flip the board |
 | Ctrl+C / Ctrl+V in the game list | Copy the selected games / paste games |

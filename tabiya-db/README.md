@@ -20,11 +20,11 @@ Java 25 and Maven.
 mvn package
 ```
 
-This runs the tests and produces `target/tabiya-db-1.0.4.jar`.
+This runs the tests and produces `target/tabiya-db-1.0.5.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.technecium:tabiya-db:1.0.4`.
+Maven coordinates: `cz.technecium:tabiya-db:1.0.5`.
 
 Everything an application needs is in the package `cz.technecium.tabiya.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `util`) are internals.
@@ -112,7 +112,7 @@ cancelled. Only one process may have a database open at a time; nothing enforces
 The jar is also a small command-line tool on top of the same API.
 
 ```
-java -jar target/tabiya-db-1.0.4.jar <command> <db> ...
+java -jar target/tabiya-db-1.0.5.jar <command> <db> ...
 ```
 
 | Command | What it does |
@@ -142,9 +142,9 @@ Search filters:
 Example:
 
 ```
-java -jar target/tabiya-db-1.0.4.jar import mydb.tby games.pgn
-java -jar target/tabiya-db-1.0.4.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
-java -jar target/tabiya-db-1.0.4.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+java -jar target/tabiya-db-1.0.5.jar import mydb.tby games.pgn
+java -jar target/tabiya-db-1.0.5.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/tabiya-db-1.0.5.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
 ```
 
 ## How position search works

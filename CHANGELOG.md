@@ -2,6 +2,21 @@
 
 All notable changes to Tabiya are listed here, newest first.
 
+## 1.0.5 – 2026-12-03
+
+### Added
+- **Printing.** *Database → Print* (Ctrl+P) and *Print…* in the right-click menu of the game list
+  print the game on the board or the games selected in the list – without a selection, all games
+  listed. The pages are set like a chess book: two columns, players and event as a heading, the
+  main line in bold, variations in parentheses, comments in italics, in the notation of the
+  language chosen. A preview shows the pages before they go to the printer; each game can start
+  on a new page and the text can be justified or left ragged on the right, in one of three sizes of type. No library was added: the print dialog of the system does the printing and, where
+  the system offers it, the saving as PDF.
+- **Diagrams.** *Annotate → Diagram* (also in the right-click menu of a move) asks for a diagram
+  of the position after that move when the game is printed; the notation shows it as *[diagram]*.
+  It is stored the way ChessBase does it, as `[#]` in the comment, so it survives a PGN export and
+  import. In addition, the print dialog can put a diagram after every so many moves.
+
 ## 1.0.4 – 2026-12-03
 
 ### Fixed

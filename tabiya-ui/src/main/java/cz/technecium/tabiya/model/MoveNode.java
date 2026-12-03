@@ -12,6 +12,8 @@ import java.util.List;
  * first child.
  */
 public final class MoveNode {
+    /** The diagram mark in a comment. */
+    static final String DIAGRAM = "[#]";
     private static final String[] GLYPHS = {"!", "?", "!!", "??", "!?", "?!"};
 
     private final MoveNode parent;
@@ -84,6 +86,24 @@ public final class MoveNode {
 
     public String comment() {
         return comment;
+    }
+
+    /**
+     * True if a diagram of the position after this move is asked for when the game is printed.
+     * It is kept the way ChessBase writes it into PGN, as {@code [#]} in the comment after the
+     * move; the "diagram" symbols $220 and $221 of other programs are understood as well.
+     */
+    public boolean diagram() {
+        return (comment != null && comment.contains(DIAGRAM)) || nags.contains(220) || nags.contains(221);
+    }
+
+    /** The comment after the move without the diagram mark, or null if nothing else is in it. */
+    public String commentText() {
+        if (comment == null) {
+            return null;
+        }
+        String text = comment.replace(DIAGRAM, " ").trim().replaceAll("\\s+", " ");
+        return text.isEmpty() ? null : text;
     }
 
     public String commentBefore() {

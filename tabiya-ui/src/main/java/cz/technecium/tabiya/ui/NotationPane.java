@@ -46,6 +46,14 @@ public final class NotationPane extends JTextPane {
         EVALUATIONS[19] = "-+";
     }
 
+    /** How a symbol other than the move-quality ones is written: "±", "$140"; null for those and for the diagram marks. */
+    static String evaluation(int nag) {
+        if (nag <= 6 || nag == 220 || nag == 221) {
+            return null;
+        }
+        return nag < EVALUATIONS.length && EVALUATIONS[nag] != null ? EVALUATIONS[nag] : "$" + nag;
+    }
+
     private record Span(int start, int end, MoveNode node) {}
 
     private final SimpleAttributeSet mainStyle = new SimpleAttributeSet();
@@ -119,7 +127,7 @@ public final class NotationPane extends JTextPane {
         building = new DefaultStyledDocument();
         MoveNode root = tree.root();
         if (root.comment() != null) {
-            comment(root.comment(), "\n", root);
+            comment(shown(root), "\n", root);
         }
         if (root.next() != null) {
             line(root.next(), 0);
@@ -167,13 +175,13 @@ public final class NotationPane extends JTextPane {
             spans.add(new Span(start, building.getLength(), n));
             needNumber = false;
             for (int nag : n.nags()) {
-                if (nag > 6) {
-                    append(" " + (nag < EVALUATIONS.length && EVALUATIONS[nag] != null ? EVALUATIONS[nag] : "$" + nag), style);
+                if (evaluation(nag) != null) {
+                    append(" " + evaluation(nag), style);
                 }
             }
             append(" ", style);
-            if (n.comment() != null) {
-                comment(n.comment(), " ", n);
+            if (n.comment() != null || n.diagram()) {
+                comment(shown(n), " ", n);
                 needNumber = true;
             }
             if (!n.startsVariation()) {
@@ -187,6 +195,16 @@ public final class NotationPane extends JTextPane {
                 }
             }
         }
+    }
+
+    /** The comment after a move as the notation shows it: a diagram asked for there is a word, not a code. */
+    private static String shown(MoveNode n) {
+        String text = n.commentText();
+        if (!n.diagram()) {
+            return text;
+        }
+        String mark = cz.technecium.tabiya.Texts.t("notation.diagram");
+        return text == null ? mark : mark + " " + text;
     }
 
     private void append(String text, SimpleAttributeSet style) {

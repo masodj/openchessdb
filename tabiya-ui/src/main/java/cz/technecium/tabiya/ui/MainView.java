@@ -229,6 +229,7 @@ public final class MainView extends JPanel {
                 case KeyEvent.VK_I -> this::importPgn;
                 case KeyEvent.VK_F -> this::searchPosition;
                 case KeyEvent.VK_G -> this::searchGames;
+                case KeyEvent.VK_P -> () -> print(false);
                 case KeyEvent.VK_K -> () -> editComment(current);
                 case KeyEvent.VK_E -> this::toggleKibitzers;
                 case KeyEvent.VK_B -> this::flipBoard;
@@ -309,7 +310,8 @@ public final class MainView extends JPanel {
                 .button(t("action.db.open"), Ribbon.Glyph.DATABASE_OPEN, t("action.db.open.tip", key), this::openDatabase)
                 .button(t("action.db.close"), Ribbon.Glyph.DATABASE_CLOSE, t("action.db.close.tip"), this::closeActiveDatabase)
                 .button(t("action.import"), Ribbon.Glyph.IMPORT, t("action.import.tip", key), this::importPgn)
-                .button(t("action.export"), Ribbon.Glyph.EXPORT, t("action.export.tip"), this::exportPgn);
+                .button(t("action.export"), Ribbon.Glyph.EXPORT, t("action.export.tip"), this::exportPgn)
+                .button(t("action.print"), Ribbon.Glyph.PRINT, t("action.print.tip", key), () -> print(false));
         home.group(t("group.clipboard"))
                 .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyGames)
                 .button(t("action.paste"), Ribbon.Glyph.PASTE, t("action.paste.tip", key), this::pasteGames);
@@ -330,7 +332,8 @@ public final class MainView extends JPanel {
                 .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), this::manageEngines);
         Ribbon.Tab annotate = ribbon.tab(t("ribbon.annotate"));
         annotate.group(t("group.text"))
-                .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), () -> editComment(current));
+                .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), () -> editComment(current))
+                .button(t("action.diagram"), Ribbon.Glyph.DIAGRAM, t("action.diagram.tip"), () -> toggleDiagram(current));
         Ribbon.Group symbols = annotate.group(t("group.symbol"));
         for (int nag = 1; nag < GLYPHS.length; nag++) {
             int n = nag;
@@ -368,6 +371,9 @@ public final class MainView extends JPanel {
             symbols.add(item(label, () -> setSymbol(node, n)));
         }
         menu.add(symbols);
+        javax.swing.JCheckBoxMenuItem diagram = new javax.swing.JCheckBoxMenuItem(t("menu.diagram"), node.diagram());
+        diagram.addActionListener(e -> toggleDiagram(node));
+        menu.add(diagram);
         JMenuItem promote = item(t("menu.promote"), () -> promote(node));
         promote.setEnabled(!tree.isMainLine(node));
         menu.add(promote);
@@ -630,7 +636,7 @@ public final class MainView extends JPanel {
     }
 
     private void editComment(MoveNode node) {
-        JTextArea after = new JTextArea(node.comment() == null ? "" : node.comment(), 6, 44);
+        JTextArea after = new JTextArea(node.commentText() == null ? "" : node.commentText(), 6, 44);
         JTextArea before = new JTextArea(node.commentBefore() == null ? "" : node.commentBefore(), 3, 44);
         for (JTextArea a : new JTextArea[] {after, before}) {
             a.setLineWrap(true);
@@ -661,6 +667,12 @@ public final class MainView extends JPanel {
             tree.setSymbol(node, nag);
             changed();
         }
+    }
+
+    /** Asks for a diagram after the move when the game is printed, or - if one is asked for already - takes it back. */
+    void toggleDiagram(MoveNode node) {
+        tree.setDiagram(node, !node.diagram());
+        changed();
     }
 
     void promote(MoveNode node) {
@@ -897,6 +909,7 @@ public final class MainView extends JPanel {
         tab.games.onCopy(this::copyGames);
         tab.games.onPaste(this::pasteGames);
         tab.games.onExport(this::exportPgn);
+        tab.games.onPrint(() -> print(true));
         tab.games.onDelete(this::deleteGame);
         open.add(tab);
         LOG.info("Opened database {} with {} games", tab.path(), tab.db.gameCount());
@@ -1250,6 +1263,17 @@ public final class MainView extends JPanel {
         };
         worker.execute();
         progress.setVisible(true);
+    }
+
+    /**
+     * Opens the print dialog: for the game in the editor, or - asked for from the game list - for
+     * the games selected there. The dialog lets the user switch between the two.
+     */
+    private void print(boolean fromList) {
+        DatabaseTab tab = active();
+        int[] ids = tab == null ? new int[0] : gamesToExport(tab);
+        boolean selection = tab != null && tab.games.selectedGames().length > 0;
+        PrintDialog.show(window(), tree, tab == null ? null : tab.db, ids, selection, fromList && ids.length > 0);
     }
 
     /** The games an export takes: those selected in the tab's list, or - without a selection - all that are listed. */

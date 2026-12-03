@@ -564,7 +564,8 @@ class MainViewTest {
 
         // the list's right-click menu offers the export, after copy and paste
         javax.swing.JPopupMenu menu = view.games().menu();
-        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 3)).getText());
+        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 4)).getText());
+        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 3)).getText());
 
         // the file choosers of import and export show PGN files, in any case of the extension
         assertTrue(MainView.PGN_FILES.accept(all.toFile()));

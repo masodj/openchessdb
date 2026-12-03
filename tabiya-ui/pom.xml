@@ -7,7 +7,7 @@
     <parent>
         <groupId>cz.technecium</groupId>
         <artifactId>tabiya</artifactId>
-        <version>1.0.4</version>
+        <version>1.0.5</version>
     </parent>
 
     <artifactId>tabiya-ui</artifactId>
@@ -59,7 +59,7 @@
                 </configuration>
             </plugin>
             <plugin>
-                <!-- runnable jar: java -jar target/tabiya-ui-1.0.4.jar, libraries in target/lib -->
+                <!-- runnable jar: java -jar target/tabiya-ui-1.0.5.jar, libraries in target/lib -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>

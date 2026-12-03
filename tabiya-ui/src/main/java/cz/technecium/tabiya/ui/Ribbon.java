@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG, FILTER
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG, FILTER, PRINT, DIAGRAM
     }
 
     Ribbon() {
@@ -168,6 +168,21 @@ final class Ribbon extends JTabbedPane {
                     }
                 }
                 case FILTER -> g.draw(path(3, 5, 21, 5, 14, 13, 14, 20, 10, 18, 10, 13, 3, 5)); // a funnel
+                case PRINT -> {
+                    g.draw(path(7, 9, 7, 4, 17, 4, 17, 9));
+                    g.draw(new RoundRectangle2D.Double(3, 9, 18, 8, 3, 3));
+                    g.setColor(ACCENT);
+                    g.draw(path(7, 14, 17, 14, 17, 20, 7, 20, 7, 14));
+                }
+                case DIAGRAM -> {
+                    g.draw(new java.awt.geom.Rectangle2D.Double(4, 4, 16, 16));
+                    g.setColor(ACCENT);
+                    for (int i = 0; i < 16; i++) {
+                        if ((i / 4 + i % 4) % 2 == 1) {
+                            g.fill(new java.awt.geom.Rectangle2D.Double(4 + i % 4 * 4, 4 + i / 4 * 4, 4, 4));
+                        }
+                    }
+                }
                 case EXPORT -> {
                     g.draw(path(4, 14, 4, 20, 20, 20, 20, 14));
                     g.setColor(ACCENT);

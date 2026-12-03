@@ -53,6 +53,7 @@ public final class GameTree {
             MoveNode node = append(at, gm.san());
             node.commentBefore = gm.commentBefore();
             node.comment = gm.comment();
+            diagramBeforeToMoveBefore(node);
             node.nags.addAll(gm.nags());
             for (GameLine variation : gm.variations()) {
                 load(at, variation);
@@ -62,6 +63,18 @@ public final class GameTree {
         if (line.trailingComment() != null) {
             // The tree has no place for a comment after a line's last variations: it joins the last move.
             at.comment = at.comment == null ? line.trailingComment() : at.comment + " " + line.trailingComment();
+        }
+    }
+
+    /**
+     * A diagram asked for in the comment before a move - as in "{[#] White to play} 1. Qh7+" - shows
+     * the position after the move before it, so that is where the tree keeps it: every diagram
+     * belongs to the move it follows (for the start position, to the root).
+     */
+    private void diagramBeforeToMoveBefore(MoveNode node) {
+        if (node.commentBefore != null && node.commentBefore.contains(MoveNode.DIAGRAM)) {
+            node.commentBefore = clean(node.commentBefore.replace(MoveNode.DIAGRAM, " "));
+            setDiagram(node.parent(), true);
         }
     }
 
@@ -156,10 +169,23 @@ public final class GameTree {
         }
     }
 
-    /** Sets or clears (null or blank) the comments around a move. */
+    /** Sets or clears (null or blank) the comments around a move; a diagram asked for there stays. */
     public void setComments(MoveNode node, String before, String after) {
+        // the mark may also be typed into the comment, as other programs write it
+        boolean diagram = node.diagram() || (after != null && after.contains(MoveNode.DIAGRAM));
         node.commentBefore = clean(before);
         node.comment = clean(after);
+        setDiagram(node, diagram);
+        if (!node.isRoot()) {
+            diagramBeforeToMoveBefore(node);
+        }
+    }
+
+    /** Asks for a diagram of the position after the move when the game is printed, or takes the wish back. */
+    public void setDiagram(MoveNode node, boolean on) {
+        String text = node.commentText();
+        node.nags.removeIf(n -> n == 220 || n == 221);
+        node.comment = !on ? text : text == null ? MoveNode.DIAGRAM : MoveNode.DIAGRAM + " " + text;
     }
 
     /** Sets the move-quality symbol: NAG 1..6 for ! ? !! ?? !? ?!, or 0 for none. Other NAGs are kept. */
