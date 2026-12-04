@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenChessDB – lehká a velmi rychlá šachová databáze</title>
+<meta name="description" content="OpenChessDB je bezplatná šachová databáze s otevřeným kódem pro Windows, macOS a Linux: miliony partií, okamžité hledání pozice, motory, tisk, partie z Lichess, Chess.com a soutěží na chess.cz.">
+<meta property="og:title" content="OpenChessDB – lehká a velmi rychlá šachová databáze">
+<meta property="og:description" content="Zdarma a s otevřeným kódem, pro Windows, macOS a Linux.">
+<meta property="og:image" content="https://masodj.github.io/openchessdb/img/main-cs.png">
+<link rel="icon" href="../icon.png">
+<link rel="alternate" hreflang="en" href="../">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap bar">
+    <a class="brand" href="./"><img src="../icon.png" alt=""> OpenChessDB</a>
+    <nav>
+      <a href="#features">Funkce</a>
+      <a href="#screenshots">Ukázky</a>
+      <a href="#download">Stažení</a>
+      <a href="#author">Autor</a>
+      <a class="lang" href="../" lang="en" hreflang="en">English</a>
+    </nav>
+  </div>
+  <div class="wrap">
+    <h1>Lehká a velmi rychlá šachová databáze</h1>
+    <p class="lead">OpenChessDB pojme miliony partií a v okamžiku najde všechny, ve kterých vznikla pozice na vaší
+      šachovnici. Partie v ní procházíte, hledáte, přehráváte a komentujete, a k tomu vám radí šachové motory.</p>
+    <div class="buttons">
+      <a class="button" href="https://github.com/masodj/openchessdb/releases/latest">Stáhnout</a>
+      <a class="button plain" href="https://github.com/masodj/openchessdb">Zdrojový kód na GitHubu</a>
+    </div>
+    <small>Zdarma a s otevřeným kódem (MIT) · Windows, macOS, Linux · česky a anglicky</small>
+  </div>
+</header>
+
+<main>
+  <div class="wrap shot">
+    <img src="../img/main-cs.png" width="1280" height="860" alt="Okno OpenChessDB: šachovnice, zápis s variantami a komentáři a seznam partií">
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Co umí</h2>
+      <p class="intro">Program pro počítač v duchu ChessBase, s vlastním formátem databáze navrženým pro rychlost.</p>
+      <ul class="features">
+        <li><h3>Okamžité hledání pozice</h3>
+          <p>Postavte libovolnou pozici, nebo vezměte tu ze šachovnice, a dostanete všechny partie, ve kterých vznikla. Hledání trvá mikrosekundy, ať je databáze jakkoli velká.</p></li>
+        <li><h3>Sledování desky</h3>
+          <p>Zaškrtnete jedno políčko a seznam partií se drží pozice na šachovnici, zatímco hrajete nebo přehráváte tahy.</p></li>
+        <li><h3>Stavěná na miliony partií</h3>
+          <p>Dva miliony partií se z PGN naimportují asi za 23 sekund včetně indexu pozic a každá zabere na disku zhruba 400 bajtů.</p></li>
+        <li><h3>Hledání, které odpouští</h3>
+          <p>Hráče najdete jako <code>Novak,Jan</code>, <code>jan novák</code> i <code>Novak J</code>. V jednom hledání spojíte hráče, turnaj, datum, Elo, ECO, výsledek i pozici.</p></li>
+        <li><h3>Strom zahájení</h3>
+          <p>Záložka vedle notace ukazuje, co v pozici na šachovnici hráli mistři a jak ty partie dopadly, z průzkumníka zahájení Lichess.</p></li>
+        <li><h3>Vaše partie z Lichess a Chess.com</h3>
+          <p>Zadáte jméno hráče a jeho partie se stáhnou do vlastní databáze. Příště se stahují jen nové.</p></li>
+        <li><h3>Soutěže družstev z chess.cz</h3>
+          <p>Vyberete ligu nebo krajskou soutěž z webu Šachového svazu ČR a stáhnou se partie, které její vedoucí zveřejnil.</p></li>
+        <li><h3>Úplná editace partií</h3>
+          <p>Tahy zadáváte na šachovnici, přidáváte varianty, komentáře a hodnocení tahů, varianty povyšujete nebo mažete, upravujete údaje o partii.</p></li>
+        <li><h3>Kibicové</h3>
+          <p>Na aktuální pozici pustíte Stockfish nebo jiný UCI motor, klidně několik najednou.</p></li>
+        <li><h3>Tisk</h3>
+          <p>Partie vysázené jako v šachových knihách: dva sloupce, hlavní varianta tučně, varianty, komentáře a diagramy tam, kde je chcete.</p></li>
+        <li><h3>Chess960</h3>
+          <p>Partie Fischerových šachů se importují, ukládají, hledají a analyzují jako každé jiné.</p></li>
+        <li><h3>Více databází vedle sebe</h3>
+          <p>Každá databáze má svou záložku. Partie mezi nimi kopírujete, do jiných šachových programů jako obyčejné PGN.</p></li>
+        <li><h3>Malá a soběstačná</h3>
+          <p>Žádný databázový server a žádná instalace Javy: každý balíček má vše potřebné v sobě. Světlý i tmavý režim.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <div class="wrap">
+      <h2>Ukázky</h2>
+      <p class="intro">Kliknutím se obrázek otevře v plné velikosti.</p>
+      <div class="gallery">
+        <figure>
+          <a href="../img/tree-cs.png"><img src="../img/tree-cs.png" width="1280" height="860" loading="lazy" alt="Strom zahájení Najdorfovy sicilské: tahy, výsledky a nejznámější partie"></a>
+          <figcaption>Strom zahájení: co tu hráli mistři a nejznámější partie.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/sources-cs.png"><img src="../img/sources-cs.png" width="1280" height="860" loading="lazy" alt="Dvě soutěže stažené z chess.cz, každá ve své záložce"></a>
+          <figcaption>Zdroje partií: každý stažený hráč nebo soutěž má svou záložku.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/main-dark.png"><img src="../img/main-dark.png" width="1280" height="860" loading="lazy" alt="Hlavní okno v tmavém režimu"></a>
+          <figcaption>Tmavý režim podle systému, nebo podle vaší volby.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/main.png"><img src="../img/main.png" width="1280" height="860" loading="lazy" alt="Hlavní okno v angličtině"></a>
+          <figcaption>Program mluví česky i anglicky; v češtině píše tahy českou notací (Jf3, Dxd8+).</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/editor.png"><img src="../img/editor.png" width="896" height="458" loading="lazy" alt="Postavení pozice pro hledání"></a>
+          <figcaption>Postavte pozici a hledejte ji, nebo z ní začněte partii.</figcaption>
+        </figure>
+        <figure class="page">
+          <a href="../img/print.png"><img src="../img/print.png" width="979" height="1267" loading="lazy" alt="Vytištěná stránka se dvěma sloupci zápisu a diagramy"></a>
+          <figcaption>Vytištěná stránka: dva sloupce, diagramy, a když chcete, tak PDF.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="speed">
+    <div class="wrap">
+      <h2>Rychlost</h2>
+      <p class="intro">Měřeno se 2 miliony partií: 1,25 GB PGN, 157 milionů pozic.</p>
+      <div class="scroll">
+        <table>
+          <tr><th>Operace</th><th>Čas</th></tr>
+          <tr><td>Import 2 milionů partií včetně indexu pozic</td><td class="num">23 s</td></tr>
+          <tr><td>Vyhledání vzácné pozice (asi 10 partií)</td><td class="num">asi 2 µs</td></tr>
+          <tr><td>Hledání pozice, které vrátí 2 miliony partií, z příkazové řádky včetně startu Javy</td><td class="num">132 ms</td></tr>
+          <tr><td>Projití 2 milionů partií podle roku, výsledku a ECO</td><td class="num">asi 10 ms</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <h2>Stažení</h2>
+      <p class="intro">Všechny balíčky jsou na <a href="https://github.com/masodj/openchessdb/releases/latest">stránce poslední verze</a>
+        v části <em>Assets</em>. Každý obsahuje vlastní Javu.</p>
+      <div class="scroll">
+        <table>
+          <tr><th>Váš systém</th><th>Soubor</th><th>Co s ním</th></tr>
+          <tr><td>Windows</td><td><code>OpenChessDB-…-windows-x64.msi</code></td><td>Spusťte ho a OpenChessDB se nainstaluje</td></tr>
+          <tr><td>Windows, bez instalace</td><td><code>OpenChessDB-…-windows-x64.zip</code></td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB.exe</code></td></tr>
+          <tr><td>macOS, Apple silicon</td><td><code>OpenChessDB-…-macos-arm64.dmg</code></td><td>Otevřete ho a přetáhněte OpenChessDB do Aplikací</td></tr>
+          <tr><td>macOS, Intel</td><td><code>OpenChessDB-…-macos-x86_64.dmg</code></td><td>Otevřete ho a přetáhněte OpenChessDB do Aplikací</td></tr>
+          <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code></td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
+          <tr><td>Jiný Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code></td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB/bin/OpenChessDB</code></td></tr>
+        </table>
+      </div>
+      <p class="note">Balíčky nejsou podepsané certifikátem. Windows proto při prvním spuštění zobrazí varování SmartScreen
+        (<em>Další informace → Přesto spustit</em>) a macOS chce aplikaci povolit v <em>Nastavení systému → Soukromí a zabezpečení</em>.
+        Ke každé verzi jsou kontrolní součty a atestace sestavení; jak stažený soubor ověřit, popisuje
+        <a href="https://github.com/masodj/openchessdb#checking-a-download">README</a> (anglicky).</p>
+      <p class="note">Co je v které verzi nového, najdete v
+        <a href="https://github.com/masodj/openchessdb/blob/main/CHANGELOG.md">přehledu změn</a> (anglicky).</p>
+    </div>
+  </section>
+
+  <section id="author">
+    <div class="wrap">
+      <h2>Autor a licence</h2>
+      <p class="intro">OpenChessDB je projekt jednoho člověka, psaný pro šachisty, kteří chtějí mít své partie u sebe v počítači.</p>
+      <div class="author">
+        <div class="card">
+          <h3>Martin Sobek</h3>
+          <p>E-mail: <a href="mailto:masodj@centrum.cz">masodj@centrum.cz</a></p>
+          <p>GitHub: <a href="https://github.com/masodj">github.com/masodj</a></p>
+        </div>
+        <div class="card">
+          <h3>Našli jste chybu? Máte nápad?</h3>
+          <p>Napište ho do <a href="https://github.com/masodj/openchessdb/issues">hlášení na GitHubu</a>.
+            <em>Nastavení → Log</em> v programu otevře složku se záznamem běhu programu, který k hlášení přiložte.</p>
+        </div>
+        <div class="card">
+          <h3>Otevřený kód</h3>
+          <p>Licence MIT: program můžete volně používat, měnit i šířit. Knihovnu databáze lze použít i samostatně.</p>
+          <p>Šachové figury nakreslil Colin M.L. Burnett (BSD 3-Clause). Vzhled zajišťuje FlatLaf.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Martin Sobek</span>
+    <span><a href="https://github.com/masodj/openchessdb">GitHub</a> · <a href="../" lang="en" hreflang="en">English</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

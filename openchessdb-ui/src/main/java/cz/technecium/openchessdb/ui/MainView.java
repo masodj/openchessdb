@@ -80,6 +80,9 @@ public final class MainView extends JPanel {
 
     private final BoardPanel board = new BoardPanel();
     private final NotationPane notation = new NotationPane();
+    /** The notation and, on a second tab, the opening tree of the position on the board. */
+    private final JTabbedPane gameTabs = new JTabbedPane();
+    private final OpeningTreePanel openingTree = new OpeningTreePanel();
     /** One tab per open database; each tab's component is the {@link DatabaseTab#games} of its entry in {@link #open}. */
     private final JTabbedPane databases = new JTabbedPane();
     private final List<DatabaseTab> open = new ArrayList<>();
@@ -153,7 +156,39 @@ public final class MainView extends JPanel {
         JPanel gameArea = new JPanel(new BorderLayout());
         kibitzers.setMinimumSize(new Dimension(0, 0));
         kibitzers.onCountChange(this::fitKibitzers);
-        analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, notationScroll, kibitzers);
+        gameTabs.addTab(t("tab.notation"), notationScroll);
+        gameTabs.addTab(t("tab.tree"), null, openingTree, t("tab.tree.tip"));
+        gameTabs.setFocusable(false);
+        gameTabs.addChangeListener(e -> openingTree.setActive(gameTabs.getSelectedComponent() == openingTree));
+        openingTree.onMove(this::playTreeMove);
+        openingTree.onGame(this::openMasterGame);
+        openingTree.onCopy(ids -> masterGames(ids, pgn -> {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(pgn), null);
+            status.setText(t("copy.done", ids.size()));
+        }));
+        openingTree.copyTargets(() -> {
+            Map<String, java.util.function.Consumer<List<String>>> targets = new java.util.LinkedHashMap<>();
+            for (DatabaseTab tab : open) {
+                boolean twin = open.stream().anyMatch(o -> o != tab && o.name().equals(tab.name()));
+                targets.put(twin ? tab.path().toAbsolutePath().toString() : tab.name(), ids -> masterGames(ids, pgn -> {
+                    if (!open.contains(tab)) {
+                        return; // closed while the games were on their way
+                    }
+                    try {
+                        ImportResult result = tab.db.importPgn(new java.io.StringReader(pgn), null);
+                        reloadList(tab, true);
+                        status.setText(t("paste.done", result.imported(), tab.name()));
+                        if (result.rejected() > 0 || result.gamesWithTruncatedVariations() > 0) {
+                            showImportResult(t("tab.tree"), t("action.copy"), result);
+                        }
+                    } catch (IOException | RuntimeException e) {
+                        error(t("error.paste"), e);
+                    }
+                }));
+            }
+            return targets;
+        });
+        analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, gameTabs, kibitzers);
         analysis.setResizeWeight(1.0); // extra height goes to the notation
         analysis.setBorder(null);
         gameArea.add(headerPanel, BorderLayout.NORTH);
@@ -420,7 +455,154 @@ public final class MainView extends JPanel {
     private void showPosition() {
         board.setPosition(current.board(), current.fromSquare(), current.toSquare());
         kibitzers.setPosition(current.board());
+        openingTree.setPosition(current.board());
         followBoard();
+    }
+
+    // --- the opening tree ---
+
+    OpeningTreePanel openingTree() {
+        return openingTree;
+    }
+
+    /** Shows the opening tree (true) or the notation in the tabs beside the board. */
+    void showOpeningTree(boolean tree) {
+        gameTabs.setSelectedComponent(tree ? openingTree : gameTabs.getComponentAt(0));
+    }
+
+    /** Plays a move picked in the opening tree, given in English notation, as if it was made on the board. */
+    private void playTreeMove(String san) {
+        int[] legal = new int[cz.technecium.openchessdb.db.chess.Board.MAX_MOVES];
+        int n = current.board().legalMoves(legal);
+        int move = cz.technecium.openchessdb.db.chess.San.parse(current.board(), san, legal, n);
+        if (move != -1) {
+            movePlayed(move);
+        }
+    }
+
+    /** True while master games picked in the opening tree are being downloaded. */
+    boolean fetchingMasterGames() {
+        return fetchingMasterGames > 0;
+    }
+
+    private int fetchingMasterGames;
+
+    /**
+     * Downloads the master games of the given names, one after another as Lichess wants it, and
+     * passes them on as one PGN text.
+     */
+    private void masterGames(List<String> ids, java.util.function.Consumer<String> then) {
+        if (fetchingMasterGames > 0) {
+            return; // one download at a time
+        }
+        fetchingMasterGames++;
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        status.setText(t("tree.fetching", ids.size()));
+        int[] fetched = new int[1];
+        new SwingWorker<String, Void>() {
+            @Override
+            protected String doInBackground() throws Exception {
+                StringBuilder pgn = new StringBuilder();
+                for (String id : ids) {
+                    if (fetched[0] > 0) {
+                        Thread.sleep(300); // not in a burst: the server limits how often it is asked
+                    }
+                    try {
+                        pgn.append(cz.technecium.openchessdb.source.OpeningExplorer.pgn(id, AboutDialog.version()).strip()).append("\n\n");
+                    } catch (cz.technecium.openchessdb.source.OpeningExplorer.BusyException e) {
+                        if (fetched[0] == 0) {
+                            throw e;
+                        }
+                        break; // what arrived is worth having
+                    }
+                    fetched[0]++;
+                }
+                return pgn.toString();
+            }
+
+            @Override
+            protected void done() {
+                fetchingMasterGames--;
+                setCursor(null);
+                try {
+                    then.accept(get());
+                    if (fetched[0] < ids.size()) {
+                        openingTree.pause();
+                        JOptionPane.showMessageDialog(window(), t("tree.partial", fetched[0], ids.size()),
+                                t("tab.tree"), JOptionPane.WARNING_MESSAGE);
+                    }
+                } catch (Exception e) {
+                    showStatus();
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    if (cause instanceof cz.technecium.openchessdb.source.OpeningExplorer.BusyException) {
+                        openingTree.pause();
+                        JOptionPane.showMessageDialog(window(), t("tree.busy"), t("tab.tree"), JOptionPane.WARNING_MESSAGE);
+                    } else {
+                        error(t("error.masterGame"), cause);
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    /** Downloads a master game picked in the opening tree and puts it into the editor, at the position of the tree. */
+    private void openMasterGame(String id) {
+        if (fetchingMasterGames > 0 || !confirmLeavingGame()) {
+            return; // one download at a time
+        }
+        fetchingMasterGames++;
+        String position = current.board().toFen();
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        new SwingWorker<Game, Void>() {
+            @Override
+            protected Game doInBackground() throws Exception {
+                String pgn = cz.technecium.openchessdb.source.OpeningExplorer.pgn(id, AboutDialog.version());
+                // the database library turns PGN into a game; a database of a moment does that here
+                Path dir = Files.createTempDirectory("openchessdb-game");
+                try (ChessDatabase db = ChessDatabase.create(dir.resolve("game." + ChessDatabase.FILE_EXTENSION))) {
+                    return db.game(db.addGame(pgn));
+                } finally {
+                    try (var files = Files.walk(dir)) {
+                        for (Path p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                            Files.deleteIfExists(p);
+                        }
+                    }
+                }
+            }
+
+            @Override
+            protected void done() {
+                fetchingMasterGames--;
+                setCursor(null);
+                Game game;
+                try {
+                    game = get();
+                } catch (Exception e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    if (cause instanceof cz.technecium.openchessdb.source.OpeningExplorer.BusyException) {
+                        openingTree.pause();
+                    }
+                    error(t("error.masterGame"), cause);
+                    return;
+                }
+                if (!confirmLeavingGame()) {
+                    return; // the game in the editor was changed while this one was on its way
+                }
+                loadingGame = true;
+                try {
+                    setGame(GameTree.of(game), -1, null);
+                    MoveNode at = tree.root();
+                    for (int ply = game.plyOfPosition(position); ply > 0 && at.next() != null; ply--) {
+                        at = at.next();
+                    }
+                    select(at);
+                } finally {
+                    loadingGame = false;
+                }
+                followBoard();
+                focusBoard();
+            }
+        }.execute();
     }
 
     /** While a game is being loaded the list does not follow the board: only the position it is opened at counts. */
@@ -1278,6 +1460,10 @@ public final class MainView extends JPanel {
         for (DatabaseTab tab : open) {
             SwingUtilities.updateComponentTreeUI(tab.games); // also the lists of the tabs that are not showing
             SwingUtilities.updateComponentTreeUI(tab.games.menu()); // and their menus, which are part of no window
+        }
+        SwingUtilities.updateComponentTreeUI(openingTree.gameMenu());
+        if (gameTabs.getSelectedComponent() != openingTree) {
+            SwingUtilities.updateComponentTreeUI(openingTree); // the tab that is not showing
         }
         notation.themeChanged();
         notation.showGame(tree, current);

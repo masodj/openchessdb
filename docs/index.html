@@ -1,0 +1,190 @@
+/<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenChessDB – a lightweight, super-fast chess database</title>
+<meta name="description" content="OpenChessDB is a free, open-source chess database for Windows, macOS and Linux: millions of games, instant position search, engines, printing, games from Lichess and Chess.com.">
+<meta property="og:title" content="OpenChessDB – a lightweight, super-fast chess database">
+<meta property="og:description" content="Free and open source, for Windows, macOS and Linux.">
+<meta property="og:image" content="https://masodj.github.io/openchessdb/img/main.png">
+<link rel="icon" href="icon.png">
+<link rel="alternate" hreflang="cs" href="cs/">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap bar">
+    <a class="brand" href="./"><img src="icon.png" alt=""> OpenChessDB</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#screenshots">Screenshots</a>
+      <a href="#download">Download</a>
+      <a href="#author">Author</a>
+      <a class="lang" href="cs/" lang="cs" hreflang="cs">Česky</a>
+    </nav>
+  </div>
+  <div class="wrap">
+    <h1>A lightweight, super-fast chess database</h1>
+    <p class="lead">OpenChessDB keeps millions of games and finds every game that reached the position on your
+      board in a blink. Browse, search, replay and annotate games, and let your engines kibitz along.</p>
+    <div class="buttons">
+      <a class="button" href="https://github.com/masodj/openchessdb/releases/latest">Download</a>
+      <a class="button plain" href="https://github.com/masodj/openchessdb">Source code on GitHub</a>
+    </div>
+    <small>Free and open source (MIT) · Windows, macOS, Linux · English and Czech</small>
+  </div>
+</header>
+
+<main>
+  <div class="wrap shot">
+    <picture>
+      <source srcset="img/main-dark.png" media="(prefers-color-scheme: dark)">
+      <img src="img/main.png" width="1280" height="860" alt="The OpenChessDB window: board, notation with variations and comments, and the list of games">
+    </picture>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>What it does</h2>
+      <p class="intro">A desktop application in the spirit of ChessBase, with a database format of its own that is built for speed.</p>
+      <ul class="features">
+        <li><h3>Instant position search</h3>
+          <p>Set up any position, or take the one on the board, and get every game in which it occurred. A lookup takes microseconds, whatever the size of the database.</p></li>
+        <li><h3>Follow the board</h3>
+          <p>Tick one box and the list of games keeps to the position on the board while you make or replay moves.</p></li>
+        <li><h3>Built for millions of games</h3>
+          <p>Two million games import from PGN in about 23 seconds, position index included, and take roughly 400 bytes each on disk.</p></li>
+        <li><h3>Search that forgives</h3>
+          <p>Find players as <code>Novak,Jan</code>, <code>jan novák</code> or <code>Novak J</code>. Combine players, event, date, Elo, ECO, result and a position in one search.</p></li>
+        <li><h3>Opening tree</h3>
+          <p>A tab beside the notation shows what masters played in the position on the board and how those games ended, from the opening explorer of Lichess.</p></li>
+        <li><h3>Your games from Lichess and Chess.com</h3>
+          <p>Name a player and their games are downloaded into a database of their own. Later downloads fetch only what is new.</p></li>
+        <li><h3>Czech team competitions</h3>
+          <p>Pick a league or a regional competition from www.chess.cz and get the games its organisers publish.</p></li>
+        <li><h3>Full game editing</h3>
+          <p>Enter moves on the board, add variations, comments and move symbols, promote or delete lines, edit the game data.</p></li>
+        <li><h3>Kibitzers</h3>
+          <p>Run Stockfish or any other UCI engine on the current position, several at once if you like.</p></li>
+        <li><h3>Printing</h3>
+          <p>Games set the way chess books set them: two columns, main line in bold, variations, comments and diagrams where you ask for them.</p></li>
+        <li><h3>Chess960</h3>
+          <p>Fischer random games are imported, stored, searched and analysed like any others.</p></li>
+        <li><h3>Several databases side by side</h3>
+          <p>Each database opens in its own tab. Copy games between them, or to other chess programs as plain PGN.</p></li>
+        <li><h3>Small and self-contained</h3>
+          <p>No database server and no Java to install: every package brings what it needs. Light and dark mode.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <div class="wrap">
+      <h2>Screenshots</h2>
+      <p class="intro">Click a picture to see it in full size.</p>
+      <div class="gallery">
+        <figure>
+          <a href="img/tree-en.png"><img src="img/tree-en.png" width="1280" height="860" loading="lazy" alt="The opening tree of the Najdorf Sicilian: moves, results and top games"></a>
+          <figcaption>The opening tree: what masters played here, and the best-known games.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/sources-en.png"><img src="img/sources-en.png" width="1280" height="860" loading="lazy" alt="Two competitions downloaded from chess.cz, each in a tab of its own"></a>
+          <figcaption>Sources of games: each player or competition you download gets a tab of its own.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/main-dark.png"><img src="img/main-dark.png" width="1280" height="860" loading="lazy" alt="The main window in dark mode"></a>
+          <figcaption>Dark mode follows your system, or your choice.</figcaption>
+        </figure>
+        <figure>
+          <a href="img/main-cs.png"><img src="img/main-cs.png" width="1280" height="860" loading="lazy" alt="The main window in Czech"></a>
+          <figcaption>In Czech, with moves in Czech notation (Jf3, Dxd8+).</figcaption>
+        </figure>
+        <figure>
+          <a href="img/editor.png"><img src="img/editor.png" width="896" height="458" loading="lazy" alt="Setting up a position to search for"></a>
+          <figcaption>Set up a position and search for it, or start a game from it.</figcaption>
+        </figure>
+        <figure class="page">
+          <a href="img/print.png"><img src="img/print.png" width="979" height="1267" loading="lazy" alt="A printed page with two columns of notation and diagrams"></a>
+          <figcaption>A printed page: two columns, diagrams, and a PDF if you want one.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="speed">
+    <div class="wrap">
+      <h2>Speed</h2>
+      <p class="intro">Measured with 2 million games: 1.25 GB of PGN, 157 million positions.</p>
+      <div class="scroll">
+        <table>
+          <tr><th>Operation</th><th>Time</th></tr>
+          <tr><td>Import of 2 million games, position index included</td><td class="num">23 s</td></tr>
+          <tr><td>Lookup of a rare position (about 10 games)</td><td class="num">about 2 µs</td></tr>
+          <tr><td>Position search returning 2 million games, from the command line, JVM start included</td><td class="num">132 ms</td></tr>
+          <tr><td>Scan of 2 million games by year, result and ECO</td><td class="num">about 10 ms</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <h2>Download</h2>
+      <p class="intro">All packages are on the <a href="https://github.com/masodj/openchessdb/releases/latest">page of the latest release</a>,
+        under <em>Assets</em>. Each contains its own Java runtime.</p>
+      <div class="scroll">
+        <table>
+          <tr><th>Your system</th><th>File</th><th>What to do with it</th></tr>
+          <tr><td>Windows</td><td><code>OpenChessDB-…-windows-x64.msi</code></td><td>Run it to install OpenChessDB</td></tr>
+          <tr><td>Windows, without installing</td><td><code>OpenChessDB-…-windows-x64.zip</code></td><td>Unpack anywhere and run <code>OpenChessDB.exe</code></td></tr>
+          <tr><td>macOS, Apple silicon</td><td><code>OpenChessDB-…-macos-arm64.dmg</code></td><td>Open it and drag OpenChessDB to Applications</td></tr>
+          <tr><td>macOS, Intel</td><td><code>OpenChessDB-…-macos-x86_64.dmg</code></td><td>Open it and drag OpenChessDB to Applications</td></tr>
+          <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code></td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
+          <tr><td>Any other Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code></td><td>Unpack anywhere and run <code>OpenChessDB/bin/OpenChessDB</code></td></tr>
+        </table>
+      </div>
+      <p class="note">The packages are not signed with a certificate. Windows shows a SmartScreen warning the first time
+        (<em>More info → Run anyway</em>), and macOS asks you to allow the application in <em>System Settings → Privacy &amp; Security</em>.
+        Every release comes with checksums and build attestations; the
+        <a href="https://github.com/masodj/openchessdb#checking-a-download">README</a> says how to check a download.</p>
+      <p class="note">What changed in each version is in the
+        <a href="https://github.com/masodj/openchessdb/blob/main/CHANGELOG.md">changelog</a>.</p>
+    </div>
+  </section>
+
+  <section id="author">
+    <div class="wrap">
+      <h2>Author and licence</h2>
+      <p class="intro">OpenChessDB is a one-man project, written for chess players who want their games on their own computer.</p>
+      <div class="author">
+        <div class="card">
+          <h3>Martin Sobek</h3>
+          <p>E-mail: <a href="mailto:masodj@centrum.cz">masodj@centrum.cz</a></p>
+          <p>GitHub: <a href="https://github.com/masodj">github.com/masodj</a></p>
+        </div>
+        <div class="card">
+          <h3>Found a problem? Have an idea?</h3>
+          <p>Write it down in the <a href="https://github.com/masodj/openchessdb/issues">issues on GitHub</a>.
+            <em>Settings → Log</em> in the application opens the folder with the log to attach.</p>
+        </div>
+        <div class="card">
+          <h3>Open source</h3>
+          <p>MIT licence: use it, change it and pass it on freely. The database library can be used on its own.</p>
+          <p>Chess pieces by Colin M.L. Burnett (BSD 3-Clause). Look and feel by FlatLaf.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Martin Sobek</span>
+    <span><a href="https://github.com/masodj/openchessdb">GitHub</a> · <a href="cs/" lang="cs" hreflang="cs">Česky</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

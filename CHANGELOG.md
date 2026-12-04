@@ -2,6 +2,15 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.2.1 – 2026-12-04
+
+- **Opening tree**: a second tab beside the notation shows, for the position on the board, the
+  moves masters played, their results and the best-known games, from the opening explorer of
+  Lichess. A double click plays a move or opens a game. The explorer is asked only while the tab
+  is showing. Games selected among the best-known ones are copied with Ctrl+C or put into an
+  open database from the right-click menu.
+- The project has a website, in English and Czech (`docs/`, served by GitHub Pages).
+
 ## 1.2.0 – 2026-12-04
 
 - **Sources**: the games of a player on Lichess or Chess.com are downloaded into a database of

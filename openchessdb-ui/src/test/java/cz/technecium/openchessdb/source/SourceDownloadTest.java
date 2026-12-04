@@ -87,6 +87,7 @@ public class SourceDownloadTest {
         SourceDownload.lichess = address;
         SourceDownload.chessCom = address;
         ChessCz.site = address;
+        OpeningExplorer.site = address;
         SourceDownload.pauseSeconds = 1;
         System.setProperty(SourceList.DIRECTORY_PROPERTY, directory.toString());
     }
@@ -244,6 +245,48 @@ public class SourceDownloadTest {
         assertEquals(List.of("https://db2.chess.cz/Uploads/Files/3379/Extr%201.PGN"), ChessCz.pgnFiles(
                 "<a href=\"https://db2.chess.cz/Uploads/Files/3379/x.pdf\">x.pdf</a><a href=\"https://db2.chess.cz/Uploads/Files/3379/Extr 1.PGN\">g</a>"
                 + "<a href=\"javascript:void(0).pgn\">no</a>", "https://www.chess.cz/soutez/3379/"));
+    }
+
+    public static final String SICILIAN = "{\"white\":10,\"draws\":20,\"black\":10,\"moves\":["
+            + "{\"uci\":\"g1f3\",\"san\":\"Nf3\",\"averageRating\":2389,\"white\":8,\"draws\":16,\"black\":6,\"game\":null,"
+            + "\"opening\":{\"eco\":\"B27\",\"name\":\"Sicilian Defense\"}},"
+            + "{\"uci\":\"b1c3\",\"san\":\"Nc3\",\"averageRating\":2368,\"white\":2,\"draws\":4,\"black\":4,\"game\":null,\"opening\":null}],"
+            + "\"topGames\":[{\"uci\":\"g1f3\",\"id\":\"dfYKaW8J\",\"winner\":null,\"black\":{\"name\":\"Nakamura, Hi\",\"rating\":2816},"
+            + "\"white\":{\"name\":\"Carlsen, M.\",\"rating\":2839},\"year\":2025,\"month\":\"2025-10\"},"
+            + "{\"uci\":\"b1c3\",\"id\":\"fdEBFvQj\",\"winner\":\"black\",\"black\":{\"name\":\"Dvo\\u0159\\u00e1k, J.\",\"rating\":2500},"
+            + "\"white\":{\"name\":\"A \\\"quoted\\\" one\",\"rating\":2400},\"year\":1999}],"
+            + "\"opening\":{\"eco\":\"B20\",\"name\":\"Sicilian Defense\"}}";
+
+    @Test
+    void openingExplorerIsAskedAndItsAnswerRead() throws IOException {
+        page("/masters", SICILIAN);
+        OpeningExplorer.Position p = OpeningExplorer.lookup("rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2", "1.2.3");
+        assertEquals("/masters?moves=30&topGames=15&fen=rnbqkbnr%2Fpp1ppppp%2F8%2F2p5%2F4P3%2F8%2FPPPP1PPP%2FRNBQKBNR%20w%20KQkq%20-%200%202",
+                requests.get(0));
+        assertEquals(40, p.total());
+        assertEquals("B20 Sicilian Defense", p.opening());
+        assertEquals(List.of(new OpeningExplorer.Move("Nf3", 8, 16, 6, 2389), new OpeningExplorer.Move("Nc3", 2, 4, 4, 2368)), p.moves());
+        assertEquals(30, p.moves().get(0).games());
+        assertEquals(List.of(new OpeningExplorer.TopGame("dfYKaW8J", "Carlsen, M.", 2839, "Nakamura, Hi", 2816, "½-½", 2025),
+                new OpeningExplorer.TopGame("fdEBFvQj", "A \"quoted\" one", 2400, "Dvořák, J.", 2500, "0-1", 1999)), p.games());
+
+        page("/masters/pgn/dfYKaW8J", "[White \"Carlsen, M.\"]\n\n1. e4 c5 *\n");
+        assertTrue(OpeningExplorer.pgn("dfYKaW8J", null).contains("1. e4 c5"));
+        assertThrows(IOException.class, () -> OpeningExplorer.pgn("../x", null));
+
+        busy.set(1);
+        assertThrows(OpeningExplorer.BusyException.class, () -> OpeningExplorer.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));
+        page("/masters", "{\"white\":0,\"draws\":0,\"black\":0,\"moves\":[],\"topGames\":[],\"opening\":null}");
+        assertEquals(new OpeningExplorer.Position(0, 0, 0, "", List.of(), List.of()), OpeningExplorer.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));
+        page("/masters", "<html>not json</html>");
+        assertThrows(IOException.class, () -> OpeningExplorer.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));
+        assertEquals(java.util.Arrays.asList(1.5, true, null, "a\tb"), Json.parse(" [1.5, true ,null,\"a\\tb\"] "));
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("[".repeat(5000)), "nonsense, not a crash");
+        assertThrows(IllegalArgumentException.class, () -> Json.parse("\"a\\xb\""));
+    }
+
+    public int requestCount() {
+        return requests.size();
     }
 
     @Test

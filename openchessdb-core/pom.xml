@@ -7,7 +7,7 @@
     <parent>
         <groupId>cz.technecium</groupId>
         <artifactId>openchessdb</artifactId>
-        <version>1.2.0</version>
+        <version>1.2.1</version>
     </parent>
 
     <artifactId>openchessdb-core</artifactId>

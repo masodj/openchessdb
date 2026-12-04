@@ -341,6 +341,130 @@ class MainViewTest {
         }
     }
 
+    @Test
+    void openingTreeAsksOnlyWhileItIsShownAndItsMovesArePlayed() throws Exception {
+        var server = new cz.technecium.openchessdb.source.SourceDownloadTest();
+        java.lang.reflect.Method start = server.getClass().getDeclaredMethod("startServer");
+        java.lang.reflect.Method stop = server.getClass().getDeclaredMethod("stopServer");
+        start.setAccessible(true);
+        stop.setAccessible(true);
+        java.lang.reflect.Field serverTmp = server.getClass().getDeclaredField("tmp");
+        serverTmp.setAccessible(true);
+        serverTmp.set(server, tmp);
+        start.invoke(server);
+        try {
+            server.page("/masters", cz.technecium.openchessdb.source.SourceDownloadTest.SICILIAN);
+            server.page("/masters/pgn/dfYKaW8J", "[White \"Carlsen, M.\"]\n[Black \"Nakamura, Hi\"]\n[Result \"1/2-1/2\"]\n\n"
+                    + "1. e4 c5 2. Nf3 d6 3. d4 1/2-1/2\n");
+            OpeningTreePanel tree = view.openingTree();
+            drag("e2", "e4");
+            drag("c7", "c5");
+            Thread.sleep(400);
+            assertEquals(0, server.requestCount(), "the notation is showing: nobody is asked anything");
+
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.showOpeningTree(true);
+                tree.refreshNow();
+            });
+            awaitTree(tree);
+            assertEquals(1, server.requestCount());
+            assertEquals("B20 Sicilian Defense   ·   40 master games", tree.titleText());
+            assertEquals(2, tree.moveTable().getRowCount());
+            assertEquals("Nf3", tree.moveTable().getValueAt(0, 0));
+            assertEquals("30", tree.moveTable().getValueAt(0, 1));
+            assertEquals("Carlsen, M.", tree.gameTable().getValueAt(0, 0));
+
+            // a move picked in the tree is played on the board; the tree follows
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                doubleClick(tree.moveTable(), 0);
+                tree.refreshNow();
+            });
+            assertEquals("Nf3", view.current().san());
+            awaitTree(tree);
+            assertEquals(2, server.requestCount());
+
+            // back at a position seen before, the answer is remembered
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
+            assertFalse(tree.loading());
+            assertEquals(2, tree.moveTable().getRowCount());
+            assertEquals(2, server.requestCount());
+
+            // games selected among the top games go into an open database from the menu ...
+            server.page("/masters/pgn/fdEBFvQj", "[White \"Somebody\"]\n[Black \"Dvořák, J.\"]\n[Result \"0-1\"]\n\n1. e4 c5 2. Nc3 0-1\n");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                tree.gameTable().setRowSelectionInterval(0, 1);
+                tree.fillCopyTo();
+                assertEquals(1, tree.copyToMenu().getItemCount());
+                assertEquals("games.tby", tree.copyToMenu().getItem(0).getText());
+                tree.copyToMenu().getItem(0).doClick();
+            });
+            awaitMasterGames();
+            assertEquals("Pasted games: 2 into games.tby", view.statusText());
+            assertEquals(3, view.games().table().getRowCount());
+            // ... and onto the clipboard with Ctrl+C, where there is a clipboard
+            if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                javax.swing.SwingUtilities.invokeAndWait(() -> tree.gameTable().getActionMap().get("copy").actionPerformed(null));
+                awaitMasterGames();
+                assertEquals("Copied games: 2", view.statusText());
+            }
+
+            // a game picked among the top games is opened at the position of the tree
+            java.lang.reflect.Field dirty = MainView.class.getDeclaredField("dirty");
+            dirty.setAccessible(true);
+            dirty.set(view, false);
+            javax.swing.SwingUtilities.invokeAndWait(() -> doubleClick(tree.gameTable(), 0));
+            long end = System.currentTimeMillis() + 20_000;
+            String[] white = {""};
+            while (!white[0].startsWith("Carlsen") && System.currentTimeMillis() < end) {
+                Thread.sleep(20);
+                javax.swing.SwingUtilities.invokeAndWait(() -> white[0] = view.tree().tags().getOrDefault("White", ""));
+            }
+            assertEquals("Carlsen, M.", white[0]);
+            assertEquals("c5", view.current().san(), "the game is shown where the tree was");
+
+            // with the notation showing again, moving through the game asks nothing
+            int before = server.requestCount();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.showOpeningTree(false);
+                view.goForward();
+                view.goForward();
+            });
+            Thread.sleep(400);
+            assertEquals(before, server.requestCount());
+        } finally {
+            stop.invoke(server);
+        }
+    }
+
+    private static void doubleClick(javax.swing.JTable table, int row) {
+        java.awt.Rectangle cell = table.getCellRect(row, 0, true);
+        java.awt.event.MouseEvent click = new java.awt.event.MouseEvent(table, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, cell.x + 3, cell.y + 3, 0, 0, 2, false, java.awt.event.MouseEvent.BUTTON1);
+        for (java.awt.event.MouseListener l : table.getMouseListeners()) {
+            l.mouseClicked(click);
+        }
+    }
+
+    private void awaitMasterGames() throws Exception {
+        long end = System.currentTimeMillis() + 20_000;
+        boolean[] busy = {true};
+        while (busy[0] && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+            javax.swing.SwingUtilities.invokeAndWait(() -> busy[0] = view.fetchingMasterGames());
+        }
+        assertFalse(busy[0], "the games arrived");
+    }
+
+    private void awaitTree(OpeningTreePanel tree) throws Exception {
+        long end = System.currentTimeMillis() + 20_000;
+        boolean[] loading = {true};
+        while (loading[0] && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+            javax.swing.SwingUtilities.invokeAndWait(() -> loading[0] = tree.loading());
+        }
+        assertFalse(loading[0], "the tree got its answer");
+    }
+
     private void awaitDownload() throws Exception {
         long end = System.currentTimeMillis() + 20_000;
         boolean[] running = {true};

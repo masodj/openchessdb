@@ -11,6 +11,9 @@ the position on your board in a blink. It is a desktop application for Windows, 
 the spirit of ChessBase: browse and search games, replay and annotate them, and let one or more
 engines kibitz along.
 
+Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)**
+([česky](https://masodj.github.io/openchessdb/cs/))
+
 > OpenChessDB was called *Tabiya* up to version 1.0.5. The name changed because another chess
 > program already carries it; the database format and the `.tby` extension stayed as they were,
 > so existing databases open as before.
@@ -39,6 +42,8 @@ engines kibitz along.
   keep into your own database.
 - **Czech team competitions.** Pick a league or a regional competition from www.chess.cz and get
   the games its organisers publish, whether they attach a file per round or one that grows.
+- **Opening tree.** A tab beside the notation shows what masters played in the position on the
+  board, how those games ended and the best-known of them, from the opening explorer of Lichess.
 - **Chess960.** Games of Fischer random chess are imported, stored, searched and replayed like any
   others; start a new one from any of the 960 positions and let the engines analyse it.
 - **Printing.** Print the game on the board or the games selected in the list the way chess books
@@ -134,7 +139,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.2.0.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.2.1.jar [database.tby]
 ```
 
 ## A short tour
@@ -145,15 +150,18 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.2.0.jar [database.tby]
 3. **Search**: type a name into *Player*, press *Filter…* for a search by all game data, or
    *Position…* to search for the position on the board or one you set up. Tick *Follow the board*
    and the list keeps to the position on the board while you make or replay moves.
-4. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
+4. **Opening tree**: the *Opening tree* tab beside the notation lists the moves masters played in
+   the position on the board. Double-click a move to play it, or a game to open it. Selected games go onto the
+   clipboard with Ctrl+C or into an open database from the right-click menu.
+5. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
-5. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com and of team
+6. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com and of team
    competitions on www.chess.cz. *Download* opens the games of a source in a tab and adds the new
    ones while you go on working; *Copy to
    database* in the right-click menu of the list puts the selected games into another open database.
-6. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
+7. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
    pages. *Annotate → Diagram* marks the moves after which a diagram is printed.
-7. **Analyse**: *Engine → Kibitzer* opens an engine on the current position. Set up your engines
+8. **Analyse**: *Engine → Kibitzer* opens an engine on the current position. Set up your engines
    under *Engine → Engines*.
 
 ### Keyboard
@@ -202,7 +210,7 @@ openchessdb-core/   the database format and library, no dependencies
 openchessdb-ui/   the desktop application (Swing, FlatLaf)
 dist/        packaging scripts for Windows, macOS and Linux
 tools/       the piece drawings and the script that prepares them for the application
-docs/        images for this page
+docs/        the website (GitHub Pages) and the images for this page
 ```
 
 ## Limitations
@@ -216,9 +224,10 @@ docs/        images for this page
 
 ## What OpenChessDB sends over the network
 
-Nothing, unless you download games under *Sources*. Then it asks lichess.org or api.chess.com for
+Nothing, unless you download games under *Sources* or look at the *Opening tree*. For a download it asks lichess.org or api.chess.com for
 the public games of the user name you entered, or reads the pages and PGN files of the competition
-you chose from www.chess.cz, and tells the server its own name and version. The
+you chose from www.chess.cz, and tells the server its own name and version. While the *Opening tree* tab is showing - and
+only then - the position on the board is sent to the opening explorer of Lichess. The
 downloaded games are kept in the data folder of the application (`%LOCALAPPDATA%\OpenChessDB\sources`,
 `~/Library/Application Support/OpenChessDB/sources`, `~/.local/share/openchessdb/sources`).
 
