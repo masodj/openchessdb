@@ -31,7 +31,8 @@ Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)
   and accents do not matter. Restrict the search to White or Black and combine it with a position.
 - **Search by everything.** One dialog combines players, event, site, date, Elo, round, ECO,
   number of moves, result, annotations and a position.
-- **Several databases side by side.** Each database opens in its own tab. Copy games between them
+- **Several databases side by side.** Each database opens in its own tab. Drag a tab out and
+  its game list becomes a window of its own. Copy games between them
   with Ctrl+C / Ctrl+V – as plain PGN, so it also works with other chess programs.
 - **Full game editing.** Enter moves on the board, add variations, comments and move symbols
   (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
@@ -54,11 +55,13 @@ Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)
 - **Printing.** Print the game on the board or the games selected in the list the way chess books
   set them: two columns, main line in bold, variations and comments, and diagrams wherever you
   ask for one. The print dialog of your system can also save the pages as a PDF.
+- **Automatic comments.** Let an engine comment a game: it marks the mistakes, says in words what
+  they lose and adds the better moves as variations - in English or in Czech.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings.
 - **Open source.** MIT licensed, the database library included.
 - **Small and self-contained.** Two small libraries (look and feel, logging), no database server, no
-  installation of Java needed for the packaged application. English and Czech user interface, light and dark mode. In Czech the moves are
+  installation of Java needed for the packaged application. English and Czech user interface, light and dark mode, five font sizes. In Czech the moves are
   written in Czech notation (Jf3, Dxd8+).
 
 ## Speed
@@ -151,7 +154,8 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.3.0.jar [database.tby]
 
 1. **Create a database** (*Database → New*) and **import a PGN file** – or open an existing `.tby`
    database. Databases you had open are there again next time.
-2. **Double-click a game** in the list to load it. Replay it with the arrow keys.
+2. **Double-click a game** in the list to load it. Replay it with the arrow keys
+   or with the mouse wheel over the board.
 3. **Search**: type a name into *Player*, press *Filter…* for a search by all game data, or
    *Position…* to search for the position on the board or one you set up. Tick *Follow the board*
    and the list keeps to the position on the board while you make or replay moves.

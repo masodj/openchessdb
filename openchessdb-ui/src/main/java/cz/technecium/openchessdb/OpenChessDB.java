@@ -87,6 +87,7 @@ public final class OpenChessDB {
     }
 
     private static void start(String[] args) {
+        FontSize.apply(FontSize.load());
         Theme.apply(Theme.load());
         Texts.setLanguage(Texts.language()); // again, now that the look and feel is in place: dialog button texts
         Log.logStart(AboutDialog.version());
@@ -197,9 +198,16 @@ public final class OpenChessDB {
         Path chosen = view.databasePath();
         Path gameDatabase = view.gameDatabasePath();
         int gameId = view.openGameId();
+        List<Path> inWindows = databases.stream().filter(view::isDetached).toList();
         view.closeDatabase();
         view.shutdown();
         showView(databases, chosen, gameDatabase, gameId);
+        for (Path database : inWindows) {
+            view.detach(database); // the game lists that had windows of their own have them again
+        }
+        if (chosen != null) {
+            view.select(chosen);
+        }
         view.focusBoard();
     }
 

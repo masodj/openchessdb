@@ -224,6 +224,44 @@ public final class GameTree {
         }
     }
 
+    /**
+     * Adds a symbol other than those of the quality of a move - one for the position, as $14 for
+     * "White is a little better" - unless the move has it. One such symbol replaces another: a
+     * position has one evaluation.
+     */
+    public void addNag(MoveNode node, int nag) {
+        if (nag >= 10 && nag <= 19) {
+            node.nags.removeIf(n -> n >= 10 && n <= 19);
+        }
+        if (nag > 6 && !node.nags.contains(nag)) {
+            node.nags.add(nag);
+        }
+    }
+
+    /** Takes out of the game all comments and symbols, in the variations too; the variations stay, and the diagrams asked for. */
+    public void clearComments() {
+        clearComments(root);
+    }
+
+    private void clearComments(MoveNode node) {
+        setComments(node, null, null);
+        node.nags.removeIf(nag -> nag != 220 && nag != 221);
+        for (MoveNode child : node.children) {
+            clearComments(child);
+        }
+    }
+
+    /** Takes out of the game all comments, symbols and variations: the bare main line is left, and the diagrams asked for. */
+    public void strip() {
+        for (MoveNode n = root; n != null; n = n.next()) {
+            while (n.children.size() > 1) {
+                n.children.remove(1);
+            }
+            setComments(n, null, null);
+            n.nags.removeIf(nag -> nag != 220 && nag != 221);
+        }
+    }
+
     private static String clean(String text) {
         if (text == null) {
             return null;

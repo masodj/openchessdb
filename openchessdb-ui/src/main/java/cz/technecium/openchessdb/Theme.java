@@ -47,6 +47,7 @@ public enum Theme {
         } else {
             FlatLightLaf.setup();
         }
+        FontSize.install();
         FlatLaf.updateUI();
     }
 

@@ -12,6 +12,11 @@ final class DatabaseTab {
     /** The conditions of the "Search games" dialog the list is restricted by; its position is {@link #searchedPosition}. */
     GameSearch search = GameSearch.NONE;
 
+    /** Whether the game list is out of the tabs, in a window of its own. */
+    boolean detached;
+    /** That window; null among the tabs, and where there are no windows (in tests). */
+    javax.swing.JFrame window;
+
     DatabaseTab(ChessDatabase db) {
         this.db = db;
     }

@@ -14,6 +14,7 @@ import cz.technecium.openchessdb.db.GameFilter;
 import cz.technecium.openchessdb.db.ImportListener;
 import cz.technecium.openchessdb.db.ImportResult;
 import cz.technecium.openchessdb.db.InvalidGameException;
+import cz.technecium.openchessdb.analysis.Annotator;
 import cz.technecium.openchessdb.engine.EngineConfig;
 import cz.technecium.openchessdb.engine.EngineList;
 import cz.technecium.openchessdb.model.GameTree;
@@ -126,6 +127,19 @@ public final class MainView extends JPanel {
 
         JPanel navigation = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 4));
         navigation.add(button("|<", t("nav.start.tip"), this::goToStart));
+        // the wheel over the board plays the game: towards the user a move on, away a move back
+        board.addMouseWheelListener(e -> {
+            if ((e.getModifiersEx() & java.awt.event.InputEvent.BUTTON1_DOWN_MASK) != 0) {
+                return; // a piece is in the hand
+            }
+            for (int i = Math.abs(e.getWheelRotation()); i > 0; i--) {
+                if (e.getWheelRotation() > 0) {
+                    goForward();
+                } else {
+                    goBack();
+                }
+            }
+        });
         navigation.add(button("<", t("nav.back.tip"), this::goBack));
         navigation.add(button(">", t("nav.forward.tip"), this::goForward));
         navigation.add(button(">|", t("nav.end.tip"), this::goToEnd));
@@ -223,12 +237,58 @@ public final class MainView extends JPanel {
         none.setEnabled(false);
         listArea.add(none, "none");
         listArea.add(databases, "tabs");
+        JLabel elsewhere = new JLabel(t("list.inWindows"), JLabel.CENTER);
+        elsewhere.setEnabled(false);
+        listArea.add(elsewhere, "windows");
         listArea.setPreferredSize(new Dimension(1100, 260));
         databases.putClientProperty("JTabbedPane.tabClosable", true);
         databases.putClientProperty("JTabbedPane.tabCloseToolTipText", t("action.db.close.tip"));
         databases.putClientProperty("JTabbedPane.tabCloseCallback",
-                (java.util.function.IntConsumer) index -> closeDatabase(open.get(index)));
+                (java.util.function.IntConsumer) index -> closeDatabase(tabAt(index)));
         databases.addChangeListener(e -> activeChanged());
+        databases.addMouseListener(new java.awt.event.MouseAdapter() {
+            private DatabaseTab pressed;
+
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                int index = databases.indexAtLocation(e.getX(), e.getY());
+                pressed = index < 0 ? null : tabAt(index);
+                menu(e);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                DatabaseTab tab = pressed;
+                pressed = null;
+                if (menu(e) || tab == null || !SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                // a tab dragged out of the tabs becomes a window where it was dropped
+                java.awt.Rectangle tabs = new java.awt.Rectangle(0, 0, databases.getWidth(), databases.getHeight());
+                tabs.grow(30, 30);
+                if (!tabs.contains(e.getPoint()) && open.contains(tab) && !tab.detached) {
+                    detach(tab, e.getLocationOnScreen());
+                }
+            }
+
+            private boolean menu(java.awt.event.MouseEvent e) {
+                int index = databases.indexAtLocation(e.getX(), e.getY());
+                if (!e.isPopupTrigger() || index < 0) {
+                    return false;
+                }
+                DatabaseTab tab = tabAt(index);
+                javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+                javax.swing.JMenuItem own = new javax.swing.JMenuItem(t("action.db.window"));
+                own.addActionListener(a -> detach(tab, null));
+                menu.add(own);
+                javax.swing.JMenuItem close = new javax.swing.JMenuItem(t("action.db.close.tip"));
+                close.addActionListener(a -> closeDatabase(tab));
+                menu.add(close);
+                menu.show(databases, e.getX(), e.getY());
+                pressed = null;
+                return true;
+            }
+        });
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, listArea);
         split.setResizeWeight(0.72);
         split.setBorder(null);
@@ -286,9 +346,11 @@ public final class MainView extends JPanel {
                 || MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
             return false;
         }
-        Window mine = window();
+        Window mine = SwingUtilities.getWindowAncestor(this);
+        Window its = target instanceof Window w ? w : SwingUtilities.getWindowAncestor(target);
+        // the main window, or a game list in a window of its own
         boolean inThisWindow = mine != null
-                ? target == mine || SwingUtilities.getWindowAncestor(target) == mine
+                ? its == mine || open.stream().anyMatch(tab -> tab.window != null && tab.window == its)
                 : SwingUtilities.isDescendingFrom(target, this);
         if (!inThisWindow) {
             return false;
@@ -348,11 +410,19 @@ public final class MainView extends JPanel {
     public void addNotify() {
         super.addNotify();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(replayKeys);
+        listenedTo = SwingUtilities.getWindowAncestor(this);
+        if (listenedTo != null) {
+            listenedTo.addWindowListener(mainWindow);
+        }
     }
 
     @Override
     public void removeNotify() {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(replayKeys);
+        if (listenedTo != null) {
+            listenedTo.removeWindowListener(mainWindow);
+            listenedTo = null;
+        }
         super.removeNotify();
     }
 
@@ -408,7 +478,8 @@ public final class MainView extends JPanel {
         Ribbon.Tab annotate = ribbon.tab(t("ribbon.annotate"));
         annotate.group(t("group.text"))
                 .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), () -> editComment(current))
-                .button(t("action.diagram"), Ribbon.Glyph.DIAGRAM, t("action.diagram.tip"), () -> toggleDiagram(current));
+                .button(t("action.diagram"), Ribbon.Glyph.DIAGRAM, t("action.diagram.tip"), () -> toggleDiagram(current))
+                .button(t("action.uncomment"), Ribbon.Glyph.UNCOMMENT, t("action.uncomment.tip"), this::removeComments);
         Ribbon.Group symbols = annotate.group(t("group.symbol"));
         for (int nag = 1; nag < GLYPHS.length; nag++) {
             int n = nag;
@@ -419,11 +490,14 @@ public final class MainView extends JPanel {
         annotate.group(t("group.variation"))
                 .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), () -> promote(current))
                 .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), () -> deleteMove(current));
+        annotate.group(t("group.analysis"))
+                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), this::annotateGame);
         // a tab of its own: the Home tab has no room left for it in a window of ordinary width
         Ribbon.Tab settings = ribbon.tab(t("ribbon.settings"));
         settings.group(t("group.appearance"))
                 .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
-                .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme);
+                .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme)
+                .button(t("action.font"), Ribbon.Glyph.FONT, t("action.font.tip"), this::chooseFontSize);
         settings.group(t("group.application"))
                 .button(t("action.update"), Ribbon.Glyph.UPDATE, t("action.update.tip"), () -> checkForUpdate(true))
                 .button(t("action.log"), Ribbon.Glyph.LOG, t("action.log.tip"), () -> CrashDialog.showLogFolder(window()))
@@ -696,14 +770,17 @@ public final class MainView extends JPanel {
 
     /** Shows the games with the position on the board in the list of the chosen database, if the user asked for that. */
     private void followBoard() {
-        DatabaseTab tab = active();
-        if (tab == null || loadingGame || !tab.games.followsBoard()) {
-            return;
-        }
-        String fen = current.board().toFen();
-        if (!samePosition(fen, tab.searchedPosition)) {
-            tab.searchedPosition = fen;
-            reloadList(tab);
+        DatabaseTab chosen = active();
+        for (DatabaseTab tab : List.copyOf(open)) {
+            // a list in a window of its own is to be seen all the time, one in a tab only when chosen
+            if ((tab != chosen && !tab.detached) || loadingGame || !tab.games.followsBoard()) {
+                continue;
+            }
+            String fen = current.board().toFen();
+            if (!samePosition(fen, tab.searchedPosition)) {
+                tab.searchedPosition = fen;
+                reloadList(tab);
+            }
         }
     }
 
@@ -814,9 +891,160 @@ public final class MainView extends JPanel {
 
     /** The database whose tab is chosen, or null when none is open. */
     private DatabaseTab active() {
+        if (front != null) {
+            return front;
+        }
         int i = databases.getSelectedIndex();
-        return i < 0 || i >= open.size() ? null : open.get(i);
+        if (i >= 0) {
+            return tabAt(i);
+        }
+        // no tabs are left: the commands of the main window act on a database in a window, the first of them
+        return open.stream().filter(tab -> tab.detached).findFirst().orElse(null);
     }
+
+    /**
+     * The database in a window of its own that the user works in, or null while they work in the
+     * main window: there the database of the chosen tab is the one that commands act on.
+     */
+    private DatabaseTab front;
+
+    private DatabaseTab tabAt(int index) {
+        Component list = databases.getComponentAt(index);
+        for (DatabaseTab tab : open) {
+            if (tab.games == list) {
+                return tab;
+            }
+        }
+        throw new IllegalStateException("a tab without a database");
+    }
+
+    /** Which of the three faces the place of the game lists shows: no database, the tabs, or a note that all are in windows. */
+    private void showListArea() {
+        listCards.show(listArea, open.isEmpty() ? "none" : databases.getTabCount() == 0 ? "windows" : "tabs");
+    }
+
+    /** Whether the database in the directory has a window of its own. */
+    public boolean isDetached(Path dir) {
+        return open.stream().anyMatch(tab -> tab.isAt(dir) && tab.detached);
+    }
+
+    /** Moves the game list of the database in the directory into a window of its own; false if it is not open. */
+    public boolean detach(Path dir) {
+        for (DatabaseTab tab : open) {
+            if (tab.isAt(dir)) {
+                detach(tab, null);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Brings the game list of the database in the directory back among the tabs; false if it is not open. */
+    boolean attach(Path dir) {
+        for (DatabaseTab tab : open) {
+            if (tab.isAt(dir)) {
+                attach(tab);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Moves the game list of a database out of the tabs into a window of its own. The board stays
+     * the one of the main window: a game opened from the list is shown there.
+     *
+     * @param where the place on the screen for the middle of the window's title, or null for one by the main window
+     */
+    private void detach(DatabaseTab tab, java.awt.Point where) {
+        if (tab.detached || !open.contains(tab)) {
+            return;
+        }
+        Dimension size = new Dimension(Math.max(700, tab.games.getWidth()), Math.max(320, tab.games.getHeight() + 40));
+        databases.remove(tab.games);
+        tab.detached = true;
+        front = tab; // as if its window had come to the front, which it does where there are windows
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            Window main = window();
+            javax.swing.JFrame frame = new javax.swing.JFrame(tab.name() + " \u2013 OpenChessDB");
+            if (main != null) {
+                frame.setIconImages(main.getIconImages());
+            }
+            frame.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+            frame.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowClosing(java.awt.event.WindowEvent e) {
+                    attach(tab); // closing the window does not close the database
+                }
+
+                @Override
+                public void windowActivated(java.awt.event.WindowEvent e) {
+                    if (tab.detached && front != tab) {
+                        front = tab;
+                        activeChanged();
+                    }
+                }
+            });
+            frame.setContentPane(tab.games);
+            frame.setSize(size);
+            if (where != null) {
+                frame.setLocation(where.x - size.width / 2, where.y - 12);
+            } else {
+                frame.setLocationRelativeTo(main);
+            }
+            tab.window = frame;
+            frame.setVisible(true);
+        }
+        showListArea();
+        activeChanged();
+    }
+
+    /** Brings a game list that has a window of its own back among the tabs, and chooses its tab. */
+    private void attach(DatabaseTab tab) {
+        if (!tab.detached) {
+            return;
+        }
+        leaveWindow(tab);
+        int at = 0; // among the tabs in the order the databases were opened in
+        for (DatabaseTab other : open) {
+            if (other == tab) {
+                break;
+            }
+            if (!other.detached) {
+                at++;
+            }
+        }
+        databases.insertTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString(), at);
+        front = null; // the list that came back is the one to work with, until another window comes to the front
+        databases.setSelectedIndex(at);
+        showListArea();
+        activeChanged();
+    }
+
+    /** Takes the game list out of its window and closes the window. */
+    private void leaveWindow(DatabaseTab tab) {
+        tab.detached = false;
+        if (front == tab) {
+            front = null;
+        }
+        if (tab.window != null) {
+            tab.window.setContentPane(new JPanel());
+            tab.window.dispose();
+            tab.window = null;
+        }
+    }
+
+    /** The main window came to the front: commands act on the database of the chosen tab again. */
+    private final java.awt.event.WindowListener mainWindow = new java.awt.event.WindowAdapter() {
+        @Override
+        public void windowActivated(java.awt.event.WindowEvent e) {
+            if (front != null) {
+                front = null;
+                activeChanged();
+            }
+        }
+    };
+    private Window listenedTo;
 
     NotationPane notation() {
         return notation;
@@ -941,6 +1169,176 @@ public final class MainView extends JPanel {
         if (i >= 0 && i < alternatives.size()) {
             select(alternatives.get(i));
         }
+    }
+
+    /** Asks, and then takes all comments and symbols out of the game - and the variations, if the user says so. */
+    private void removeComments() {
+        javax.swing.JCheckBox variations = new javax.swing.JCheckBox(t("uncomment.variations"));
+        if (JOptionPane.showConfirmDialog(window(), new Object[] {t("uncomment.ask"), variations}, t("action.uncomment"),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) {
+            removeComments(variations.isSelected());
+        }
+    }
+
+    void removeComments(boolean variations) {
+        if (variations) {
+            while (!tree.isMainLine(current)) {
+                current = current.parent();
+            }
+            tree.strip();
+        } else {
+            tree.clearComments();
+        }
+        changed();
+    }
+
+    // --- comments by an engine ---
+
+    /** Asks which engine is to comment the game and how, has it look at every move, and writes its notes into the game. */
+    private void annotateGame() {
+        if (tree.root().next() == null) {
+            JOptionPane.showMessageDialog(window(), t("annotate.noMoves"), t("action.annotate"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        List<EngineConfig> engines = EngineList.load();
+        if (engines.isEmpty()) {
+            JOptionPane.showMessageDialog(window(), t("engines.none"), t("action.annotate"), JOptionPane.INFORMATION_MESSAGE);
+            EngineDialog.show(window());
+            engines = EngineList.load();
+            if (engines.isEmpty()) {
+                return;
+            }
+        }
+        JComboBox<EngineConfig> engine = new JComboBox<>(engines.toArray(EngineConfig[]::new));
+        javax.swing.JSpinner seconds = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(annotationSeconds(), 0.1, 120.0, 0.5));
+        javax.swing.JCheckBox white = new javax.swing.JCheckBox(t("annotate.white"), true);
+        javax.swing.JCheckBox black = new javax.swing.JCheckBox(t("annotate.black"), true);
+        javax.swing.JCheckBox clear = new javax.swing.JCheckBox(t("annotate.clear"));
+        int positions = Annotator.mainLine(tree).boards().size();
+        JLabel takes = new JLabel(" ");
+        Runnable estimate = () -> takes.setText(t("annotate.takes", Math.max(1, Math.round(positions * (Double) seconds.getValue() / 60))));
+        seconds.addChangeListener(e -> estimate.run());
+        estimate.run();
+        JPanel time = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        time.add(new JLabel(t("annotate.seconds")));
+        time.add(seconds);
+        JPanel which = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        which.add(new JLabel(t("annotate.engine")));
+        which.add(engine);
+        JPanel p = new JPanel();
+        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
+        for (javax.swing.JComponent c : new javax.swing.JComponent[] {which, time, takes, white, black, clear}) {
+            c.setAlignmentX(Component.LEFT_ALIGNMENT);
+            p.add(c);
+            p.add(javax.swing.Box.createVerticalStrut(6));
+        }
+        if (JOptionPane.showConfirmDialog(window(), p, t("action.annotate"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                != JOptionPane.OK_OPTION || !(white.isSelected() || black.isSelected())) {
+            return;
+        }
+        EngineConfig config = (EngineConfig) engine.getSelectedItem();
+        double perMove = (Double) seconds.getValue();
+        try {
+            java.util.prefs.Preferences.userRoot().node("cz/technecium/openchessdb").putDouble("annotate.seconds", perMove);
+        } catch (RuntimeException e) {
+            // asked again next time
+        }
+        Annotator.Line line = Annotator.mainLine(tree);
+
+        JDialog dialog = new JDialog(window(), t("action.annotate"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        JProgressBar bar = new JProgressBar(0, line.boards().size());
+        JLabel state = new JLabel(t("annotate.starting", config.name()));
+        JButton cancel = new JButton(t("annotate.cancel"));
+        JPanel content = new JPanel(new BorderLayout(0, 8));
+        content.setBorder(BorderFactory.createEmptyBorder(14, 16, 12, 16));
+        content.add(state, BorderLayout.NORTH);
+        content.add(bar, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+        buttons.add(cancel);
+        content.add(buttons, BorderLayout.SOUTH);
+        dialog.setContentPane(content);
+        dialog.setSize(420, 140);
+        dialog.setLocationRelativeTo(window());
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+
+        Object[] outcome = new Object[1]; // the notes, or what went wrong; null if the user gave up
+        boolean[] cancelled = {false};
+        Thread worker = new Thread(() -> {
+            Object result;
+            try {
+                result = annotations(line, List.of(config.path()), config.threads(), config.hashMb(), Math.round(perMove * 1000),
+                        white.isSelected(), black.isSelected(), (done, of) -> SwingUtilities.invokeLater(() -> {
+                            bar.setValue(done);
+                            state.setText(t("annotate.progress", done, of));
+                        }));
+            } catch (InterruptedException e) {
+                result = null;
+            } catch (Throwable e) { // whatever it is, the dialog has to close
+                result = cancelled[0] ? null : e; // an engine stopped while starting says so with an error
+            }
+            Object found = result;
+            SwingUtilities.invokeLater(() -> {
+                outcome[0] = found;
+                dialog.dispose();
+            });
+        }, "annotator");
+        worker.setDaemon(true);
+        cancel.addActionListener(e -> {
+            cancelled[0] = true;
+            worker.interrupt();
+        });
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                cancelled[0] = true;
+                worker.interrupt();
+            }
+        });
+        worker.start();
+        dialog.setVisible(true); // until the worker is done
+
+        if (outcome[0] instanceof Annotator.Result result) {
+            annotated(result, clear.isSelected());
+        } else if (outcome[0] instanceof Throwable e) {
+            error(t("annotate.failed"), e);
+        }
+    }
+
+    private static double annotationSeconds() {
+        try {
+            double seconds = java.util.prefs.Preferences.userRoot().node("cz/technecium/openchessdb").getDouble("annotate.seconds", 1.0);
+            return seconds >= 0.1 && seconds <= 120 ? seconds : 1.0;
+        } catch (RuntimeException e) {
+            return 1.0;
+        }
+    }
+
+    /**
+     * Has an engine look at every position of the line and turns what it finds into notes.
+     *
+     * @param command the engine: the program and its arguments
+     * @param millis  how long the engine looks at each position
+     */
+    static Annotator.Result annotations(Annotator.Line line, List<String> command, int threads, int hashMb, long millis,
+            boolean white, boolean black, Annotator.Progress progress) throws IOException, InterruptedException {
+        try (cz.technecium.openchessdb.analysis.EngineEvaluator evaluator =
+                cz.technecium.openchessdb.analysis.EngineEvaluator.start(command, threads, hashMb, millis)) {
+            return Annotator.comment(line, Annotator.evaluate(line, evaluator, progress),
+                    new Annotator.Options(white, black, evaluator.name(), millis / 1000.0));
+        }
+    }
+
+    /** Writes an engine's notes into the game in the editor. */
+    void annotated(Annotator.Result result, boolean clear) {
+        while (!tree.isMainLine(current)) {
+            current = current.parent(); // the variations may go, and the notes are about the main line
+        }
+        if (clear) {
+            tree.strip();
+        }
+        Annotator.apply(tree, result);
+        changed();
+        status.setText(t("annotate.done", result.notes().size()));
     }
 
     private void editComment(MoveNode node) {
@@ -1316,7 +1714,13 @@ public final class MainView extends JPanel {
                     SourceList.save(sources);
                     tab.label = named.toString();
                     if (shown) {
-                        databases.setTitleAt(open.indexOf(tab), tab.name());
+                        if (tab.detached) {
+                            if (tab.window != null) {
+                                tab.window.setTitle(tab.name() + " \u2013 OpenChessDB");
+                            }
+                        } else {
+                            databases.setTitleAt(databases.indexOfComponent(tab.games), tab.name());
+                        }
                     }
                 }
                 if (shown) {
@@ -1392,9 +1796,22 @@ public final class MainView extends JPanel {
 
     /** Chooses the tab of the database in the directory; false if that database is not open. */
     public boolean select(Path dir) {
-        for (int i = 0; i < open.size(); i++) {
-            if (open.get(i).isAt(dir)) {
-                databases.setSelectedIndex(i);
+        for (DatabaseTab tab : open) {
+            if (tab.isAt(dir)) {
+                if (tab.detached) {
+                    front = tab;
+                    if (tab.window != null) {
+                        tab.window.toFront();
+                    }
+                    activeChanged();
+                } else {
+                    front = null;
+                    if (databases.getSelectedComponent() == tab.games) {
+                        activeChanged();
+                    } else {
+                        databases.setSelectedComponent(tab.games);
+                    }
+                }
                 return true;
             }
         }
@@ -1441,8 +1858,9 @@ public final class MainView extends JPanel {
         open.add(tab);
         LOG.info("Opened database {} with {} games", tab.path(), tab.db.gameCount());
         databases.addTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString());
-        databases.setSelectedIndex(open.size() - 1);
-        listCards.show(listArea, "tabs");
+        front = null;
+        databases.setSelectedComponent(tab.games);
+        showListArea();
         reloadList(tab);
         activeChanged();
     }
@@ -1499,15 +1917,17 @@ public final class MainView extends JPanel {
             running.cancel(); // it finds the database closed and ends
         }
         LOG.info("Closing database {}", tab.path());
-        databases.removeTabAt(index);
+        if (tab.detached) {
+            leaveWindow(tab);
+        } else {
+            databases.remove(tab.games);
+        }
         try {
             tab.db.close();
         } catch (IOException | RuntimeException e) {
             error(t("error.dbClose"), e);
         }
-        if (open.isEmpty()) {
-            listCards.show(listArea, "none");
-        }
+        showListArea();
         activeChanged();
     }
 
@@ -1676,6 +2096,34 @@ public final class MainView extends JPanel {
         // Existing components keep their texts, so the window is rebuilt - and the game reloaded.
         if (!picked.equals(Texts.language()) && confirmLeavingGame()) {
             Texts.saveLanguage(picked);
+            languageListener.run();
+        }
+    }
+
+    static String nameOf(cz.technecium.openchessdb.FontSize size) {
+        return switch (size) {
+            case SMALL -> t("font.small");
+            case NORMAL -> t("font.normal");
+            case LARGE -> t("font.large");
+            case LARGER -> t("font.larger");
+            case LARGEST -> t("font.largest");
+        };
+    }
+
+    private void chooseFontSize() {
+        cz.technecium.openchessdb.FontSize[] sizes = cz.technecium.openchessdb.FontSize.values();
+        String[] names = java.util.Arrays.stream(sizes).map(MainView::nameOf).toArray(String[]::new);
+        Object chosen = JOptionPane.showInputDialog(window(), t("font.choose"), t("action.font"),
+                JOptionPane.PLAIN_MESSAGE, null, names, nameOf(cz.technecium.openchessdb.FontSize.current()));
+        if (chosen == null) {
+            return;
+        }
+        cz.technecium.openchessdb.FontSize picked = sizes[java.util.Arrays.asList(names).indexOf(chosen)];
+        // Existing components keep the fonts and sizes they worked out, so the window is rebuilt - and the game reloaded.
+        if (picked != cz.technecium.openchessdb.FontSize.current() && confirmLeavingGame()) {
+            cz.technecium.openchessdb.FontSize.save(picked);
+            cz.technecium.openchessdb.FontSize.apply(picked);
+            Theme.apply(Theme.current());
             languageListener.run();
         }
     }
@@ -2121,7 +2569,8 @@ public final class MainView extends JPanel {
     }
 
     private Window window() {
-        return SwingUtilities.getWindowAncestor(this);
+        // a question asked from a game list in a window of its own belongs to that window
+        return front != null && front.window != null && front.window.isActive() ? front.window : SwingUtilities.getWindowAncestor(this);
     }
 
     private void error(String what, Throwable e) {

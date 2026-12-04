@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE
     }
 
     Ribbon() {
@@ -239,6 +239,21 @@ final class Ribbon extends JTabbedPane {
                     g.draw(new Line2D.Double(7, 8.5, 17, 8.5));
                     g.draw(new Line2D.Double(7, 11.5, 14, 11.5));
                 }
+                case ANNOTATE -> { // a comment that says "!"
+                    g.draw(new RoundRectangle2D.Double(3, 4, 18, 12, 4, 4));
+                    g.draw(path(8, 16, 8, 20, 12, 16));
+                    g.setColor(ACCENT);
+                    g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                    g.draw(new Line2D.Double(12, 6.8, 12, 10.4));
+                    g.draw(new Line2D.Double(12, 13.3, 12, 13.4));
+                }
+                case UNCOMMENT -> { // a comment crossed out
+                    g.draw(new RoundRectangle2D.Double(3, 4, 18, 12, 4, 4));
+                    g.draw(path(8, 16, 8, 20, 12, 16));
+                    g.setColor(WARN);
+                    g.draw(new Line2D.Double(9, 7, 15, 13));
+                    g.draw(new Line2D.Double(15, 7, 9, 13));
+                }
                 case PROMOTE -> {
                     g.setColor(ACCENT);
                     g.draw(new Line2D.Double(12, 20, 12, 5));
@@ -265,6 +280,12 @@ final class Ribbon extends JTabbedPane {
                     g.setColor(ACCENT);
                     g.draw(new Line2D.Double(12, 16, 12, 9));
                     g.draw(path(9, 11.5, 12, 8.5, 15, 11.5));
+                }
+                case FONT -> { // a small letter A and a large one
+                    g.draw(path(3, 20, 6.5, 11, 10, 20));
+                    g.draw(new Line2D.Double(4.4, 16.5, 8.6, 16.5));
+                    g.draw(path(10.5, 20, 15.5, 4.5, 20.5, 20));
+                    g.draw(new Line2D.Double(12.3, 14.5, 18.7, 14.5));
                 }
                 case LANGUAGE -> { // a globe
                     g.draw(new Ellipse2D.Double(4, 4, 16, 16));

@@ -2,6 +2,27 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.4.0 – 2026-12-04
+
+- **Automatic comments**: *Annotate → Auto-comment* has an engine look at every move of the game
+  and writes what it finds into the notation, in the language of the application: `?!`, `?` and
+  `??` at the moves that give something away, with a sentence on what they lose ("Loses the
+  exchange after 29.Nd4.", "Misses mate in 3.", "Lets the win slip; the position is level now.")
+  and the better move with its line as a variation; `!` at only moves and sacrifices; and a note
+  at the end on how precisely each side played. You choose the engine, the time per move and
+  whose moves to comment.
+- **Remove comments**: *Annotate → Remove comments* (in the *Text* group) takes all comments and symbols out of the
+  game, and the variations too if you say so.
+- **A game list in a window of its own**: drag the tab of a database out of the tabs, or right-click
+  it and choose *Open in a window of its own*, and its game list becomes a separate window - to
+  see two databases at once, or to put a list on a second screen. The board stays the one of the
+  main window: a game opened from the list is shown there. Closing the window brings the list
+  back among the tabs.
+- **Font size**: *Settings → Font size* offers five sizes of the letters, from small to half as
+  large again as normal; lists, buttons and spacing grow with them.
+- **Mouse wheel**: turning the wheel over the board plays the game - towards you a move forward
+  along the main line, away from you a move back.
+
 ## 1.3.0 – 2026-12-04
 
 - **Import of ChessBase databases**: *Import* now also takes a database in ChessBase's classic

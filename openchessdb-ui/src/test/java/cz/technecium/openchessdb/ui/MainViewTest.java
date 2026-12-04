@@ -76,6 +76,12 @@ class MainViewTest {
                 1, false, drag ? MouseEvent.NOBUTTON : MouseEvent.BUTTON1));
     }
 
+    private void wheel(int notches) {
+        BoardPanel board = view.board();
+        board.dispatchEvent(new java.awt.event.MouseWheelEvent(board, java.awt.event.MouseEvent.MOUSE_WHEEL, 0, 0, 10, 10, 0, false,
+                java.awt.event.MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, notches));
+    }
+
     private void drag(String from, String to) {
         mouse(MouseEvent.MOUSE_PRESSED, center(from));
         mouse(MouseEvent.MOUSE_DRAGGED, center(to));
@@ -105,6 +111,12 @@ class MainViewTest {
 
         view.goBack();
         view.goBack();
+        assertEquals("e4", view.current().san());
+        wheel(1); // the wheel over the board plays the main line
+        assertEquals("e5", view.current().san());
+        wheel(2);
+        assertEquals("Nf3", view.current().san(), "and stops at its end");
+        wheel(-2);
         assertEquals("e4", view.current().san());
         drag("c7", "c5"); // the game already continues with 1...e5: this becomes a variation
         drag("g1", "f3");
@@ -885,6 +897,54 @@ class MainViewTest {
         }
     }
 
+    @Test
+    void anEngineCommentsTheGame() throws Exception {
+        view.openGame(0);
+        cz.technecium.openchessdb.analysis.Annotator.Line line = cz.technecium.openchessdb.analysis.Annotator.mainLine(view.tree());
+        int[] seen = {0};
+        cz.technecium.openchessdb.analysis.Annotator.Result result = MainView.annotations(line,
+                cz.technecium.openchessdb.engine.FakeEngine.command(), 1, 16, 120, true, true, (done, of) -> seen[0] = done);
+        assertEquals(line.boards().size(), seen[0]);
+        assertFalse(view.isDirty());
+        view.annotated(result, true);
+        assertTrue(view.isDirty(), "the comments are a change to the game");
+        assertTrue(movetext().contains("{Analysis: FakeFish 1.0, 0.12 s per move."), movetext());
+
+        view.removeComments(false);
+        assertFalse(movetext().contains("{"), movetext());
+        assertFalse(movetext().matches(".*[!?$].*"), movetext());
+        view.removeComments(true);
+        assertFalse(movetext().contains("("), movetext());
+    }
+
+    @Test
+    void lettersComeInSeveralSizes() {
+        cz.technecium.openchessdb.Theme light = cz.technecium.openchessdb.Theme.LIGHT;
+        try {
+            cz.technecium.openchessdb.FontSize.apply(cz.technecium.openchessdb.FontSize.NORMAL);
+            cz.technecium.openchessdb.Theme.apply(light);
+            int normal = new javax.swing.JLabel("x").getFont().getSize();
+            int previous = 0;
+            for (cz.technecium.openchessdb.FontSize size : cz.technecium.openchessdb.FontSize.values()) {
+                cz.technecium.openchessdb.FontSize.apply(size);
+                cz.technecium.openchessdb.Theme.apply(light);
+                int now = new javax.swing.JLabel("x").getFont().getSize();
+                assertTrue(now > previous, size + " is larger than the size before it: " + now + " after " + previous);
+                assertEquals(now, new javax.swing.JTable().getFont().getSize(), "lists follow");
+                assertFalse(MainView.nameOf(size).isEmpty());
+                previous = now;
+            }
+            assertTrue(previous >= normal * 1.4, "the largest is half as large again: " + previous + " to " + normal);
+            MainView large = new MainView(); // a window built at that size
+            assertTrue(large.getPreferredSize().height > view.getPreferredSize().height);
+            large.removeNotify();
+        } finally {
+            cz.technecium.openchessdb.FontSize.apply(cz.technecium.openchessdb.FontSize.NORMAL);
+            cz.technecium.openchessdb.Theme.apply(light);
+            view.themeChanged();
+        }
+    }
+
     private void switchToDarkAndBack() throws Exception {
         cz.technecium.openchessdb.Theme.apply(cz.technecium.openchessdb.Theme.LIGHT);
         view.themeChanged();
@@ -1191,6 +1251,41 @@ class MainViewTest {
             cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.ENGLISH);
         }
         assertEquals("Cancel", javax.swing.UIManager.get("OptionPane.cancelButtonText"));
+    }
+
+    @Test
+    void gameListMovesIntoAWindowOfItsOwnAndBack() throws Exception {
+        Path other = tmp.resolve("other.tby");
+        ChessDatabase.create(other).close();
+        view.openDatabase(other);
+        assertTrue(view.select(dir));
+
+        assertTrue(view.detach(dir));
+        assertTrue(view.isDetached(dir));
+        assertEquals(1, view.databaseTabs().getTabCount());
+        assertEquals("other.tby", view.databaseTabs().getTitleAt(0));
+        assertEquals(dir, view.databasePath(), "the database in the window that came to the front is the one worked with");
+        assertEquals(java.util.List.of(dir, other), view.databasePaths());
+        view.openGame(0);
+        assertEquals(0, view.gameId(), "a game from the list in the window opens on the board");
+
+        assertTrue(view.select(other));
+        assertEquals(other, view.databasePath());
+        assertTrue(view.detach(other));
+        assertEquals(0, view.databaseTabs().getTabCount());
+        assertEquals(other, view.databasePath());
+
+        assertTrue(view.attach(dir));
+        assertFalse(view.isDetached(dir));
+        assertEquals(1, view.databaseTabs().getTabCount());
+        assertEquals(dir, view.databasePath(), "a list that came back has its tab chosen");
+        assertTrue(view.attach(other));
+        assertEquals("other.tby", view.databaseTabs().getTitleAt(1), "the tabs keep the order the databases were opened in");
+
+        assertTrue(view.detach(other));
+        view.closeDatabase();
+        assertEquals(0, view.databaseTabs().getTabCount());
+        assertNull(view.databasePath());
     }
 
     @Test
