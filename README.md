@@ -37,6 +37,9 @@ Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)
   (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
 - **PGN in and out.** Import PGN files of any size; export a whole database, a search result or
   just the selected games.
+- **ChessBase databases.** *Import* also reads a database in ChessBase's classic format: choose
+  its `.cbh` file, or the `.cbv` archive it was packed into, and the games come over with their
+  variations, comments and move symbols.
 - **Your games from Lichess and Chess.com.** Name a player and OpenChessDB downloads their games
   into a database of its own; later downloads fetch only what is new. Copy the games you want to
   keep into your own database.
@@ -44,6 +47,8 @@ Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)
   the games its organisers publish, whether they attach a file per round or one that grows.
 - **Opening tree.** A tab beside the notation shows what masters played in the position on the
   board, how those games ended and the best-known of them, from the opening explorer of Lichess.
+- **Endgame tablebase.** With seven men or fewer on the board, a *Tablebase* tab appears and shows
+  every move and who wins after it with perfect play, from the Syzygy tablebase of Lichess.
 - **Chess960.** Games of Fischer random chess are imported, stored, searched and replayed like any
   others; start a new one from any of the 960 positions and let the engines analyse it.
 - **Printing.** Print the game on the board or the games selected in the list the way chess books
@@ -139,7 +144,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.2.1.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.3.0.jar [database.tby]
 ```
 
 ## A short tour
@@ -152,7 +157,9 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.2.1.jar [database.tby]
    and the list keeps to the position on the board while you make or replay moves.
 4. **Opening tree**: the *Opening tree* tab beside the notation lists the moves masters played in
    the position on the board. Double-click a move to play it, or a game to open it. Selected games go onto the
-   clipboard with Ctrl+C or into an open database from the right-click menu.
+   clipboard with Ctrl+C or into an open database from the right-click menu. Once at most seven
+   men are left (and nobody may castle), a *Tablebase* tab appears next to it: each move
+   with its result, the moves to mate and DTZ (half-moves to the next capture or pawn move).
 5. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
 6. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com and of team
@@ -218,16 +225,25 @@ docs/        the website (GitHub Pages) and the images for this page
 - Null moves (`Z0`, `--`) are not supported: a game with one in its main line is not imported, a
   variation is cut at it.
 - Position search covers the main line of a game, not its variations.
+- Of ChessBase databases, the classic format is read, and only read: a `.cbh` file with its
+  `.cbg`, `.cba`, `.cbp`, `.cbt` files beside it, or all of them packed in a `.cbv` archive. Not
+  read: the newer `.2cbh` format, archives protected by a password (`.cbz`), coloured arrows and
+  squares, clock times and engine evaluations, training questions, pictures and sounds, and the
+  texts between the games. A line with a null move is cut at it. Names and comments
+  that are not UTF-8 are read in the code page chosen as *Encoding* in the import dialog
+  (windows-1250 for Czech; UTF-8 there stands for western Europe).
 - A database can be open in one process at a time.
 - Of the games downloaded from Lichess and Chess.com, those of other variants than chess and
   Chess960 (Crazyhouse, Atomic, Three-check …) are left out.
 
 ## What OpenChessDB sends over the network
 
-Nothing, unless you download games under *Sources* or look at the *Opening tree*. For a download it asks lichess.org or api.chess.com for
+When it starts, at most once a day, OpenChessDB asks GitHub (api.github.com) for the number of the
+latest release, to tell you about a newer version; it sends its own name and version and nothing
+else, and *Settings → Updates* switches it off. Apart from that it sends nothing, unless you download games under *Sources* or look at the *Opening tree* or the *Tablebase*. For a download it asks lichess.org or api.chess.com for
 the public games of the user name you entered, or reads the pages and PGN files of the competition
 you chose from www.chess.cz, and tells the server its own name and version. While the *Opening tree* tab is showing - and
-only then - the position on the board is sent to the opening explorer of Lichess. The
+only then - the position on the board is sent to the opening explorer of Lichess; likewise to its endgame tablebase while the *Tablebase* tab is showing. The
 downloaded games are kept in the data folder of the application (`%LOCALAPPDATA%\OpenChessDB\sources`,
 `~/Library/Application Support/OpenChessDB/sources`, `~/.local/share/openchessdb/sources`).
 

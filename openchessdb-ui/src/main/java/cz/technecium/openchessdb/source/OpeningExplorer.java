@@ -107,7 +107,7 @@ public final class OpeningExplorer {
         return new Position(Json.number(json, "white"), Json.number(json, "draws"), Json.number(json, "black"), name, moves, games);
     }
 
-    private static String get(String address, String accept, String version) throws IOException {
+    static String get(String address, String accept, String version) throws IOException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(address)).timeout(Duration.ofSeconds(30))
                 .header("User-Agent", version == null ? "OpenChessDB" : "OpenChessDB/" + version)
                 .header("Accept", accept).GET().build();

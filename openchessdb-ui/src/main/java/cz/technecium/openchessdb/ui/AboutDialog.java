@@ -24,9 +24,31 @@ public final class AboutDialog {
         JOptionPane.showMessageDialog(owner, content(), t("about.title"), JOptionPane.PLAIN_MESSAGE);
     }
 
-    /** The application's version from the jar it runs from, or null when it does not run from a jar. */
+    private static final String VERSION = readVersion();
+
+    /**
+     * The application's version: from the jar it runs from or, started from classes that are in no
+     * jar, from what the build wrote down. Null when neither says.
+     */
     public static String version() {
-        return AboutDialog.class.getPackage().getImplementationVersion();
+        return VERSION;
+    }
+
+    private static String readVersion() {
+        String version = AboutDialog.class.getPackage().getImplementationVersion();
+        if (version == null) {
+            try (java.io.InputStream in = AboutDialog.class.getResourceAsStream("/cz/technecium/openchessdb/version.properties")) {
+                if (in != null) {
+                    java.util.Properties written = new java.util.Properties();
+                    written.load(in);
+                    version = written.getProperty("version");
+                }
+            } catch (java.io.IOException e) {
+                // then the version is not known
+            }
+        }
+        // classes built without the build's help carry the placeholder still
+        return version == null || !version.matches("\\d[\\w.\\-]*") ? null : version;
     }
 
     static JPanel content() {

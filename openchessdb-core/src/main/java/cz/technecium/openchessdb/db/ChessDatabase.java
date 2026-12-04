@@ -179,6 +179,59 @@ public final class ChessDatabase implements AutoCloseable {
     }
 
     /**
+     * Imports all games of a packed ChessBase database, a {@code .cbv} archive: the files of the
+     * database are unpacked into a temporary directory, imported as {@link #importCbh} does, and
+     * removed again.
+     *
+     * @throws IOException if the archive cannot be unpacked - one protected by a password cannot - or holds no database in the classic format
+     */
+    public synchronized ImportResult importCbv(Path cbvFile, Charset codePage, ImportListener listener) throws IOException {
+        checkOpen();
+        Path directory = Files.createTempDirectory("openchessdb-cbv");
+        try {
+            return importCbh(cz.technecium.openchessdb.db.cbh.CbvArchive.unpackDatabase(cbvFile, directory), codePage, listener);
+        } finally {
+            // what cannot be removed is left to the system's own cleaning: the import is what counts
+            try (java.util.stream.Stream<Path> files = Files.list(directory)) {
+                for (Path file : files.toList()) {
+                    Files.deleteIfExists(file);
+                }
+                Files.deleteIfExists(directory);
+            } catch (IOException | RuntimeException e) {
+                directory.toFile().deleteOnExit();
+            }
+        }
+    }
+
+    /**
+     * Imports all games of a database in ChessBase's classic format, given by its {@code .cbh} file:
+     * the game data, the moves with their variations, text comments and move symbols. Texts between
+     * the games and deleted games are left out; a game that cannot be read is counted as rejected.
+     * Null moves, which this format does not have, end the line they stand in; the games that had
+     * one are counted among those with variations cut short.
+     *
+     * @param codePage how to read names and comments that are not UTF-8: the Windows code page of the
+     *                 computer the database was written on (windows-1252 in western Europe, windows-1250 for Czech)
+     * @param listener progress callbacks, or null
+     * @throws IOException if the files of the database cannot be read
+     */
+    public synchronized ImportResult importCbh(Path cbhFile, Charset codePage, ImportListener listener) throws IOException {
+        checkOpen();
+        try (cz.technecium.openchessdb.db.cbh.CbhDatabase source = cz.technecium.openchessdb.db.cbh.CbhDatabase.open(cbhFile, codePage)) {
+            cz.technecium.openchessdb.db.cbh.CbhDatabase.Progress progress = new cz.technecium.openchessdb.db.cbh.CbhDatabase.Progress();
+            ImportResult r;
+            try (Reader reader = source.pgnReader(progress)) {
+                r = importPgn(reader, listener);
+            }
+            List<String> errors = new java.util.ArrayList<>(progress.errors());
+            errors.addAll(r.errors());
+            // a line that ended at a null move was cut short as well
+            return new ImportResult(r.imported(), r.rejected() + progress.failed(), r.gamesWithTruncatedVariations() + progress.withNullMoves(),
+                    List.copyOf(errors));
+        }
+    }
+
+    /**
      * Adds one game given as PGN text (tags and movetext) and returns its id.
      *
      * @throws InvalidGameException if the text holds no game, or the game has an illegal move or a bad start position

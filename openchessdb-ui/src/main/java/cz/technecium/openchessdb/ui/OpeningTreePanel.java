@@ -5,7 +5,9 @@ import static cz.technecium.openchessdb.Texts.t;
 import cz.technecium.openchessdb.Texts;
 import cz.technecium.openchessdb.db.chess.Board;
 import cz.technecium.openchessdb.source.OpeningExplorer;
+import cz.technecium.openchessdb.source.Tablebase;
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Graphics;
@@ -34,6 +36,8 @@ import javax.swing.table.TableCellRenderer;
 /**
  * The opening tree: for the position on the board, the moves masters played in it and how those
  * games ended, from the opening explorer of Lichess, and the best-known games with the position.
+ * Made for the endgame tablebase instead, it is the tab that shows, once at most seven men are left
+ * and nobody may castle, every move that can be played and how the game ends after it with perfect play.
  * It asks the server only while it is shown, and not for every position that is passed in a hurry.
  */
 final class OpeningTreePanel extends JPanel {
@@ -47,12 +51,17 @@ final class OpeningTreePanel extends JPanel {
     private final GameModel games = new GameModel();
     private final JTable moveTable = new JTable(moves);
     private final JTable gameTable = new JTable(games);
+    private final EndModel ends = new EndModel();
+    private final JTable endTable = new JTable(ends);
+    /** Either the tree with its games, or the tablebase. */
+    private final CardLayout cards = new CardLayout();
+    private final JPanel center = new JPanel(cards);
     private final Timer delay = new Timer(250, e -> ask());
-    private final Map<String, OpeningExplorer.Position> remembered = new LinkedHashMap<>(64, 0.75f, true) {
+    private final Map<String, Object> remembered = new LinkedHashMap<>(64, 0.75f, true) {
         private static final long serialVersionUID = 1L;
 
         @Override
-        protected boolean removeEldestEntry(Map.Entry<String, OpeningExplorer.Position> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<String, Object> eldest) {
             return size() > REMEMBERED;
         }
     };
@@ -71,12 +80,20 @@ final class OpeningTreePanel extends JPanel {
     private int asked;
     private boolean loading;
     private long pauseUntil;
+    /** Whether this is the tab of the endgame tablebase rather than the one of the opening tree. */
+    private final boolean tablebase;
 
     OpeningTreePanel() {
+        this(false);
+    }
+
+    /** @param tablebase true for the tab of the endgame tablebase, false for the opening tree */
+    OpeningTreePanel(boolean tablebase) {
         super(new BorderLayout());
+        this.tablebase = tablebase;
         delay.setRepeats(false);
         title.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
-        for (JTable table : new JTable[] {moveTable, gameTable}) {
+        for (JTable table : new JTable[] {moveTable, gameTable, endTable}) {
             table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
             table.setFillsViewportHeight(true);
             table.setShowGrid(false);
@@ -96,6 +113,24 @@ final class OpeningTreePanel extends JPanel {
         for (int i = 0; i < gameWidths.length; i++) {
             gameTable.getColumnModel().getColumn(i).setPreferredWidth(gameWidths[i]);
         }
+        endTable.setRowHeight(endTable.getRowHeight() + 4);
+        endTable.getColumnModel().getColumn(1).setCellRenderer(new OutcomeText());
+        endTable.getColumnModel().getColumn(2).setCellRenderer(right);
+        endTable.getColumnModel().getColumn(3).setCellRenderer(right);
+        int[] endWidths = {70, 330, 70, 50};
+        for (int i = 0; i < endWidths.length; i++) {
+            endTable.getColumnModel().getColumn(i).setPreferredWidth(endWidths[i]);
+        }
+        endTable.setToolTipText(t("tb.moves.tip"));
+        endTable.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int row = endTable.rowAtPoint(e.getPoint());
+                if (e.getClickCount() == 2 && row >= 0) {
+                    onMove.accept(ends.list.get(row).san());
+                }
+            }
+        });
         moveTable.setToolTipText(t("tree.moves.tip"));
         gameTable.setToolTipText(t("tree.games.tip"));
         moveTable.addMouseListener(new MouseAdapter() {
@@ -154,7 +189,10 @@ final class OpeningTreePanel extends JPanel {
         split.setResizeWeight(0.6);
         split.setBorder(null);
         add(title, BorderLayout.NORTH);
-        add(split, BorderLayout.CENTER);
+        center.add(split, "tree");
+        center.add(scroll(endTable), "end");
+        add(center, BorderLayout.CENTER);
+        cards.show(center, tablebase ? "end" : "tree");
     }
 
     private static JScrollPane scroll(JTable table) {
@@ -272,10 +310,18 @@ final class OpeningTreePanel extends JPanel {
         return gameTable;
     }
 
-    /** What tells positions apart for the tree: the FEN without its move counters. */
-    private static String key(Board b) {
+    JTable endTable() {
+        return endTable;
+    }
+
+    /**
+     * What tells positions apart: for the tree the FEN without its move counters. For the tablebase
+     * the moves since the last capture or pawn move count too, for the fifty-move rule.
+     */
+    private String key(Board b) {
         String[] f = b.toFen().split(" ");
-        return f[0] + " " + f[1] + " " + f[2] + " " + f[3];
+        String key = f[0] + " " + f[1] + " " + f[2] + " " + f[3];
+        return tablebase ? key + " " + f[4] : key;
     }
 
     private void look(boolean atOnce) {
@@ -290,11 +336,11 @@ final class OpeningTreePanel extends JPanel {
         asked++; // an answer still on its way is for another position
         loading = false;
         delay.stop();
-        if (board.isChess960()) {
-            fill(null, t("tree.standardOnly"));
+        if (tablebase ? !Tablebase.covers(board.toFen()) : board.isChess960()) {
+            fill(null, tablebase ? t("tb.unknown") : t("tree.standardOnly"));
             return;
         }
-        OpeningExplorer.Position known = remembered.get(key);
+        Object known = remembered.get(key);
         if (known != null) {
             fill(known, null);
         } else if (atOnce) {
@@ -324,15 +370,15 @@ final class OpeningTreePanel extends JPanel {
         String fen = board.toFen();
         loading = true;
         fill(null, t("tree.loading"));
-        new SwingWorker<OpeningExplorer.Position, Void>() {
+        new SwingWorker<Object, Void>() {
             @Override
-            protected OpeningExplorer.Position doInBackground() throws Exception {
-                return OpeningExplorer.lookup(fen, AboutDialog.version());
+            protected Object doInBackground() throws Exception {
+                return tablebase ? Tablebase.lookup(fen, AboutDialog.version()) : OpeningExplorer.lookup(fen, AboutDialog.version());
             }
 
             @Override
             protected void done() {
-                OpeningExplorer.Position position = null;
+                Object position = null;
                 Throwable failure = null;
                 try {
                     position = get();
@@ -359,23 +405,104 @@ final class OpeningTreePanel extends JPanel {
                     }
                 } else {
                     shown = null;
+                    String why = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
                     fill(null, failure instanceof java.net.ConnectException || failure instanceof java.net.http.HttpTimeoutException
                             ? t("tree.offline")
-                            : t("tree.failed", failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage()));
+                            : tablebase ? t("tb.failed", why) : t("tree.failed", why));
                 }
             }
         }.execute();
     }
 
-    private void fill(OpeningExplorer.Position position, String message) {
+    private void fill(Object answer, String message) {
+        OpeningExplorer.Position position = answer instanceof OpeningExplorer.Position p ? p : null;
+        Tablebase.Position end = answer instanceof Tablebase.Position p ? p : null;
+        boolean white = board == null || board.whiteToMove();
         moves.set(position == null ? List.of() : position.moves());
         games.set(position == null ? List.of() : position.games());
+        ends.set(end == null ? List.of() : end.moves(), white);
         if (message != null) {
             title.setText(message);
+        } else if (end != null) {
+            String result = end.checkmate() ? t("tb.checkmate") : end.stalemate() ? t("tb.stalemate") : outcome(end.outcome(), white);
+            title.setText(result + (end.mate() > 0 && !end.checkmate() ? "   ·   " + t("tb.mate", end.mate()) : "")
+                    + (end.dtz() != null && end.dtz() != 0 ? "   ·   DTZ " + Math.abs(end.dtz()) : ""));
         } else if (position.total() == 0) {
             title.setText(t("tree.none"));
         } else {
             title.setText((position.opening().isEmpty() ? "" : position.opening() + "   ·   ") + t("tree.total", position.total()));
+        }
+    }
+
+    /** How the game ends, said for both sides alike: who wins. */
+    private static String outcome(Tablebase.Outcome outcome, boolean whiteToMove) {
+        boolean white = whiteToMove == (outcome.compareTo(Tablebase.Outcome.DRAW) < 0);
+        return switch (outcome) {
+            case WIN, LOSS -> white ? t("tb.white.wins") : t("tb.black.wins");
+            case MAYBE_WIN, MAYBE_LOSS -> white ? t("tb.white.maybe") : t("tb.black.maybe");
+            case CURSED_WIN, BLESSED_LOSS -> white ? t("tb.white.cursed") : t("tb.black.cursed");
+            case DRAW -> t("tb.draw");
+            case UNKNOWN -> t("tb.unknown");
+        };
+    }
+
+    /** The moves of the tablebase: what each leads to. */
+    private static final class EndModel extends AbstractTableModel {
+        private static final long serialVersionUID = 1L;
+        private List<Tablebase.Move> list = List.of();
+        private boolean white = true;
+        private final String[] columns = {t("tree.col.move"), t("tree.col.result"), t("tb.col.mate"), t("tb.col.dtz")};
+
+        void set(List<Tablebase.Move> moves, boolean whiteToMove) {
+            list = moves;
+            white = whiteToMove;
+            fireTableDataChanged();
+        }
+
+        @Override
+        public int getRowCount() {
+            return list.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return columns.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return columns[column];
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
+            Tablebase.Move m = list.get(row);
+            return switch (column) {
+                case 0 -> Texts.san(m.san());
+                case 1 -> m.checkmate() ? t("tb.checkmate") : m.stalemate() ? t("tb.stalemate") : outcome(m.outcome(), white);
+                case 2 -> m.mate() > 0 ? String.valueOf(m.mate()) : "";
+                default -> m.dtz() == null || m.dtz() == 0 ? "" : String.valueOf(Math.abs(m.dtz()));
+            };
+        }
+    }
+
+    /** Writes what a move leads to in green where it wins for the one who plays it, in red where it loses. */
+    private final class OutcomeText extends DefaultTableCellRenderer {
+        private static final long serialVersionUID = 1L;
+        private static final Color GOOD = new Color(0x2E9E5B), BAD = new Color(0xD04545);
+
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
+            super.getTableCellRendererComponent(table, value, selected, focus, row, column);
+            if (!selected && row < ends.list.size()) {
+                Tablebase.Move m = ends.list.get(row);
+                setForeground(switch (m.outcome()) {
+                    case WIN, MAYBE_WIN -> GOOD;
+                    case LOSS, MAYBE_LOSS -> BAD;
+                    default -> table.getForeground();
+                });
+            }
+            return this;
         }
     }
 

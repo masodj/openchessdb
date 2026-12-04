@@ -35,8 +35,9 @@ import javax.swing.JToggleButton;
  * a position - side to move, castling rights, en passant. The position can also be taken over
  * from elsewhere ({@link #setPosition}) or typed in as FEN.
  *
- * <p>On the board: click a square to put the selected piece there (again to take it off), drag a
- * piece to move it, drag it off the board or right-click to remove it.
+ * <p>On the board: click a square to put the selected piece there (again to take it off),
+ * right-click to put the same piece of the other colour there, drag a piece to move it, drag it
+ * off the board to remove it.
  */
 final class PositionEditor extends JPanel {
     private static final Color LIGHT = new Color(0xF0D9B5), DARK = new Color(0xB58863);
@@ -72,6 +73,7 @@ final class PositionEditor extends JPanel {
                 int piece = type | colour;
                 JToggleButton b = new JToggleButton(new PieceIcon(piece), piece == tool);
                 b.addActionListener(e -> tool = piece);
+                b.setToolTipText(t("pos.piece.tip"));
                 b.setFocusable(false);
                 tools.add(b);
                 palette.add(b);
@@ -195,7 +197,17 @@ final class PositionEditor extends JPanel {
 
     /** A click on a square: puts the selected piece there, or takes it off if it is already there. */
     void click(int square) {
-        pieces[square] = tool == ERASE || pieces[square] == tool ? 0 : tool;
+        click(square, false);
+    }
+
+    /**
+     * A click on a square.
+     *
+     * @param otherColour true for the right button: the selected piece goes there in the other colour
+     */
+    void click(int square, boolean otherColour) {
+        int piece = tool != ERASE && otherColour ? tool ^ Board.BLACK : tool;
+        pieces[square] = piece == ERASE || pieces[square] == piece ? 0 : piece;
         changed();
     }
 
@@ -358,8 +370,7 @@ final class PositionEditor extends JPanel {
                     if (wasDragging && to != from) {
                         drag(from, to);
                     } else if (e.getButton() == MouseEvent.BUTTON3) {
-                        pieces[from] = 0;
-                        changed();
+                        click(from, true);
                     } else if (e.getButton() == MouseEvent.BUTTON1) {
                         click(from);
                     }

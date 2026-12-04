@@ -88,6 +88,8 @@ public class SourceDownloadTest {
         SourceDownload.chessCom = address;
         ChessCz.site = address;
         OpeningExplorer.site = address;
+        Tablebase.site = address;
+        UpdateCheck.site = address;
         SourceDownload.pauseSeconds = 1;
         System.setProperty(SourceList.DIRECTORY_PROPERTY, directory.toString());
     }
@@ -283,6 +285,86 @@ public class SourceDownloadTest {
         assertEquals(java.util.Arrays.asList(1.5, true, null, "a\tb"), Json.parse(" [1.5, true ,null,\"a\\tb\"] "));
         assertThrows(IllegalArgumentException.class, () -> Json.parse("[".repeat(5000)), "nonsense, not a crash");
         assertThrows(IllegalArgumentException.class, () -> Json.parse("\"a\\xb\""));
+    }
+
+    /** What the tablebase answers for a king and pawn against a king and pawn, shortened and with two moves made up. */
+    public static final String PAWN_ENDING = "{\"checkmate\":false,\"stalemate\":false,\"insufficient_material\":false,\"dtz\":1,"
+            + "\"precise_dtz\":1,\"dtm\":17,\"dtw\":null,\"dtc\":null,\"category\":\"win\",\"moves\":["
+            + "{\"uci\":\"h7h8q\",\"san\":\"h8=Q+\",\"zeroing\":true,\"checkmate\":false,\"stalemate\":false,\"dtz\":-2,\"dtm\":-16,"
+            + "\"category\":\"loss\"},"
+            + "{\"uci\":\"g7g8\",\"san\":\"Kg8\",\"zeroing\":false,\"checkmate\":false,\"stalemate\":false,\"dtz\":0,\"dtm\":0,"
+            + "\"category\":\"draw\"},"
+            + "{\"uci\":\"g7f6\",\"san\":\"Kf6\",\"zeroing\":false,\"checkmate\":false,\"stalemate\":false,\"dtz\":-120,\"dtm\":null,"
+            + "\"category\":\"blessed-loss\"},"
+            + "{\"uci\":\"g7h8\",\"san\":\"Kh8\",\"zeroing\":false,\"checkmate\":false,\"stalemate\":false,\"dtz\":3,\"dtm\":15,"
+            + "\"category\":\"win\"}]}";
+
+    @Test
+    void tablebaseIsAskedAndItsAnswerRead() throws IOException {
+        assertTrue(Tablebase.covers("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"));
+        assertFalse(Tablebase.covers("r3k3/8/8/8/8/8/8/4K2R w Kq - 0 1"), "nobody may castle in the tables");
+        assertFalse(Tablebase.covers("4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1"), "ten men");
+        assertFalse(Tablebase.covers("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"));
+
+        page("/standard", PAWN_ENDING);
+        Tablebase.Position p = Tablebase.lookup("4k3/6KP/8/8/8/8/7p/8 w - - 0 1", "1.2.3");
+        assertEquals("/standard?fen=4k3%2F6KP%2F8%2F8%2F8%2F8%2F7p%2F8%20w%20-%20-%200%201", requests.get(0));
+        assertEquals(Tablebase.Outcome.WIN, p.outcome());
+        assertEquals(9, p.mate(), "17 half-moves");
+        assertEquals(1, p.dtz());
+        // what a move leads to is told for the one who plays it
+        assertEquals(List.of(new Tablebase.Move("h8=Q+", Tablebase.Outcome.WIN, 9, -2, true, false, false),
+                new Tablebase.Move("Kg8", Tablebase.Outcome.DRAW, 0, 0, false, false, false),
+                new Tablebase.Move("Kf6", Tablebase.Outcome.CURSED_WIN, 0, -120, false, false, false),
+                new Tablebase.Move("Kh8", Tablebase.Outcome.LOSS, 8, 3, false, false, false)), p.moves());
+
+        page("/standard", "{\"checkmate\":true,\"stalemate\":false,\"dtz\":0,\"dtm\":0,\"category\":\"loss\",\"moves\":[]}");
+        Tablebase.Position mate = Tablebase.lookup("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", null);
+        assertTrue(mate.checkmate());
+        assertEquals(List.of(), mate.moves());
+        page("/standard", "{\"category\":\"unknown\",\"dtz\":null,\"dtm\":null,\"moves\":[]}");
+        assertEquals(new Tablebase.Position(Tablebase.Outcome.UNKNOWN, 0, null, false, false, List.of()),
+                Tablebase.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));
+        busy.set(1);
+        assertThrows(OpeningExplorer.BusyException.class, () -> Tablebase.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));
+        page("/standard", "{\"error\":\"nonsense\"}");
+        assertThrows(IOException.class, () -> Tablebase.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));
+    }
+
+    /** What GitHub answers when asked for the latest release, shortened. */
+    public static String release(String tag) {
+        return "{\"url\":\"https://api.github.com/repos/masodj/openchessdb/releases/1\","
+                + "\"html_url\":\"https://github.com/masodj/openchessdb/releases/tag/" + tag + "\",\"id\":1,"
+                + "\"author\":{\"login\":\"github-actions[bot]\",\"html_url\":\"https://github.com/apps/github-actions\"},"
+                + "\"tag_name\":\"" + tag + "\",\"draft\":false,\"prerelease\":false,\"assets\":[]}";
+    }
+
+    public static final String LATEST_RELEASE = "/repos/masodj/openchessdb/releases/latest";
+
+    @Test
+    void latestReleaseIsAskedForAndComparedWithThisVersion() throws IOException {
+        page(LATEST_RELEASE, release("v1.10.0"));
+        UpdateCheck.Release latest = UpdateCheck.latest("1.2.3");
+        assertEquals(new UpdateCheck.Release("1.10.0", "https://github.com/masodj/openchessdb/releases/tag/v1.10.0"), latest);
+        assertEquals("OpenChessDB/1.2.3", agents.get(0));
+        assertTrue(UpdateCheck.isNewer("1.10.0", "1.9.9"), "numbers, not texts");
+        assertTrue(UpdateCheck.isNewer("1.2.1", "1.2"));
+        assertTrue(UpdateCheck.isNewer("2.0", "1.9.9"));
+        assertTrue(UpdateCheck.isNewer("1.2.1", "1.2.0-SNAPSHOT"));
+        assertTrue(UpdateCheck.isNewer("1.0.0", null), "a build that does not know its version");
+        assertFalse(UpdateCheck.isNewer("1.2.1", "1.2.1"));
+        assertFalse(UpdateCheck.isNewer("1.2", "1.2.0"));
+        assertFalse(UpdateCheck.isNewer("1.2.1", "1.3.0"));
+
+        // only a page among the releases is ever offered to be opened
+        page(LATEST_RELEASE, release("v1.3.0").replace("https://github.com/masodj/openchessdb/releases/tag/v1.3.0", "https://evil.example/x"));
+        assertEquals(new UpdateCheck.Release("1.3.0", "https://github.com/masodj/openchessdb/releases/latest"), UpdateCheck.latest(null));
+        page(LATEST_RELEASE, release("nightly"));
+        assertThrows(IOException.class, () -> UpdateCheck.latest(null));
+        page(LATEST_RELEASE, "<html>");
+        assertThrows(IOException.class, () -> UpdateCheck.latest(null));
+        pages.remove(LATEST_RELEASE);
+        assertThrows(IOException.class, () -> UpdateCheck.latest(null), "no release yet");
     }
 
     public int requestCount() {

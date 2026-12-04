@@ -40,6 +40,47 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+## The ChessBase database format
+
+OpenChessDB reads databases in ChessBase's classic format (`.cbh`) and the archives they are
+packed into (`.cbv`). The formats are not published.
+The reader (`openchessdb-core/src/main/java/cz/technecium/openchessdb/db/cbh`) was written for
+OpenChessDB in Java, after the description of the format and the Rust source of
+[cbvault](https://github.com/itshak/cbvault), which in turn is a port of `cbformat` in
+[oschess-cb-bridge](https://github.com/asavis/oschess-cb-bridge) (its MIT-licensed versions 1.0.0
+and 1.0.3). The four byte tables of the move encodings in `CbhTables.java` are data taken over from
+there; cbvault credits [asdfjkl/cbh2pgn](https://github.com/asdfjkl/cbh2pgn) (MIT) for them. The
+unpacking of archives (`CbvArchive.java`) was written from cbvault's description of the container
+alone (`docs/format-spec-uncbv.md`, a statement of the format's facts that names the GPL program
+[uncbv](https://github.com/antoyo/uncbv) as where they were learnt); no code of uncbv was read or
+used. All three projects named first are under the MIT License:
+
+```
+Copyright (c) 2026 cbvault Contributors
+Copyright (c) 2026 the oschess-cb-bridge contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+OpenChessDB is not affiliated with ChessBase GmbH; "ChessBase" is their trademark and names the
+format here.
+
 ## FlatLaf
 
 The look and feel, [FlatLaf](https://www.formdev.com/flatlaf/) by FormDev Software GmbH, is used

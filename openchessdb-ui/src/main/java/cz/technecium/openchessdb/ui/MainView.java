@@ -8,6 +8,7 @@ import cz.technecium.openchessdb.db.ChessDatabase;
 import cz.technecium.openchessdb.source.GameSource;
 import cz.technecium.openchessdb.source.SourceDownload;
 import cz.technecium.openchessdb.source.SourceList;
+import cz.technecium.openchessdb.source.UpdateCheck;
 import cz.technecium.openchessdb.db.Game;
 import cz.technecium.openchessdb.db.GameFilter;
 import cz.technecium.openchessdb.db.ImportListener;
@@ -83,6 +84,12 @@ public final class MainView extends JPanel {
     /** The notation and, on a second tab, the opening tree of the position on the board. */
     private final JTabbedPane gameTabs = new JTabbedPane();
     private final OpeningTreePanel openingTree = new OpeningTreePanel();
+    /** The tab of the endgame tablebase; it is among the tabs only while the tables know the position on the board. */
+    private final OpeningTreePanel tablebase = new OpeningTreePanel(true);
+    /** The user was looking at the tablebase when its tab went away: it is shown again when it comes back. */
+    private boolean tablebaseWanted;
+    /** Set while the tabs beside the board are changed by the program rather than by the user. */
+    private boolean arrangingTabs;
     /** One tab per open database; each tab's component is the {@link DatabaseTab#games} of its entry in {@link #open}. */
     private final JTabbedPane databases = new JTabbedPane();
     private final List<DatabaseTab> open = new ArrayList<>();
@@ -93,6 +100,12 @@ public final class MainView extends JPanel {
     private final JLabel header = new JLabel(" ");
     private final JLabel details = new JLabel(" ");
     private final JLabel status = new JLabel(t("status.noDatabase"));
+    /** At the right of the status bar while a newer version is known of: a click opens the page to get it from. */
+    private final JLabel updateLink = new JLabel();
+    /** The newer version found, if any; it outlives the view, which is built anew when the language changes. */
+    private static UpdateCheck.Release newer;
+    /** The view that is showing: the one to tell of a newer version, also if another one asked. */
+    private static MainView showing;
     /** Says whether the game in the editor is saved: red while it has changes that are not in a database. */
     private final JLabel saveState = Theme.label(" ", this::saveStateColour);
     private Consumer<String> titleListener = title -> {};
@@ -108,6 +121,7 @@ public final class MainView extends JPanel {
 
     public MainView() {
         super(new BorderLayout());
+        showing = this;
         header.setFont(header.getFont().deriveFont(Font.BOLD, header.getFont().getSize2D() + 3f));
 
         JPanel navigation = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 4));
@@ -159,7 +173,14 @@ public final class MainView extends JPanel {
         gameTabs.addTab(t("tab.notation"), notationScroll);
         gameTabs.addTab(t("tab.tree"), null, openingTree, t("tab.tree.tip"));
         gameTabs.setFocusable(false);
-        gameTabs.addChangeListener(e -> openingTree.setActive(gameTabs.getSelectedComponent() == openingTree));
+        gameTabs.addChangeListener(e -> {
+            openingTree.setActive(gameTabs.getSelectedComponent() == openingTree);
+            tablebase.setActive(gameTabs.getSelectedComponent() == tablebase);
+            if (!arrangingTabs) {
+                tablebaseWanted = false; // the user chose a tab
+            }
+        });
+        tablebase.onMove(this::playTreeMove);
         openingTree.onMove(this::playTreeMove);
         openingTree.onGame(this::openMasterGame);
         openingTree.onCopy(ids -> masterGames(ids, pgn -> {
@@ -214,7 +235,22 @@ public final class MainView extends JPanel {
         add(createRibbon(), BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         status.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
-        add(status, BorderLayout.SOUTH);
+        JPanel statusBar = new JPanel(new BorderLayout());
+        statusBar.add(status, BorderLayout.CENTER);
+        updateLink.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 10));
+        updateLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        updateLink.setToolTipText(t("update.available.tip"));
+        updateLink.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (newer != null) {
+                    openPage(newer.page());
+                }
+            }
+        });
+        statusBar.add(updateLink, BorderLayout.EAST);
+        add(statusBar, BorderLayout.SOUTH);
+        showNewer();
 
         board.setListener(this::movePlayed);
         notation.setListener(new NotationPane.Listener() {
@@ -389,6 +425,7 @@ public final class MainView extends JPanel {
                 .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
                 .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme);
         settings.group(t("group.application"))
+                .button(t("action.update"), Ribbon.Glyph.UPDATE, t("action.update.tip"), () -> checkForUpdate(true))
                 .button(t("action.log"), Ribbon.Glyph.LOG, t("action.log.tip"), () -> CrashDialog.showLogFolder(window()))
                 .button(t("action.about"), Ribbon.Glyph.ABOUT, t("action.about.tip"), () -> AboutDialog.show(window()));
         return ribbon;
@@ -456,7 +493,56 @@ public final class MainView extends JPanel {
         board.setPosition(current.board(), current.fromSquare(), current.toSquare());
         kibitzers.setPosition(current.board());
         openingTree.setPosition(current.board());
+        tablebase.setPosition(current.board());
+        offerTablebase(cz.technecium.openchessdb.source.Tablebase.covers(current.board().toFen()));
         followBoard();
+    }
+
+    /**
+     * Puts the tab of the endgame tablebase among the tabs beside the board, or takes it away: it
+     * is there only for positions the tables know. Who was looking at it when it went gets the
+     * notation, and the tablebase again as soon as it is back.
+     */
+    private void offerTablebase(boolean offer) {
+        boolean there = gameTabs.indexOfComponent(tablebase) >= 0;
+        if (offer == there) {
+            return;
+        }
+        arrangingTabs = true;
+        try {
+            if (offer) {
+                gameTabs.addTab(t("tab.tablebase"), null, tablebase, t("tab.tablebase.tip"));
+                if (tablebaseWanted) {
+                    gameTabs.setSelectedComponent(tablebase);
+                }
+                tablebaseWanted = false;
+            } else {
+                tablebaseWanted = gameTabs.getSelectedComponent() == tablebase;
+                if (tablebaseWanted) {
+                    gameTabs.setSelectedIndex(0);
+                }
+                gameTabs.remove(tablebase);
+            }
+        } finally {
+            arrangingTabs = false;
+        }
+    }
+
+    OpeningTreePanel tablebase() {
+        return tablebase;
+    }
+
+    /** Whether the tab of the endgame tablebase is offered, and whether it is the one showing. */
+    boolean tablebaseOffered() {
+        return gameTabs.indexOfComponent(tablebase) >= 0;
+    }
+
+    boolean tablebaseShowing() {
+        return gameTabs.getSelectedComponent() == tablebase;
+    }
+
+    void showTablebase() {
+        gameTabs.setSelectedComponent(tablebase);
     }
 
     // --- the opening tree ---
@@ -957,6 +1043,7 @@ public final class MainView extends JPanel {
     }
 
     private void setGame(GameTree newTree, int id, DatabaseTab from) {
+        tablebaseWanted = false; // that was about the game that is left
         gameTab = from;
         tree = newTree;
         current = tree.root();
@@ -1447,6 +1534,114 @@ public final class MainView extends JPanel {
     }
 
     /** Switches between the light and the dark look; nothing else changes, the game and the kibitzers stay. */
+    // --- new versions ---
+
+    /**
+     * Looks whether a newer version was released and says so in the status bar.
+     *
+     * @param asked true when the user asked for it: then the answer is shown in any case. Otherwise
+     *              it is the look at the start, which is taken once a day and only if the user did
+     *              not switch it off - and not by a build that does not know its own version
+     */
+    public void checkForUpdate(boolean asked) {
+        if (asked) {
+            status.setText(t("update.checking"));
+            lookForUpdate((latest, failure) -> {
+                if (latest != null) {
+                    UpdateCheck.looked();
+                }
+                showStatus();
+                updateAnswer(latest, failure);
+            });
+        } else if (AboutDialog.version() != null && UpdateCheck.due()) {
+            lookForUpdate((latest, failure) -> {
+                if (latest != null) {
+                    UpdateCheck.looked(); // a look that failed is taken again at the next start
+                }
+            });
+        }
+    }
+
+    /** Asks for the latest release in the background; {@code then} gets it, or what went wrong. */
+    void lookForUpdate(java.util.function.BiConsumer<UpdateCheck.Release, Throwable> then) {
+        String version = AboutDialog.version();
+        new SwingWorker<UpdateCheck.Release, Void>() {
+            @Override
+            protected UpdateCheck.Release doInBackground() throws Exception {
+                return UpdateCheck.latest(version);
+            }
+
+            @Override
+            protected void done() {
+                UpdateCheck.Release latest = null;
+                Throwable failure = null;
+                try {
+                    latest = get();
+                    newer = UpdateCheck.isNewer(latest.version(), version) ? latest : null;
+                    LOG.info("The latest release is {}{}", latest.version(), newer == null ? "" : ", newer than this one");
+                    showing.showNewer(); // the view may have been built anew meanwhile, for another language
+                } catch (Exception e) {
+                    failure = e.getCause() != null ? e.getCause() : e;
+                    LOG.info("Could not look for a new version: {}", failure.toString());
+                }
+                then.accept(latest, failure);
+            }
+        }.execute();
+    }
+
+    private void showNewer() {
+        updateLink.setText(newer == null ? "" : "<html><a href=''>" + t("update.available", newer.version()) + "</a></html>");
+        updateLink.setVisible(newer != null);
+    }
+
+    /** What the status bar says of a newer version, or an empty text. */
+    String updateText() {
+        return newer == null ? "" : t("update.available", newer.version());
+    }
+
+    /** Forgets the newer version that was found; for tests. */
+    static void forgetUpdate() {
+        newer = null;
+    }
+
+    /** Tells the user what the look for a new version found, and lets them say whether to look at every start. */
+    private void updateAnswer(UpdateCheck.Release latest, Throwable failure) {
+        String current = AboutDialog.version();
+        String message;
+        if (latest == null) {
+            message = failure instanceof java.net.ConnectException || failure instanceof java.net.http.HttpTimeoutException
+                    ? t("update.offline")
+                    : t("update.failed", failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage());
+        } else if (newer != null) {
+            message = current == null ? t("update.newer.unknown", latest.version()) : t("update.newer", latest.version(), current);
+        } else {
+            message = t("update.latest", current);
+        }
+        javax.swing.JCheckBox atStart = new javax.swing.JCheckBox(t("update.atStart"), UpdateCheck.enabled());
+        Object[] options = latest != null && newer != null ? new Object[] {t("update.download"), t("update.close")}
+                : new Object[] {t("update.close")};
+        int choice = JOptionPane.showOptionDialog(window(), new Object[] {message, " ", atStart}, t("action.update"),
+                JOptionPane.DEFAULT_OPTION, latest == null ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE,
+                null, options, options[0]);
+        UpdateCheck.setEnabled(atStart.isSelected());
+        if (choice == 0 && options.length == 2) {
+            openPage(latest.page());
+        }
+    }
+
+    /** Opens a page in the browser; where there is none to open, the address is shown to be copied. */
+    private void openPage(String address) {
+        try {
+            java.awt.Desktop.getDesktop().browse(java.net.URI.create(address));
+        } catch (Exception | Error e) {
+            LOG.info("Could not open {}: {}", address, e.toString());
+            javax.swing.JTextField field = new javax.swing.JTextField(address);
+            field.setEditable(false);
+            JOptionPane.showMessageDialog(window(), new Object[] {t("update.page"), field}, t("action.update"),
+                    JOptionPane.INFORMATION_MESSAGE);
+        }
+    }
+
     void toggleTheme() {
         Theme.save(Theme.isDark() ? Theme.LIGHT : Theme.DARK);
         themeChanged();
@@ -1801,6 +1996,38 @@ public final class MainView extends JPanel {
         }
     };
 
+    /** What the import reads: PGN files, the header files of ChessBase databases and ChessBase archives. */
+    static final FileFilter IMPORT_FILES = new FileFilter() {
+        @Override
+        public boolean accept(File f) {
+            String name = f.getName().toLowerCase(java.util.Locale.ROOT);
+            return f.isDirectory() || name.endsWith(".pgn") || name.endsWith(".cbh") || name.endsWith(".cbv");
+        }
+
+        @Override
+        public String getDescription() {
+            return t("import.filter");
+        }
+    };
+
+    /**
+     * Imports a file of games into a database: a PGN file, or a ChessBase database - given its
+     * {@code .cbh} file, or packed as a {@code .cbv} archive. The encoding is that of the PGN text; of a ChessBase database it says how
+     * to read what is not UTF-8, and UTF-8 itself and ISO-8859-1 stand for the code page of western Europe.
+     */
+    static ImportResult importFile(ChessDatabase db, Path file, Charset charset, ImportListener listener) throws IOException {
+        // windows-1252 is ISO-8859-1 with characters where that has none, and what ChessBase writes in western Europe
+        Charset codePage = charset.equals(StandardCharsets.UTF_8) || charset.equals(StandardCharsets.ISO_8859_1)
+                ? cz.technecium.openchessdb.db.cbh.CbhDatabase.WESTERN : charset;
+        if (cz.technecium.openchessdb.db.cbh.CbhDatabase.isCbh(file)) {
+            return db.importCbh(file, codePage, listener);
+        }
+        if (cz.technecium.openchessdb.db.cbh.CbvArchive.isCbv(file)) {
+            return db.importCbv(file, codePage, listener);
+        }
+        return db.importPgn(file, charset, listener);
+    }
+
     private void importPgn() {
         DatabaseTab target = active();
         if (target == null) {
@@ -1810,7 +2037,7 @@ public final class MainView extends JPanel {
         }
         JFileChooser chooser = new JFileChooser(startDirectory());
         chooser.setDialogTitle(t("import.title"));
-        chooser.setFileFilter(PGN_FILES); // "All files" stays on offer for PGN under another name
+        chooser.setFileFilter(IMPORT_FILES); // "All files" stays on offer for PGN under another name
         JComboBox<String> encoding = new JComboBox<>(new String[] {"UTF-8", "windows-1250", "ISO-8859-1"});
         JPanel accessory = new JPanel(new FlowLayout(FlowLayout.LEFT));
         accessory.add(new JLabel(t("import.encoding")));
@@ -1838,7 +2065,7 @@ public final class MainView extends JPanel {
         SwingWorker<ImportResult, String> worker = new SwingWorker<>() {
             @Override
             protected ImportResult doInBackground() throws IOException {
-                return target.db.importPgn(file, charset, new ImportListener() {
+                return importFile(target.db, file, charset, new ImportListener() {
                     @Override
                     public void gamesProcessed(long n) {
                         publish(t("import.games", n));

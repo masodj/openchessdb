@@ -110,6 +110,7 @@ public final class OpenChessDB {
                 }
                 frame.setVisible(true);
                 view.focusBoard(); // otherwise the search field takes the focus and with it the arrow keys
+                view.checkForUpdate(false);
             });
             timer.setRepeats(false);
             timer.start();

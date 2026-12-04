@@ -2,6 +2,28 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.3.0 – 2026-12-04
+
+- **Import of ChessBase databases**: *Import* now also takes a database in ChessBase's classic
+  format - its `.cbh` file, or the `.cbv` archive it was packed into - and brings in its games
+  with their data, variations, text comments and move symbols. The *Encoding* of the import dialog
+  says how to read names and comments that are not UTF-8 (windows-1250 for Czech databases). Not
+  read yet: the newer `.2cbh` format, archives with a password (`.cbz`), coloured arrows and
+  squares, clock times and engine evaluations, and the texts between the games; a game that cannot
+  be read is reported and left out.
+- **Endgame tablebase**: once at most seven men are left and nobody may castle, a *Tablebase* tab
+  appears beside the notation and the opening tree. It shows, from the Syzygy tablebase of
+  Lichess, every move that can be played, who wins after it with perfect play (the fifty-move
+  rule included), the number of moves to mate where the tables know it, and DTZ. Double-click a
+  move to play it. Like the opening tree, it asks Lichess only while the tab is showing.
+- **Updates**: once a day, when it starts, OpenChessDB asks GitHub for the latest release and says
+  in the status bar when a newer version is available; a click opens its page. Nothing is
+  downloaded or installed by itself. *Settings → Updates* looks at once and has the switch for the
+  look at the start.
+- **Setting up a position**: a right click on a square puts the selected piece there in the other
+  colour, so both sides can be set up without going back to the palette. (It used to remove the
+  piece; for that, click the piece with itself selected, drag it off the board, or use *Erase*.)
+
 ## 1.2.1 – 2026-12-04
 
 - **Opening tree**: a second tab beside the notation shows, for the position on the board, the

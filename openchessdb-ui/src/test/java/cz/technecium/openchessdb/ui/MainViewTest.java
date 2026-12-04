@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cz.technecium.openchessdb.db.ChessDatabase;
 import cz.technecium.openchessdb.model.MoveNode;
+import java.util.List;
 import java.awt.Font;
 import java.awt.Point;
 import java.awt.event.MouseEvent;
@@ -431,9 +432,88 @@ class MainViewTest {
             });
             Thread.sleep(400);
             assertEquals(before, server.requestCount());
+
+            // with seven men or fewer a tab of its own offers the endgame tablebase: every move and what it leads to
+            assertFalse(view.tablebaseOffered());
+            server.page("/standard", cz.technecium.openchessdb.source.SourceDownloadTest.PAWN_ENDING);
+            OpeningTreePanel tablebase = view.tablebase();
+            before = server.requestCount();
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
+                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"), false)));
+            assertTrue(view.tablebaseOffered());
+            Thread.sleep(400);
+            assertEquals(before, server.requestCount(), "the tab is not showing yet: nobody is asked anything");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.showTablebase();
+                tablebase.refreshNow();
+            });
+            awaitTree(tablebase);
+            assertEquals(before + 1, server.requestCount());
+            assertEquals("White wins   ·   mate in 9   ·   DTZ 1", tablebase.titleText());
+            assertEquals(4, tablebase.endTable().getRowCount());
+            assertEquals(List.of("h8=Q+", "White wins", "9", "2"), row(tablebase.endTable(), 0));
+            assertEquals(List.of("Kg8", "Draw", "", ""), row(tablebase.endTable(), 1));
+            assertEquals(List.of("Kf6", "Draw by the fifty-move rule (White would win without it)", "", "120"), row(tablebase.endTable(), 2));
+            assertEquals(List.of("Kh8", "Black wins", "8", "3"), row(tablebase.endTable(), 3));
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                doubleClick(tablebase.endTable(), 0);
+                tablebase.refreshNow();
+            });
+            assertEquals("h8=Q+", view.current().san());
+            awaitTree(tablebase);
+            assertEquals("Kh8", tablebase.endTable().getValueAt(3, 0));
+            assertEquals("White wins", tablebase.endTable().getValueAt(3, 1), "now Black is to move, and the move that loses is his");
+
+            // a newer version that was released is told of in the status bar
+            assertEquals("", view.updateText());
+            server.page(cz.technecium.openchessdb.source.SourceDownloadTest.LATEST_RELEASE,
+                    cz.technecium.openchessdb.source.SourceDownloadTest.release("v99.0.1"));
+            boolean[] looked = {false};
+            try {
+                javax.swing.SwingUtilities.invokeAndWait(() -> view.lookForUpdate((latest, failure) -> looked[0] = true));
+                await(() -> looked[0], "the answer of GitHub");
+                assertEquals("Version 99.0.1 is available", view.updateText());
+            } finally {
+                MainView.forgetUpdate();
+            }
+
+            // a position with more men has no such tab; back among seven men, who was looking at it sees it again
+            dirty.set(view, false);
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
+                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/ppp3KP/5n2/8/8/8/7p/8 w - - 0 1"), false)));
+            assertFalse(view.tablebaseOffered());
+            assertFalse(tablebase.loading());
+            drag("g7", "f6"); // the king takes the knight: seven men
+            assertTrue(view.tablebaseOffered());
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.showTablebase();
+                tablebase.refreshNow();
+            });
+            awaitTree(tablebase);
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
+            assertFalse(view.tablebaseOffered());
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.goForward());
+            assertTrue(view.tablebaseShowing());
+            assertEquals(4, tablebase.endTable().getRowCount(), "and the answer is remembered");
+
+            // in another game the tab is offered again, but does not push itself in front of the notation
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
+            dirty.set(view, false);
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
+                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"), false)));
+            assertTrue(view.tablebaseOffered());
+            assertFalse(view.tablebaseShowing());
         } finally {
             stop.invoke(server);
         }
+    }
+
+    private static List<Object> row(javax.swing.JTable table, int row) {
+        List<Object> values = new java.util.ArrayList<>();
+        for (int column = 0; column < table.getColumnCount(); column++) {
+            values.add(table.getValueAt(row, column));
+        }
+        return values;
     }
 
     private static void doubleClick(javax.swing.JTable table, int row) {
@@ -508,6 +588,20 @@ class MainViewTest {
         assertEquals("R3k3/8/8/8/8/8/8/4K3 w - - 0 1", editor.fen());
         assertTrue(editor.problem().contains("in check"));
         editor.drag(56, -1); // dragged off the board
+        assertEquals("4k3/8/8/8/8/8/8/4K3 w - - 0 1", editor.fen());
+
+        // the right button puts the selected piece there in the other colour, and takes it off again
+        editor.selectTool(cz.technecium.openchessdb.db.chess.Board.KNIGHT);
+        editor.click(18, true); // c3
+        editor.click(19); // d3
+        assertEquals("4k3/8/8/8/8/2nN4/8/4K3 w - - 0 1", editor.fen());
+        editor.selectTool(cz.technecium.openchessdb.db.chess.Board.KNIGHT | black);
+        editor.click(19, true); // the white knight on d3 again: off
+        editor.click(18); // and the black one on c3
+        editor.click(20, true);
+        assertEquals("4k3/8/8/8/8/4N3/8/4K3 w - - 0 1", editor.fen());
+        editor.selectTool(0);
+        editor.click(20, true); // the eraser erases with either button
         assertEquals("4k3/8/8/8/8/8/8/4K3 w - - 0 1", editor.fen());
 
         editor.selectTool(cz.technecium.openchessdb.db.chess.Board.PAWN);

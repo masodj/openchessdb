@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE
     }
 
     Ribbon() {
@@ -258,6 +258,13 @@ final class Ribbon extends JTabbedPane {
                     g.draw(path(4.5, 8.5, 8, 5, 11.5, 8.5));
                     g.draw(new Line2D.Double(16, 5, 16, 19));
                     g.draw(path(12.5, 15.5, 16, 19, 19.5, 15.5));
+                }
+                case UPDATE -> { // an arrow going round, and where it leads: up
+                    g.draw(new java.awt.geom.Arc2D.Double(4, 4, 16, 16, 20, 300, java.awt.geom.Arc2D.OPEN));
+                    g.draw(path(15, 9.3, 19.5, 9.3, 19.5, 4.8));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(12, 16, 12, 9));
+                    g.draw(path(9, 11.5, 12, 8.5, 15, 11.5));
                 }
                 case LANGUAGE -> { // a globe
                     g.draw(new Ellipse2D.Double(4, 4, 16, 16));
