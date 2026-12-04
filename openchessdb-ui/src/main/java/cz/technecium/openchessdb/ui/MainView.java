@@ -5,6 +5,9 @@ import static cz.technecium.openchessdb.Texts.t;
 import cz.technecium.openchessdb.Texts;
 import cz.technecium.openchessdb.Theme;
 import cz.technecium.openchessdb.db.ChessDatabase;
+import cz.technecium.openchessdb.source.GameSource;
+import cz.technecium.openchessdb.source.SourceDownload;
+import cz.technecium.openchessdb.source.SourceList;
 import cz.technecium.openchessdb.db.Game;
 import cz.technecium.openchessdb.db.GameFilter;
 import cz.technecium.openchessdb.db.ImportListener;
@@ -311,6 +314,7 @@ public final class MainView extends JPanel {
                 .button(t("action.db.close"), Ribbon.Glyph.DATABASE_CLOSE, t("action.db.close.tip"), this::closeActiveDatabase)
                 .button(t("action.import"), Ribbon.Glyph.IMPORT, t("action.import.tip", key), this::importPgn)
                 .button(t("action.export"), Ribbon.Glyph.EXPORT, t("action.export.tip"), this::exportPgn)
+                .button(t("action.sources"), Ribbon.Glyph.SOURCES, t("action.sources.tip"), this::manageSources)
                 .button(t("action.print"), Ribbon.Glyph.PRINT, t("action.print.tip", key), () -> print(false));
         home.group(t("group.clipboard"))
                 .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyGames)
@@ -416,6 +420,33 @@ public final class MainView extends JPanel {
     private void showPosition() {
         board.setPosition(current.board(), current.fromSquare(), current.toSquare());
         kibitzers.setPosition(current.board());
+        followBoard();
+    }
+
+    /** While a game is being loaded the list does not follow the board: only the position it is opened at counts. */
+    private boolean loadingGame;
+
+    /** Shows the games with the position on the board in the list of the chosen database, if the user asked for that. */
+    private void followBoard() {
+        DatabaseTab tab = active();
+        if (tab == null || loadingGame || !tab.games.followsBoard()) {
+            return;
+        }
+        String fen = current.board().toFen();
+        if (!samePosition(fen, tab.searchedPosition)) {
+            tab.searchedPosition = fen;
+            reloadList(tab);
+        }
+    }
+
+    /** True if the two FENs (or nulls) mean the same position, whatever their move counters say. */
+    private static boolean samePosition(String a, String b) {
+        if (a == null || b == null) {
+            return a == null && b == null;
+        }
+        String[] x = a.trim().split("\\s+");
+        String[] y = b.trim().split("\\s+");
+        return java.util.Arrays.equals(x, 0, Math.min(4, x.length), y, 0, Math.min(4, y.length));
     }
 
     /** What {@link #saveState} shows: the state of the game in the editor with respect to its database. */
@@ -760,15 +791,21 @@ public final class MainView extends JPanel {
         }
         try {
             Game game = tab.db.game(id);
-            setGame(GameTree.of(game), id, tab);
-            if (tab.searchedPosition != null) {
-                // opened from a position search: go straight to that position
-                MoveNode at = tree.root();
-                for (int ply = game.plyOfPosition(tab.searchedPosition); ply > 0 && at.next() != null; ply--) {
-                    at = at.next();
+            loadingGame = true;
+            try {
+                setGame(GameTree.of(game), id, tab);
+                if (tab.searchedPosition != null) {
+                    // opened from a position search: go straight to that position
+                    MoveNode at = tree.root();
+                    for (int ply = game.plyOfPosition(tab.searchedPosition); ply > 0 && at.next() != null; ply--) {
+                        at = at.next();
+                    }
+                    select(at);
                 }
-                select(at);
+            } finally {
+                loadingGame = false;
             }
+            followBoard();
             focusBoard();
         } catch (IOException | RuntimeException e) {
             error(t("error.gameOpen"), e);
@@ -912,6 +949,173 @@ public final class MainView extends JPanel {
         }
     }
 
+    // --- sources: games of a player downloaded from a chess server ---
+
+    /** The downloads that are running, by the tab of the database they fill. */
+    private final Map<DatabaseTab, SourceDownload> downloads = new java.util.HashMap<>();
+
+    private void manageSources() {
+        SourcesDialog.show(window(), new SourcesDialog.Actions() {
+            @Override
+            public void download(GameSource source) {
+                MainView.this.download(source);
+            }
+
+            @Override
+            public boolean delete(GameSource source) {
+                return deleteSource(source);
+            }
+        });
+    }
+
+    String statusText() {
+        return status.getText();
+    }
+
+    /** True while games of some source are being downloaded. */
+    boolean downloading() {
+        return !downloads.isEmpty();
+    }
+
+    /**
+     * Shows the database of the source in a tab, creating it if this is the first time, and downloads
+     * the games it does not have yet in the background. The list of the tab grows as they arrive.
+     */
+    void download(GameSource source) {
+        Path dir = SourceList.database(source);
+        if (!select(dir)) {
+            try {
+                Files.createDirectories(dir.getParent());
+                useDatabase(ChessDatabase.isDatabase(dir) ? ChessDatabase.open(dir) : ChessDatabase.create(dir));
+            } catch (IOException | RuntimeException e) {
+                error(t("error.dbOpen"), e);
+                return;
+            }
+        }
+        DatabaseTab tab = active();
+        if (tab == null || !tab.isAt(dir) || downloads.containsKey(tab)) {
+            return; // not open after all, or its download is running already
+        }
+        SourceDownload[] download = new SourceDownload[1];
+        download[0] = new SourceDownload(source, tab.db, AboutDialog.version(), new SourceDownload.Listener() {
+            @Override
+            public void received(int games) {
+                activity(t("sources.progress", source.toString(), games));
+            }
+
+            @Override
+            public void stored() {
+                SwingUtilities.invokeLater(() -> {
+                    if (open.contains(tab)) {
+                        reloadList(tab, true);
+                    }
+                });
+            }
+
+            @Override
+            public void waiting(int seconds) {
+                activity(t("sources.waiting", source.toString(), seconds));
+            }
+
+            private void activity(String text) {
+                SwingUtilities.invokeLater(() -> {
+                    if (downloads.get(tab) == download[0]) {
+                        tab.games.setActivity(text, download[0]::cancel);
+                    }
+                });
+            }
+        });
+        downloads.put(tab, download[0]);
+        tab.games.setActivity(t("sources.connecting", source.toString()), download[0]::cancel);
+        LOG.info("Downloading the games of {}", source);
+        new SwingWorker<SourceDownload.Result, Void>() {
+            @Override
+            protected SourceDownload.Result doInBackground() throws IOException {
+                return download[0].run();
+            }
+
+            @Override
+            protected void done() {
+                downloads.remove(tab);
+                tab.games.setActivity(null, null);
+                boolean shown = open.contains(tab);
+                if (source.title().isEmpty() && !download[0].title().isEmpty()) {
+                    // a competition given by its number: now it has a name
+                    GameSource named = new GameSource(source.service(), source.user(), download[0].title());
+                    List<GameSource> sources = new ArrayList<>(SourceList.load());
+                    sources.replaceAll(s -> s.sameAs(named) ? named : s);
+                    SourceList.save(sources);
+                    tab.label = named.toString();
+                    if (shown) {
+                        databases.setTitleAt(open.indexOf(tab), tab.name());
+                    }
+                }
+                if (shown) {
+                    reloadList(tab, true);
+                }
+                try {
+                    SourceDownload.Result r = get();
+                    LOG.info("Downloaded the games of {}: {} added, {} of other variants, {} rejected{}", source,
+                            r.added(), r.variants(), r.rejected(), r.cancelled() ? ", cancelled" : "");
+                    if (shown) {
+                        status.setText(downloadSummary(source, r)
+                                + (download[0].missingFiles() > 0 ? " " + t("sources.done.missing", download[0].missingFiles()) : ""));
+                    }
+                } catch (Exception e) {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    if (!shown) {
+                        LOG.info("The download of {} ended with its database closed", source, cause);
+                    } else if (cause instanceof SourceDownload.UnknownPlayerException) {
+                        LOG.info("{} knows no {}", source.service().title(), source.user());
+                        JOptionPane.showMessageDialog(window(), source.service().ofPlayer()
+                                ? t("sources.unknown", source.service().title(), source.user())
+                                : t("sources.unknown.competition", source.service().title(), source.user()),
+                                t("sources.title"), JOptionPane.WARNING_MESSAGE);
+                    } else {
+                        error(t("error.download", source.toString()), cause);
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    static String downloadSummary(GameSource source, SourceDownload.Result r) {
+        StringBuilder sb = new StringBuilder(r.cancelled()
+                ? t("sources.done.cancelled", source.toString(), r.added()) : t("sources.done", source.toString(), r.added()));
+        if (r.variants() > 0) {
+            sb.append(' ').append(t("sources.done.variants", r.variants()));
+        }
+        if (r.rejected() > 0) {
+            sb.append(' ').append(t("sources.done.rejected", r.rejected()));
+        }
+        return sb.toString();
+    }
+
+    /** Closes the database of the source and deletes it; false if the user or a running download is in the way. */
+    private boolean deleteSource(GameSource source) {
+        Path dir = SourceList.database(source);
+        for (DatabaseTab tab : List.copyOf(open)) {
+            if (tab.isAt(dir)) {
+                if (downloads.containsKey(tab)) {
+                    JOptionPane.showMessageDialog(window(), t("sources.busy"), t("sources.title"), JOptionPane.INFORMATION_MESSAGE);
+                    return false;
+                }
+                closeDatabase(tab);
+                if (open.contains(tab)) {
+                    return false; // the user kept its game
+                }
+            }
+        }
+        try {
+            SourceList.delete(source);
+            LOG.info("Deleted the downloaded games of {}", source);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            error(t("error.sourceDelete"), e);
+            return false;
+        }
+    }
+
     private File startDirectory() {
         DatabaseTab tab = active();
         return tab != null && tab.path().getParent() != null ? tab.path().getParent().toFile() : null;
@@ -930,9 +1134,19 @@ public final class MainView extends JPanel {
 
     private void useDatabase(ChessDatabase opened) {
         DatabaseTab tab = new DatabaseTab(opened);
+        GameSource source = SourceList.ofDatabase(opened.path());
+        tab.label = source == null ? null : source.toString();
         tab.games.onFilter(text -> reloadList(tab));
         tab.games.onPosition(this::searchPosition);
         tab.games.onSearch(this::searchGames);
+        tab.games.onFollow(on -> {
+            if (on) {
+                followBoard();
+            } else {
+                tab.searchedPosition = null;
+                reloadList(tab);
+            }
+        });
         tab.games.onShowAll(() -> {
             tab.searchedPosition = null;
             tab.search = GameSearch.NONE;
@@ -941,6 +1155,17 @@ public final class MainView extends JPanel {
         tab.games.onOpen(this::openGame);
         tab.games.onCopy(this::copyGames);
         tab.games.onPaste(this::pasteGames);
+        tab.games.copyTargets(() -> {
+            Map<String, Runnable> targets = new java.util.LinkedHashMap<>();
+            for (DatabaseTab other : open) {
+                if (other != tab) {
+                    // two databases of one name are told apart by where they are
+                    boolean twin = open.stream().anyMatch(o -> o != other && o != tab && o.name().equals(other.name()));
+                    targets.put(twin ? other.path().toAbsolutePath().toString() : other.name(), () -> copyGames(tab, other));
+                }
+            }
+            return targets;
+        });
         tab.games.onExport(this::exportPgn);
         tab.games.onPrint(() -> print(true));
         tab.games.onDelete(this::deleteGame);
@@ -955,6 +1180,7 @@ public final class MainView extends JPanel {
 
     /** Another tab was chosen, or the tabs changed. */
     private void activeChanged() {
+        followBoard(); // the list of this database may have missed moves made while another was shown
         showStatus();
         updateTitle();
     }
@@ -999,6 +1225,10 @@ public final class MainView extends JPanel {
             setGame(GameTree.newGame(), -1, null); // its game cannot be saved back any more
         }
         open.remove(index);
+        SourceDownload running = downloads.get(tab);
+        if (running != null) {
+            running.cancel(); // it finds the database closed and ends
+        }
         LOG.info("Closing database {}", tab.path());
         databases.removeTabAt(index);
         try {
@@ -1100,6 +1330,9 @@ public final class MainView extends JPanel {
         DatabaseTab tab = active();
         if (tab != null) {
             tab.search = search.withPosition(null);
+            if (!samePosition(search.position(), tab.searchedPosition)) {
+                tab.games.setFollowsBoard(false); // the user chose another position, or none
+            }
             tab.searchedPosition = search.position();
             reloadList(tab);
         }
@@ -1109,6 +1342,7 @@ public final class MainView extends JPanel {
     void searchPosition(String fen) {
         DatabaseTab tab = active();
         if (tab != null) {
+            tab.games.setFollowsBoard(false); // the user chose a position: it stays until they say otherwise
             tab.searchedPosition = fen;
             reloadList(tab);
         }
@@ -1116,6 +1350,11 @@ public final class MainView extends JPanel {
 
     /** Runs the tab's search again and shows the result in its list. */
     private void reloadList(DatabaseTab tab) {
+        reloadList(tab, false);
+    }
+
+    /** @param keep true to keep the order and the selection of the list, for a reload the user did not ask for */
+    private void reloadList(DatabaseTab tab, boolean keep) {
         tab.games.setPositionSearchActive(tab.searchedPosition != null);
         tab.games.setFilterActive(tab.search.hasConditions());
         try {
@@ -1131,7 +1370,11 @@ public final class MainView extends JPanel {
             if (tab.searchedPosition != null) {
                 filter = filter.position(tab.searchedPosition);
             }
-            tab.games.setGames(tab.db.find(filter));
+            if (keep) {
+                tab.games.updateGames(tab.db.find(filter));
+            } else {
+                tab.games.setGames(tab.db.find(filter));
+            }
         } catch (IOException | RuntimeException e) {
             error(t("error.list"), e);
         }
@@ -1162,6 +1405,33 @@ public final class MainView extends JPanel {
             String pgn = selectionAsPgn();
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(pgn), null);
             status.setText(count == 0 ? t("copy.done.game") : t("copy.done", count));
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            error(t("error.copy"), e);
+        } finally {
+            setCursor(null);
+        }
+    }
+
+    /** Adds the games selected in the list of one database to another, which need not be shown. */
+    void copyGames(DatabaseTab from, DatabaseTab target) {
+        int[] ids = from.games.selectedGames();
+        if (ids.length == 0 || ids.length > COPY_WITHOUT_ASKING && JOptionPane.showConfirmDialog(window(),
+                t("copy.many", ids.length), t("action.copy"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE)
+                != JOptionPane.OK_OPTION) {
+            return;
+        }
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        try {
+            StringBuilder pgn = new StringBuilder();
+            for (int id : ids) {
+                pgn.append(from.db.game(id).pgn().strip()).append("\n\n");
+            }
+            ImportResult result = target.db.importPgn(new java.io.StringReader(pgn.toString()), null);
+            reloadList(target);
+            status.setText(t("paste.done", result.imported(), target.name()));
+            if (result.rejected() > 0 || result.gamesWithTruncatedVariations() > 0) {
+                showImportResult(from.name(), t("action.copy"), result);
+            }
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
             error(t("error.copy"), e);
         } finally {

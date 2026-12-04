@@ -1,0 +1,303 @@
+package cz.technecium.openchessdb.source;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import cz.technecium.openchessdb.db.ChessDatabase;
+import cz.technecium.openchessdb.db.GameFilter;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** Downloads from a server of the test's own that answers like Lichess and Chess.com do. */
+public class SourceDownloadTest {
+    @TempDir
+    Path tmp;
+    private HttpServer server;
+    /** What the server answers, by path; a missing path is a 404. */
+    private final Map<String, String> pages = new ConcurrentHashMap<>();
+    /** Files the server has, by path, byte for byte. */
+    private final Map<String, byte[]> files = new ConcurrentHashMap<>();
+    private final List<String> requests = java.util.Collections.synchronizedList(new ArrayList<>());
+    private final List<String> agents = java.util.Collections.synchronizedList(new ArrayList<>());
+    /** So many of the next requests are answered with 429. */
+    private final AtomicInteger busy = new AtomicInteger();
+
+    private static final SourceDownload.Listener QUIET = new SourceDownload.Listener() {
+        @Override
+        public void received(int games) { }
+
+        @Override
+        public void stored() { }
+
+        @Override
+        public void waiting(int seconds) { }
+    };
+
+    @BeforeEach
+    void startServer() throws IOException {
+        server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/", exchange -> {
+            String uri = exchange.getRequestURI().toString();
+            requests.add(uri);
+            agents.add(String.valueOf(exchange.getRequestHeaders().getFirst("User-Agent")));
+            String path = exchange.getRequestURI().getPath();
+            byte[] page = files.containsKey(path) ? files.get(path)
+                    : pages.containsKey(path) ? pages.get(path).getBytes(StandardCharsets.UTF_8) : null;
+            int status = busy.getAndUpdate(n -> Math.max(0, n - 1)) > 0 ? 429 : page == null ? 404 : 200;
+            // like a web server does for files: the content has a name, and who has that content already gets none
+            String etag = page == null ? null : "\"" + java.util.Arrays.hashCode(page) + "\"";
+            if (status == 200 && etag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"))) {
+                exchange.sendResponseHeaders(304, -1);
+                exchange.close();
+                return;
+            }
+            if (status == 200) {
+                exchange.getResponseHeaders().add("ETag", etag);
+            }
+            byte[] body = status == 200 ? page : "no".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        use(this, tmp.resolve("sources"));
+    }
+
+    /** Points the downloads at the test's server and the given directory; also for tests of the user interface. */
+    public static void use(SourceDownloadTest test, Path directory) {
+        String address = "http://127.0.0.1:" + test.server.getAddress().getPort();
+        SourceDownload.lichess = address;
+        SourceDownload.chessCom = address;
+        ChessCz.site = address;
+        SourceDownload.pauseSeconds = 1;
+        System.setProperty(SourceList.DIRECTORY_PROPERTY, directory.toString());
+    }
+
+    @AfterEach
+    void stopServer() {
+        server.stop(0);
+        System.clearProperty(SourceList.DIRECTORY_PROPERTY);
+    }
+
+    public void page(String path, String content) {
+        pages.put(path, content);
+    }
+
+    public static String lichessGame(String id, String time, String variant, String moves) {
+        return "[Event \"Rated blitz game\"]\n[Site \"https://lichess.org/" + id + "\"]\n[White \"tester\"]\n[Black \"rival\"]\n"
+                + "[Result \"1-0\"]\n[UTCDate \"2024.05.17\"]\n[UTCTime \"" + time + "\"]\n[Variant \"" + variant + "\"]\n\n"
+                + moves + " 1-0\n\n\n";
+    }
+
+    private static String chessComGame(String id, String variant, String moves) {
+        return "[Event \"Live Chess\"]\n[Site \"Chess.com\"]\n[White \"Tester\"]\n[Black \"rival\"]\n[Result \"0-1\"]\n"
+                + (variant == null ? "" : "[Variant \"" + variant + "\"]\n")
+                + "[Link \"https://www.chess.com/game/live/" + id + "\"]\n\n" + moves + " 0-1\n\n";
+    }
+
+    private SourceDownload.Result download(GameSource source) throws IOException {
+        Files.createDirectories(SourceList.directory());
+        Path dir = SourceList.database(source);
+        try (ChessDatabase db = ChessDatabase.isDatabase(dir) ? ChessDatabase.open(dir) : ChessDatabase.create(dir)) {
+            return new SourceDownload(source, db, "1.2.3", QUIET).run();
+        }
+    }
+
+    private static int games(GameSource source) throws IOException {
+        try (ChessDatabase db = ChessDatabase.open(SourceList.database(source))) {
+            return db.gameCount();
+        }
+    }
+
+    @Test
+    void lichessGamesAreDownloadedAndOnlyNewOnesNextTime() throws IOException {
+        GameSource source = new GameSource(GameSource.Service.LICHESS, "Tester");
+        page("/api/games/user/Tester", lichessGame("aaaaaaaa", "10:00:00", "Standard", "1. e4 e5 2. Nf3 { [%clk 0:02:58] } Nc6")
+                + lichessGame("bbbbbbbb", "11:00:00", "Crazyhouse", "1. e4 e5 2. N@f3")
+                + lichessGame("cccccccc", "12:30:00", "Standard", "1. d4 d5"));
+        SourceDownload.Result first = download(source);
+        assertEquals(new SourceDownload.Result(2, 1, 0, false), first);
+        assertEquals(2, games(source));
+        assertEquals("/api/games/user/Tester?sort=dateAsc&opening=true", requests.get(0));
+        assertEquals("OpenChessDB/1.2.3", agents.get(0), "the server is told the application, nothing about the user");
+
+        // the server is asked for games from the newest one on, and what it repeats is not added twice
+        page("/api/games/user/Tester", lichessGame("cccccccc", "12:30:00", "Standard", "1. d4 d5")
+                + lichessGame("dddddddd", "13:00:00", "Standard", "1. c4 c5"));
+        SourceDownload.Result second = download(source);
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), second);
+        assertEquals(3, games(source));
+        long since = java.time.LocalDateTime.of(2024, 5, 17, 12, 30).toEpochSecond(java.time.ZoneOffset.UTC) * 1000;
+        long day = 24L * 60 * 60 * 1000;
+        assertEquals("/api/games/user/Tester?sort=dateAsc&opening=true&since=" + (since - day), requests.get(1),
+                "a day back, for games that were being played the last time");
+        assertEquals("/api/games/user/Tester?sort=dateAsc&opening=true&perfType=correspondence&since=" + (since - 400 * day),
+                requests.get(2), "and far back for correspondence games that ended since");
+
+        try (ChessDatabase db = ChessDatabase.open(SourceList.database(source))) {
+            assertEquals(1, db.find(GameFilter.all().position("rnbqkbnr/pp1ppppp/8/2p5/2P5/8/PP1PPPPP/RNBQKBNR w KQkq c6 0 2")).size());
+        }
+    }
+
+    @Test
+    void chessComGamesComeMonthByMonth() throws IOException {
+        GameSource source = new GameSource(GameSource.Service.CHESS_COM, "Tester");
+        String player = "/pub/player/tester/games/";
+        page(player + "archives", "{\"archives\":[\"https://api.chess.com/pub/player/tester/games/2024/03\","
+                + "\"https://api.chess.com/pub/player/tester/games/2024/04\"]}");
+        page(player + "2024/03/pgn", chessComGame("1", null, "1. e4 e5") + chessComGame("2", "Bughouse", "1. e4 e5"));
+        page(player + "2024/04/pgn", chessComGame("3", "Chess960", "1. e4 e5"));
+        assertEquals(new SourceDownload.Result(2, 1, 0, false), download(source));
+        assertEquals(List.of(player + "archives", player + "2024/03/pgn", player + "2024/04/pgn"), List.copyOf(requests));
+
+        // next time only the last month and what came after it are asked for
+        requests.clear();
+        page(player + "archives", "{\"archives\":[\"https://api.chess.com/pub/player/tester/games/2024/03\","
+                + "\"https://api.chess.com/pub/player/tester/games/2024/04\",\"https://api.chess.com/pub/player/tester/games/2024/05\"]}");
+        page(player + "2024/04/pgn", chessComGame("3", "Chess960", "1. e4 e5") + chessComGame("4", null, "1. d4 d5"));
+        page(player + "2024/05/pgn", chessComGame("5", null, "1. c4 c5"));
+        assertEquals(new SourceDownload.Result(2, 0, 0, false), download(source));
+        assertEquals(List.of(player + "archives", player + "2024/04/pgn", player + "2024/05/pgn"), List.copyOf(requests));
+        assertEquals(4, games(source));
+    }
+
+    private static String leagueGame(String round, String white, String moves) {
+        return "[Event \"Krajský přebor\"]\r\n[Site \"https://www.chess.cz\"]\r\n[Date \"2026.10.31\"]\r\n[Round \"" + round + "\"]\r\n"
+                + "[White \"" + white + "\"]\r\n[Black \"Dvořák, Jiří\"]\r\n[Result \"1-0\"]\r\n\r\n" + moves + " 1-0\r\n\r\n";
+    }
+
+    @Test
+    void competitionFilesByRoundAndAsOneGrowingFile() throws IOException {
+        GameSource source = new GameSource(GameSource.Service.CHESS_CZ, "3458", "");
+        Charset windows = Charset.forName("windows-1250");
+        String round1 = leagueGame("1.1", "Šťastný, Petr", "1. e4 e5 2. Nf3 Nc6") + leagueGame("1.2", "Novák, Jan", "1. d4 d5");
+        page("/soutez/3458/", "<html><h1>Krajský přebor I.třídy</h1><h3>Soubory:</h3>"
+                + "<a href=\"/files/3458/kp1.pdf\">kp1.pdf</a><a href=\"/files/3458/kolo 1.PGN\" download>kolo 1.PGN</a></html>");
+        files.put("/files/3458/kolo 1.PGN", round1.getBytes(windows));
+        SourceDownload.Result first = download(source);
+        assertEquals(new SourceDownload.Result(2, 0, 0, false), first);
+        try (ChessDatabase db = ChessDatabase.open(SourceList.database(source))) {
+            assertEquals(1, db.find(GameFilter.all().white("Šťastný")).size(), "the file is in the Windows encoding of Czech");
+        }
+
+        // nothing changed: the file is not read again
+        requests.clear();
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(source));
+        assertEquals(2, requests.size());
+        assertEquals("/files/3458/kolo%201.PGN", requests.get(1));
+
+        // then the leader attaches one file with everything so far - the first round in it written down a little differently
+        String all = leagueGame("1.1", "Šťastný, Petr", "1. e4 {best by test} e5 2. Nf3\r\nNc6") + leagueGame("1.2", "Novák, Jan", "1.d4 d5")
+                + leagueGame("2.1", "Šťastný, Petr", "1. c4 c5");
+        page("/soutez/3458/", "<html><h1>Krajský přebor I.třídy</h1>"
+                + "<a href=\"/files/3458/smazáno.pgn\">a file that is gone does not stop the others</a>"
+                + "<a href=\"/files/3458/kolo 1.PGN\">kolo 1.PGN</a><a href=\"/files/3458/vše [2].pgn\">vše [2].pgn</a></html>");
+        files.put("/files/3458/vše [2].pgn", all.getBytes(StandardCharsets.UTF_8));
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+        assertEquals(3, games(source));
+
+        assertThrows(SourceDownload.UnknownPlayerException.class,
+                () -> download(new GameSource(GameSource.Service.CHESS_CZ, "999999", "")));
+    }
+
+    @Test
+    void pagesOfChessCzAreRead() {
+        ChessCz.Overview overview = ChessCz.parseOverview("<a href=\"https://www.chess.cz/soutez/3379/\">šachy.cz Extraliga</a>"
+                + "<a href=\"https://www.chess.cz/soutez/3382/\">2. liga &#039;A&#039;</a>"
+                + "<a href=\"https://www.chess.cz/souteze/kraj-22/rocnik-2026/\">JmŠS</a>"
+                + "<a href=\"https://www.chess.cz/souteze/kraj-13/rocnik-2026/\">JŠS</a>"
+                + "<a href=\"/soutez/3379/\">Tabulka, výsledky, &#8230;</a><a href=\"https://www.chess.cz/souteze/\">Soutěže</a>");
+        assertEquals("2026", overview.season());
+        assertEquals(List.of(new ChessCz.Competition("3379", "šachy.cz Extraliga"), new ChessCz.Competition("3382", "2. liga 'A'")),
+                overview.national());
+        assertEquals(List.of(new ChessCz.Region("22", "JmŠS"), new ChessCz.Region("13", "JŠS")), overview.regions());
+
+        ChessCz.RegionPage region = ChessCz.parseRegion(
+                "<option value=\"https://www.chess.cz/souteze/kraj-22/rocnik-2025/\">2025/2026</option>"
+                + "<option value=\"https://www.chess.cz/souteze/kraj-22/rocnik-2026/\">2026/2027</option>"
+                + "<h2 class=\"sr-only\">Primární navigace</h2><ul><li>Elo</li></ul>"
+                + "<div class=\"region-table-title\"><h2>Krajský přebor I.třídy</h2>\n\t<a class=\"btn\"\n href=\"https://www.chess.cz/soutez/3458/\">Detail\n soutěže</a></div>"
+                + "<h2>Krajská soutěž &amp; pohár</h2> <a href=\"https://www.chess.cz/soutez/3435/\">Detail</a>");
+        assertEquals(List.of("2026", "2025"), region.seasons());
+        assertEquals(List.of(new ChessCz.Competition("3458", "Krajský přebor I.třídy"), new ChessCz.Competition("3435", "Krajská soutěž & pohár")),
+                region.competitions());
+        assertEquals("2026/2027", ChessCz.seasonName("2026"));
+        assertEquals("/a%20b/%C5%A1%5B1%5D.pgn?x=1%20", ChessCz.encoded("/a b/š[1].pgn?x=1%20"));
+        assertEquals(List.of("https://db2.chess.cz/Uploads/Files/3379/Extr%201.PGN"), ChessCz.pgnFiles(
+                "<a href=\"https://db2.chess.cz/Uploads/Files/3379/x.pdf\">x.pdf</a><a href=\"https://db2.chess.cz/Uploads/Files/3379/Extr 1.PGN\">g</a>"
+                + "<a href=\"javascript:void(0).pgn\">no</a>", "https://www.chess.cz/soutez/3379/"));
+    }
+
+    @Test
+    void unknownPlayerAndBusyServer() throws IOException {
+        GameSource nobody = new GameSource(GameSource.Service.LICHESS, "nobody");
+        assertThrows(SourceDownload.UnknownPlayerException.class, () -> download(nobody));
+
+        GameSource source = new GameSource(GameSource.Service.LICHESS, "tester");
+        page("/api/games/user/tester", lichessGame("aaaaaaaa", "10:00:00", "Standard", "1. e4 e5"));
+        busy.set(1); // the first request is refused, the download waits and asks again
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+    }
+
+    @Test
+    void anEmptiedDatabaseIsFilledFromTheStart() throws IOException {
+        GameSource source = new GameSource(GameSource.Service.LICHESS, "tester");
+        page("/api/games/user/tester", lichessGame("aaaaaaaa", "10:00:00", "Standard", "1. e4 e5"));
+        download(source);
+        SourceList.delete(source);
+        assertFalse(Files.exists(SourceList.database(source)));
+        requests.clear();
+        assertEquals(1, download(source).added());
+        assertEquals("/api/games/user/tester?sort=dateAsc&opening=true", requests.get(0));
+    }
+
+    @Test
+    void sourcesAreKeptAsText() {
+        List<GameSource> sources = List.of(new GameSource(GameSource.Service.LICHESS, "Some_One"),
+                new GameSource(GameSource.Service.CHESS_COM, "other-1"));
+        assertEquals(sources, SourceList.parse(SourceList.format(sources)));
+        List<GameSource> league = List.of(new GameSource(GameSource.Service.CHESS_CZ, "3379", "šachy.cz Extraliga 2026/2027"),
+                new GameSource(GameSource.Service.CHESS_CZ, "12", ""));
+        assertEquals(league, SourceList.parse(SourceList.format(league)));
+        assertEquals("Chess.cz: šachy.cz Extraliga 2026/2027", league.get(0).toString());
+        assertEquals("Chess.cz: #12", league.get(1).toString());
+        assertEquals("chesscz-3379", league.get(0).fileName());
+        assertTrue(SourceList.parse("chesscz\tsomebody\n").isEmpty(), "a competition is a number");
+        assertTrue(SourceList.parse("lichess\t../etc\nnonsense\n").isEmpty(), "what is no user name is not taken for one");
+        assertEquals("lichess-some_one", sources.get(0).fileName());
+        assertTrue(sources.get(0).sameAs(new GameSource(GameSource.Service.LICHESS, "some_one")));
+        assertFalse(GameSource.isUserName("a b"));
+        assertThrows(IllegalArgumentException.class, () -> new GameSource(GameSource.Service.LICHESS, "a/b"));
+        assertNull(GameSource.Service.ofKey("fics"));
+        assertEquals(Path.of("/home/u/.local/share/openchessdb/sources"),
+                SourceList.defaultDirectory("Linux", "/home/u", null, null));
+    }
+
+    @Test
+    void onlyChessTheDatabaseCanHoldIsStored() {
+        for (String variant : new String[] {null, "", "Standard", "From Position", "Chess960", "Fischerandom"}) {
+            assertTrue(SourceDownload.storable(variant), String.valueOf(variant));
+        }
+        for (String variant : new String[] {"Crazyhouse", "Three-check", "King of the Hill", "Atomic", "Bughouse", "Horde"}) {
+            assertFalse(SourceDownload.storable(variant), variant);
+        }
+    }
+}

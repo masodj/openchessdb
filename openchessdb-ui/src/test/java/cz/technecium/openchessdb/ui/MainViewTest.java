@@ -248,6 +248,109 @@ class MainViewTest {
         assertEquals(3, table.getRowCount());
     }
 
+    @Test
+    void listFollowsThePositionOnTheBoard() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.addGame("[White \"Morphy, Paul\"]\n[Black \"Anderssen, Adolf\"]\n\n1. e4 e5 2. Nf3 Nc6 *");
+            db.addGame("[White \"Kasparov, Garry\"]\n[Black \"Anand, Viswanathan\"]\n\n1. Nf3 c5 2. e4 e6 *");
+        }
+        view.openDatabase(dir);
+        javax.swing.JTable table = view.games().table();
+        int all = table.getRowCount();
+        assertEquals(3, all);
+
+        drag("e2", "e4");
+        assertEquals(all, table.getRowCount(), "nothing follows the board until the box is ticked");
+        view.games().followBox().doClick();
+        int afterE4 = table.getRowCount();
+        assertTrue(afterE4 >= 1 && afterE4 < all, "only the games with 1.e4: " + afterE4);
+
+        drag("e7", "e5");
+        assertEquals(1, table.getRowCount());
+        assertEquals("Morphy, Paul", table.getValueAt(0, 1));
+        view.goBack();
+        assertEquals(afterE4, table.getRowCount(), "going back widens the list again");
+
+        // a game opened from the list stays at the position, and the list with it
+        java.lang.reflect.Field dirty = MainView.class.getDeclaredField("dirty");
+        dirty.setAccessible(true);
+        dirty.set(view, false);
+        view.openGame((Integer) table.getValueAt(0, 0) - 1);
+        assertEquals("e4", view.current().san());
+        assertEquals(afterE4, table.getRowCount());
+
+        // a position the user asks for by hand ends the following
+        view.searchPosition(cz.technecium.openchessdb.db.chess.Board.start().toFen());
+        assertFalse(view.games().followsBoard());
+        assertEquals(all, table.getRowCount());
+
+        // clearing the box lifts the restriction
+        view.games().followBox().doClick();
+        assertTrue(table.getRowCount() < all);
+        view.games().followBox().doClick();
+        assertEquals(all, table.getRowCount());
+    }
+
+    @Test
+    void gamesOfASourceAreDownloadedIntoATabOfTheirOwn() throws Exception {
+        var server = new cz.technecium.openchessdb.source.SourceDownloadTest();
+        java.lang.reflect.Method start = server.getClass().getDeclaredMethod("startServer");
+        java.lang.reflect.Method stop = server.getClass().getDeclaredMethod("stopServer");
+        start.setAccessible(true);
+        stop.setAccessible(true);
+        java.lang.reflect.Field serverTmp = server.getClass().getDeclaredField("tmp");
+        serverTmp.setAccessible(true);
+        serverTmp.set(server, tmp);
+        start.invoke(server);
+        try {
+            var source = new cz.technecium.openchessdb.source.GameSource(
+                    cz.technecium.openchessdb.source.GameSource.Service.LICHESS, "tester");
+            server.page("/api/games/user/tester",
+                    cz.technecium.openchessdb.source.SourceDownloadTest.lichessGame("aaaaaaaa", "10:00:00", "Standard", "1. e4 e5")
+                    + cz.technecium.openchessdb.source.SourceDownloadTest.lichessGame("bbbbbbbb", "11:00:00", "Atomic", "1. e4 e5")
+                    + cz.technecium.openchessdb.source.SourceDownloadTest.lichessGame("cccccccc", "12:00:00", "Standard", "1. d4 d5"));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.download(source));
+            awaitDownload();
+            assertEquals(2, view.databasePaths().size(), "the source has a database of its own, next to the user's");
+            assertEquals("lichess-tester.tby", view.databasePath().getFileName().toString());
+            assertEquals(2, view.games().table().getRowCount());
+            assertNull(view.games().activityText(), "nothing is going on any more");
+            assertEquals("Lichess: tester: 2 new games. 1 games of other chess variants were left out.", view.statusText());
+
+            // the downloaded games go into the user's database from the menu of the list
+            view.games().table().setRowSelectionInterval(0, 1);
+            view.games().fillCopyTo();
+            assertEquals(1, view.games().copyToMenu().getItemCount());
+            assertEquals("games.tby", view.games().copyToMenu().getItem(0).getText());
+            view.games().copyToMenu().getItem(0).doClick();
+            assertEquals("Pasted games: 2 into games.tby", view.statusText());
+            assertTrue(view.select(dir));
+            assertEquals(3, view.games().table().getRowCount());
+            assertTrue(view.select(cz.technecium.openchessdb.source.SourceList.database(source)));
+
+            // again: nothing new, and the tab that is open already is used
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.download(source));
+            awaitDownload();
+            assertEquals(2, view.databasePaths().size());
+            assertEquals(2, view.games().table().getRowCount());
+            assertEquals("Lichess: tester: 0 new games.", view.statusText());
+            javax.swing.SwingUtilities.invokeAndWait(view::closeDatabase);
+        } finally {
+            stop.invoke(server);
+        }
+    }
+
+    private void awaitDownload() throws Exception {
+        long end = System.currentTimeMillis() + 20_000;
+        boolean[] running = {true};
+        while (running[0] && System.currentTimeMillis() < end) {
+            Thread.sleep(20);
+            javax.swing.SwingUtilities.invokeAndWait(() -> running[0] = view.downloading());
+        }
+        assertFalse(running[0], "the download ends");
+    }
+
     private static int plyOf(MoveNode node) {
         int ply = 0;
         for (MoveNode n = node; !n.isRoot(); n = n.parent()) {

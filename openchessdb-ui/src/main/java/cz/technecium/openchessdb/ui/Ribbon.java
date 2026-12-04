@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG, FILTER, PRINT, DIAGRAM
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES
     }
 
     Ribbon() {
@@ -176,6 +176,14 @@ final class Ribbon extends JTabbedPane {
                     }
                 }
                 case FILTER -> g.draw(path(3, 5, 21, 5, 14, 13, 14, 20, 10, 18, 10, 13, 3, 5)); // a funnel
+                case SOURCES -> { // a cloud with an arrow coming down from it
+                    g.draw(new java.awt.geom.Arc2D.Double(3, 8, 8, 8, 90, 180, java.awt.geom.Arc2D.OPEN));
+                    g.draw(new java.awt.geom.Arc2D.Double(6, 3, 10, 10, 20, 160, java.awt.geom.Arc2D.OPEN));
+                    g.draw(new java.awt.geom.Arc2D.Double(13, 7, 8, 9, -90, 180, java.awt.geom.Arc2D.OPEN));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(12, 11, 12, 21));
+                    g.draw(path(8.5, 17.5, 12, 21, 15.5, 17.5));
+                }
                 case PRINT -> {
                     g.draw(path(7, 9, 7, 4, 17, 4, 17, 9));
                     g.draw(new RoundRectangle2D.Double(3, 9, 18, 8, 3, 3));

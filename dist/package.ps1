@@ -63,7 +63,7 @@ $common = @(
 $application = @(
     "--input", (Join-Path $work "input"), "--main-jar", $jar.Name,
     "--main-class", "cz.technecium.openchessdb.OpenChessDB",
-    "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming",
+    "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming,java.net.http",
     "--java-options", "--enable-native-access=ALL-UNNAMED",
     "--icon", (Join-Path $work "icons\openchessdb.ico")
 )

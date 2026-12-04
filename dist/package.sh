@@ -37,7 +37,7 @@ cp "$ROOT"/openchessdb-ui/target/lib/*.jar "$WORK/input/"
 "${JAVA_BIN}java" -cp "$WORK/input/*" cz.technecium.openchessdb.ui.IconExport "$WORK/icons"
 
 # what goes into the packed Java runtime: only the modules the application uses
-MODULES=java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming
+MODULES=java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming,java.net.http
 COMMON=(--name OpenChessDB --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.technecium.openchessdb.OpenChessDB
     --java-options "--enable-native-access=ALL-UNNAMED"
     --vendor "Martin Sobek" --copyright "Copyright (c) 2026 Martin Sobek"

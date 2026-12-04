@@ -6,7 +6,7 @@
 
     <groupId>cz.technecium</groupId>
     <artifactId>openchessdb</artifactId>
-    <version>1.1.1</version>
+    <version>1.2.0</version>
     <packaging>pom</packaging>
     <name>OpenChessDB</name>
     <description>A chess database application and its storage format</description>

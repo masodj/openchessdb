@@ -34,6 +34,11 @@ engines kibitz along.
   (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
 - **PGN in and out.** Import PGN files of any size; export a whole database, a search result or
   just the selected games.
+- **Your games from Lichess and Chess.com.** Name a player and OpenChessDB downloads their games
+  into a database of its own; later downloads fetch only what is new. Copy the games you want to
+  keep into your own database.
+- **Czech team competitions.** Pick a league or a regional competition from www.chess.cz and get
+  the games its organisers publish, whether they attach a file per round or one that grows.
 - **Chess960.** Games of Fischer random chess are imported, stored, searched and replayed like any
   others; start a new one from any of the 960 positions and let the engines analyse it.
 - **Printing.** Print the game on the board or the games selected in the list the way chess books
@@ -129,7 +134,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.1.1.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.2.0.jar [database.tby]
 ```
 
 ## A short tour
@@ -138,12 +143,17 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.1.1.jar [database.tby]
    database. Databases you had open are there again next time.
 2. **Double-click a game** in the list to load it. Replay it with the arrow keys.
 3. **Search**: type a name into *Player*, press *Filter…* for a search by all game data, or
-   *Position…* to search for the position on the board or one you set up.
+   *Position…* to search for the position on the board or one you set up. Tick *Follow the board*
+   and the list keeps to the position on the board while you make or replay moves.
 4. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
-5. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
+5. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com and of team
+   competitions on www.chess.cz. *Download* opens the games of a source in a tab and adds the new
+   ones while you go on working; *Copy to
+   database* in the right-click menu of the list puts the selected games into another open database.
+6. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
    pages. *Annotate → Diagram* marks the moves after which a diagram is printed.
-6. **Analyse**: *Engine → Kibitzer* opens an engine on the current position. Set up your engines
+7. **Analyse**: *Engine → Kibitzer* opens an engine on the current position. Set up your engines
    under *Engine → Engines*.
 
 ### Keyboard
@@ -201,6 +211,16 @@ docs/        images for this page
   variation is cut at it.
 - Position search covers the main line of a game, not its variations.
 - A database can be open in one process at a time.
+- Of the games downloaded from Lichess and Chess.com, those of other variants than chess and
+  Chess960 (Crazyhouse, Atomic, Three-check …) are left out.
+
+## What OpenChessDB sends over the network
+
+Nothing, unless you download games under *Sources*. Then it asks lichess.org or api.chess.com for
+the public games of the user name you entered, or reads the pages and PGN files of the competition
+you chose from www.chess.cz, and tells the server its own name and version. The
+downloaded games are kept in the data folder of the application (`%LOCALAPPDATA%\OpenChessDB\sources`,
+`~/Library/Application Support/OpenChessDB/sources`, `~/.local/share/openchessdb/sources`).
 
 ## Reporting a problem
 

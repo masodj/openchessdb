@@ -2,8 +2,21 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
-## Unreleased
+## 1.2.0 – 2026-12-04
 
+- **Sources**: the games of a player on Lichess or Chess.com are downloaded into a database of
+  their own (*Database → Sources*). The download runs in the background, can be stopped and goes
+  on where it ended; the next one fetches only the new games. Games of chess variants other than
+  Chess960 are left out.
+- Team competitions of the Czech chess federation are a source too: choose a league or a regional
+  competition of any season from www.chess.cz, or paste the address of its page. The PGN files
+  attached to it are read again only when they change, and a game that is in more than one file
+  is taken once.
+- **Copy to database** in the right-click menu of the game list copies the selected games straight
+  into another open database.
+- The *Import PGN* and *Export PGN* buttons are now called *Import* and *Export*, to make room.
+- **Follow the board**: a box above the game list. While it is ticked, the list shows the games
+  with the position on the main board and changes with every move made or replayed there.
 - Releases come with checksums (`SHA256SUMS`), signed with the key in `KEYS`, and every package
   with an attestation that GitHub built it from this repository; see *Checking a download* in the
   README.

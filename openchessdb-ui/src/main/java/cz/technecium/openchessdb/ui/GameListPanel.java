@@ -51,6 +51,13 @@ public final class GameListPanel extends JPanel {
     private Consumer<String> onFilter = text -> {};
     private final JLabel filterNote = cz.technecium.openchessdb.Theme.label("  " + t("list.filterActive"), cz.technecium.openchessdb.Theme::note);
     private Runnable onPosition = () -> {};
+    /** Ticked: the list shows the games with the position on the main board and follows the moves made there. */
+    private final javax.swing.JCheckBox follow = new javax.swing.JCheckBox(t("list.follow"));
+    private Consumer<Boolean> onFollow = on -> {};
+    /** The strip below the list that tells about work in the background. */
+    private final JPanel activity = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 3));
+    private final JLabel activityText = new JLabel(" ");
+    private Runnable onStop = () -> {};
     private Runnable onSearch = () -> {};
     private Runnable onShowAll = () -> {};
     private IntConsumer onOpen = id -> {};
@@ -59,6 +66,9 @@ public final class GameListPanel extends JPanel {
     private Runnable onExport = () -> {};
     private Runnable onPrint = () -> {};
     private Runnable onDelete = () -> {};
+    /** The part of the menu that copies the selected games straight into another open database. */
+    private final javax.swing.JMenu copyTo = new javax.swing.JMenu(t("list.copyTo"));
+    private java.util.function.Supplier<java.util.Map<String, Runnable>> copyTargets = java.util.Map::of;
     /** The menu on a right click in the list. */
     private final JPopupMenu menu = new JPopupMenu();
     private SortBy sortedBy = SortBy.ID;
@@ -72,6 +82,19 @@ public final class GameListPanel extends JPanel {
         table.getActionMap().put("paste", action(() -> onPaste.run()));
         menu.add(t("list.copy")).addActionListener(e -> onCopy.run());
         menu.add(t("list.paste")).addActionListener(e -> onPaste.run());
+        menu.add(copyTo);
+        menu.addPopupMenuListener(new javax.swing.event.PopupMenuListener() {
+            @Override
+            public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
+                fillCopyTo();
+            }
+
+            @Override
+            public void popupMenuWillBecomeInvisible(javax.swing.event.PopupMenuEvent e) { }
+
+            @Override
+            public void popupMenuCanceled(javax.swing.event.PopupMenuEvent e) { }
+        });
         menu.addSeparator();
         menu.add(t("list.export")).addActionListener(e -> onExport.run());
         menu.add(t("list.print")).addActionListener(e -> onPrint.run());
@@ -151,6 +174,9 @@ public final class GameListPanel extends JPanel {
         bar.add(search);
         bar.add(more);
         bar.add(position);
+        follow.setToolTipText(t("list.follow.tip"));
+        follow.addActionListener(e -> onFollow.accept(follow.isSelected()));
+        bar.add(follow);
         bar.add(all);
         bar.add(count);
         bar.add(filterNote);
@@ -168,11 +194,18 @@ public final class GameListPanel extends JPanel {
         all.addActionListener(e -> {
             filter.setText("");
             side.setSelectedIndex(0); // after the text: this runs no search of its own then
+            follow.setSelected(false);
             onShowAll.run();
         });
         bar.setBorder(BorderFactory.createEmptyBorder(0, 2, 0, 2));
         add(bar, BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
+        JButton stop = new JButton(t("list.activity.stop"));
+        stop.addActionListener(e -> onStop.run());
+        activity.add(activityText);
+        activity.add(stop);
+        activity.setVisible(false);
+        add(activity, BorderLayout.SOUTH);
     }
 
     /** Called with the text of the player field when the user asks for a search. */
@@ -183,6 +216,40 @@ public final class GameListPanel extends JPanel {
     /** Called when the user asks for a position search. */
     public void onPosition(Runnable handler) {
         this.onPosition = handler;
+    }
+
+    /**
+     * Shows below the list what is being done with its database in the background, with a button to
+     * stop it; null hides that again.
+     */
+    public void setActivity(String text, Runnable stop) {
+        activity.setVisible(text != null);
+        activityText.setText(text == null ? " " : text);
+        onStop = stop == null ? () -> {} : stop;
+        revalidate();
+    }
+
+    String activityText() {
+        return activity.isVisible() ? activityText.getText() : null;
+    }
+
+    /** Called when the user ticks (true) or clears the box that makes the list follow the main board. */
+    public void onFollow(Consumer<Boolean> handler) {
+        this.onFollow = handler;
+    }
+
+    /** True if the list is to show the games with the position on the main board. */
+    public boolean followsBoard() {
+        return follow.isSelected();
+    }
+
+    /** Ticks or clears the box without telling the handler. */
+    public void setFollowsBoard(boolean on) {
+        follow.setSelected(on);
+    }
+
+    javax.swing.JCheckBox followBox() {
+        return follow;
     }
 
     /** Called when the user asks for the dialog with all search conditions. */
@@ -217,6 +284,25 @@ public final class GameListPanel extends JPanel {
     /** Called when the user asks to copy the selected games (Ctrl+C or the list's menu). */
     public void onCopy(Runnable handler) {
         this.onCopy = handler;
+    }
+
+    /**
+     * Asked, whenever the list's menu opens, for the databases the selected games can be copied
+     * into: their names and what copies the games there.
+     */
+    public void copyTargets(java.util.function.Supplier<java.util.Map<String, Runnable>> targets) {
+        this.copyTargets = targets;
+    }
+
+    /** Puts the databases on offer into the menu; without any, or without selected games, there is nothing to choose. */
+    void fillCopyTo() {
+        copyTo.removeAll();
+        copyTargets.get().forEach((name, copy) -> copyTo.add(name).addActionListener(e -> copy.run()));
+        copyTo.setEnabled(copyTo.getItemCount() > 0 && table.getSelectedRowCount() > 0);
+    }
+
+    javax.swing.JMenu copyToMenu() {
+        return copyTo;
     }
 
     /** Called when the user asks to delete the selected games (the Delete key or the list's menu). */
@@ -281,6 +367,42 @@ public final class GameListPanel extends JPanel {
         ascending = true;
         model.setList(list);
         count.setText(list == null ? " " : t("list.count", list.size()));
+    }
+
+    /**
+     * Shows the search result as it is now, after games were added in the background: in the order
+     * the user sorted the list in and with the games that were selected still selected.
+     */
+    public void updateGames(GameList list) {
+        int[] selected = selectedGames();
+        SortBy by = sortedBy;
+        boolean up = ascending;
+        GameList shown = list;
+        if (list != null && (by != SortBy.ID || !up)) {
+            try {
+                shown = list.sorted(by, up);
+            } catch (IOException | RuntimeException e) {
+                by = SortBy.ID; // in id order then
+                up = true;
+            }
+        }
+        setGames(shown);
+        sortedBy = by;
+        ascending = up;
+        if (shown != null && selected.length > 0) {
+            java.util.Set<Integer> ids = new java.util.HashSet<>();
+            for (int id : selected) {
+                ids.add(id);
+            }
+            javax.swing.ListSelectionModel selection = table.getSelectionModel();
+            selection.setValueIsAdjusting(true);
+            for (int row = 0, n = shown.size(); row < n && !ids.isEmpty(); row++) {
+                if (ids.remove(shown.id(row))) {
+                    selection.addSelectionInterval(row, row);
+                }
+            }
+            selection.setValueIsAdjusting(false);
+        }
     }
 
     /** The ids of all games in the list, in its order. */

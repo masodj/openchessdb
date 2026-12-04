@@ -1,0 +1,194 @@
+package cz.technecium.openchessdb.ui;
+
+import static cz.technecium.openchessdb.Texts.t;
+
+import cz.technecium.openchessdb.source.GameSource;
+import cz.technecium.openchessdb.source.SourceList;
+import java.awt.BorderLayout;
+import java.awt.Dialog;
+import java.awt.Dimension;
+import java.awt.GridLayout;
+import java.awt.Window;
+import java.util.ArrayList;
+import java.util.List;
+import javax.swing.BorderFactory;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+
+/** The dialog with the user's sources of games: players on chess servers whose games can be downloaded. */
+final class SourcesDialog {
+    /** What the dialog asks the application to do. */
+    interface Actions {
+        /** Downloads the new games of the source into its database and shows that database. */
+        void download(GameSource source);
+
+        /** Deletes the downloaded games of the source; false if they could not be deleted now. */
+        boolean delete(GameSource source);
+    }
+
+    private final JDialog dialog;
+    private final Actions actions;
+    private final DefaultListModel<GameSource> model = new DefaultListModel<>();
+    private final JList<GameSource> list = new JList<>(model);
+
+    private SourcesDialog(Window owner, Actions actions) {
+        this.actions = actions;
+        dialog = new JDialog(owner, t("sources.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        SourceList.load().forEach(model::addElement);
+        list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        if (!model.isEmpty()) {
+            list.setSelectedIndex(0);
+        }
+        JButton add = new JButton(t("sources.add"));
+        JButton remove = new JButton(t("sources.remove"));
+        JButton download = new JButton(t("sources.download"));
+        JButton close = new JButton(t("sources.close"));
+        Runnable enable = () -> {
+            remove.setEnabled(list.getSelectedValue() != null);
+            download.setEnabled(list.getSelectedValue() != null);
+        };
+        enable.run();
+        list.addListSelectionListener(e -> enable.run());
+        add.addActionListener(e -> add());
+        remove.addActionListener(e -> remove());
+        download.addActionListener(e -> download());
+        close.addActionListener(e -> dialog.dispose());
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (e.getClickCount() == 2) {
+                    download();
+                }
+            }
+        });
+
+        JPanel buttons = new JPanel(new GridLayout(0, 1, 0, 6));
+        buttons.add(add);
+        buttons.add(remove);
+        buttons.add(download);
+        JPanel side = new JPanel(new BorderLayout());
+        side.add(buttons, BorderLayout.NORTH);
+        side.add(close, BorderLayout.SOUTH);
+        JScrollPane scroll = new JScrollPane(list);
+        scroll.setPreferredSize(new Dimension(380, 220));
+        JPanel content = new JPanel(new BorderLayout(10, 8));
+        content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        content.add(new JLabel(t("sources.hint")), BorderLayout.NORTH);
+        content.add(scroll, BorderLayout.CENTER);
+        content.add(side, BorderLayout.EAST);
+        dialog.setContentPane(content);
+        dialog.getRootPane().setDefaultButton(model.isEmpty() ? add : download);
+        dialog.pack();
+        dialog.setLocationRelativeTo(owner);
+    }
+
+    /** Shows the dialog and returns when the user closes it or starts a download; changes are saved as they are made. */
+    static void show(Window owner, Actions actions) {
+        new SourcesDialog(owner, actions).dialog.setVisible(true);
+    }
+
+    private void save() {
+        List<GameSource> sources = new ArrayList<>();
+        for (int i = 0; i < model.size(); i++) {
+            sources.add(model.get(i));
+        }
+        SourceList.save(sources);
+    }
+
+    private void add() {
+        JComboBox<String> service = new JComboBox<>();
+        for (GameSource.Service s : GameSource.Service.values()) {
+            service.addItem(s.title());
+        }
+        JTextField user = new JTextField(18);
+        JLabel what = new JLabel(t("sources.user"));
+        JButton choose = new JButton(t("sources.choose"));
+        // the competition picked from the web: its title goes with the number in the field
+        GameSource[] picked = new GameSource[1];
+        Runnable kind = () -> {
+            boolean player = GameSource.Service.values()[service.getSelectedIndex()].ofPlayer();
+            what.setText(player ? t("sources.user") : t("sources.competition"));
+            choose.setVisible(!player);
+        };
+        service.addActionListener(e -> kind.run());
+        kind.run();
+        choose.addActionListener(e -> {
+            GameSource c = CompetitionChooser.ask(javax.swing.SwingUtilities.getWindowAncestor(choose));
+            if (c != null) {
+                picked[0] = c;
+                user.setText(c.user());
+            }
+        });
+        JPanel field = new JPanel(new BorderLayout(6, 0));
+        field.add(user, BorderLayout.CENTER);
+        field.add(choose, BorderLayout.EAST);
+        JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
+        form.add(new JLabel(t("sources.service")));
+        form.add(service);
+        form.add(what);
+        form.add(field);
+        while (true) {
+            if (JOptionPane.showConfirmDialog(dialog, form, t("sources.form.title"), JOptionPane.OK_CANCEL_OPTION,
+                    JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+                return;
+            }
+            GameSource.Service chosen = GameSource.Service.values()[service.getSelectedIndex()];
+            String name = chosen.ofPlayer() ? user.getText().trim() : competitionNumber(user.getText());
+            if (!GameSource.isValid(chosen, name)) {
+                JOptionPane.showMessageDialog(dialog, chosen.ofPlayer() ? t("sources.problem.user") : t("sources.problem.competition"),
+                        t("sources.form.title"), JOptionPane.WARNING_MESSAGE);
+                continue;
+            }
+            GameSource source = picked[0] != null && picked[0].service() == chosen && picked[0].user().equals(name)
+                    ? picked[0] : new GameSource(chosen, name);
+            for (int i = 0; i < model.size(); i++) {
+                if (model.get(i).sameAs(source)) {
+                    list.setSelectedIndex(i); // it is there already
+                    return;
+                }
+            }
+            model.addElement(source);
+            list.setSelectedIndex(model.size() - 1);
+            dialog.getRootPane().setDefaultButton(null);
+            save();
+            return;
+        }
+    }
+
+    /** The number of a competition from what the user typed or pasted: the number itself or the address of its page. */
+    static String competitionNumber(String text) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("/soutez/(?:[a-z]+/)?(\\d+)").matcher(text);
+        return m.find() ? m.group(1) : text.trim();
+    }
+
+    private void remove() {
+        GameSource source = list.getSelectedValue();
+        if (source == null || JOptionPane.showConfirmDialog(dialog, t("sources.remove.confirm", source.toString()),
+                t("sources.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        if (actions.delete(source)) {
+            int i = list.getSelectedIndex();
+            model.remove(i);
+            list.setSelectedIndex(Math.min(i, model.size() - 1));
+            save();
+        }
+    }
+
+    private void download() {
+        GameSource source = list.getSelectedValue();
+        if (source != null) {
+            dialog.dispose();
+            actions.download(source);
+        }
+    }
+}

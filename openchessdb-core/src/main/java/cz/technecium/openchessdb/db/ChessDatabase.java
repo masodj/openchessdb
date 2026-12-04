@@ -140,11 +140,24 @@ public final class ChessDatabase implements AutoCloseable {
      */
     public synchronized ImportResult importPgn(Path pgnFile, Charset charset, ImportListener listener) throws IOException {
         checkOpen();
+        // InputStreamReader replaces undecodable bytes instead of failing, so a stray byte cannot abort an import.
+        try (Reader reader = new InputStreamReader(Files.newInputStream(pgnFile), charset)) {
+            return importPgn(reader, listener);
+        }
+    }
+
+    /**
+     * Imports all games of a PGN text that is read from the reader, as {@link #importPgn(Path, Charset,
+     * ImportListener)} does with a file. The reader is not closed.
+     *
+     * @param listener progress callbacks, or null
+     */
+    public synchronized ImportResult importPgn(Reader reader, ImportListener listener) throws IOException {
+        checkOpen();
         PgnImporter.Stats s;
         int before = store.count();
         boolean finished = false;
-        // InputStreamReader replaces undecodable bytes instead of failing, so a stray byte cannot abort an import.
-        try (Reader reader = new InputStreamReader(Files.newInputStream(pgnFile), charset)) {
+        try {
             s = PgnImporter.run(store, reader, listener == null ? null : listener::gamesProcessed);
             finished = true;
         } finally {

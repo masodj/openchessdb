@@ -20,8 +20,11 @@ final class DatabaseTab {
         return db.path();
     }
 
+    /** What the tab is called, if not by the name of its directory: the database of a source goes by the source. */
+    String label;
+
     String name() {
-        return String.valueOf(db.path().getFileName());
+        return label != null ? label : String.valueOf(db.path().getFileName());
     }
 
     boolean isAt(Path dir) {
