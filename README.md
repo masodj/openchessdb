@@ -265,6 +265,15 @@ four files of 2 MB.
 
 See the [changelog](CHANGELOG.md).
 
+## Thanks
+
+To [Lichess](https://lichess.org), the free and open-source chess server. The *Opening tree* and
+the *Tablebase* show what its opening explorer and its Syzygy endgame tablebase answer, and the
+games of a player on Lichess come through its public interface. Lichess runs on donations; if
+you use it, consider [supporting it](https://lichess.org/patron).
+
+OpenChessDB is an independent project. It is not part of Lichess and Lichess does not endorse it.
+
 ## License
 
 OpenChessDB is open source under the [MIT License](LICENSE): use it, change it and pass it on freely,
