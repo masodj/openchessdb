@@ -119,6 +119,13 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; bac
 
 .note { color: var(--muted); font-size: 0.95rem; max-width: 52em; }
 
+/* a link to a friendly site: its icon, its name, what it is */
+.friend { display: flex; align-items: center; gap: 16px; margin-top: 56px; padding: 16px 20px; background: var(--surface);
+  border: 1px solid var(--line); border-left: 4px solid var(--wood); border-radius: 12px; color: var(--text); text-decoration: none; }
+.friend:hover { border-color: var(--wood); box-shadow: var(--shadow); }
+.friend img { width: 56px; height: 56px; flex: none; }
+.friend strong { display: block; font-size: 1.15rem; color: var(--accent); }
+
 .author { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; }
 .card h3 { margin: 0 0 6px; font-size: 1.08rem; }
