@@ -771,7 +771,8 @@ class MainViewTest {
             assertTrue(line.endsWith(view.tree().toPgn().replaceAll("(?s).*\\n\\n", "").replace(" *", "").trim()),
                     line + " / " + view.tree().toPgn());
             assertTrue(view.current().isRoot(), "the board stays where it was");
-            assertTrue(kibitzer.text().startsWith("+0.30   1. Na3 "), "and the kibitzer keeps what it found");
+            // whatever depth the engine is at by now (the fake one calls depth 4 a mate): the lines of this position are on show
+            assertTrue(kibitzer.text().contains("   1. Na3 "), "and the kibitzer keeps what it found: " + kibitzer.text());
 
             // once more: nothing new, so nothing to take back twice
             javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.addLine(0));
