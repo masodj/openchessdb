@@ -764,7 +764,9 @@ class MainViewTest {
         KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
         try {
             kibitzer.startEngine(cz.technecium.openchessdb.engine.FakeEngine.command());
-            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis of the start position");
+            // the fake engine's lines grow with the depth up to six moves: only then is a line the same whenever it is taken
+            await(() -> kibitzer.text().lines().findFirst().orElse("").matches(".*   1\\. Na3 .* 3\\. \\S+ \\S+"),
+                    "a line of full length for the start position");
             String line = kibitzer.text().lines().findFirst().orElseThrow();
             javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.addLine(0));
             assertTrue(view.tree().root().children().size() == 1, "the line is in the game");
