@@ -12,6 +12,7 @@ import cz.technecium.openchessdb.db.GameFilter;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -86,6 +87,7 @@ public class SourceDownloadTest {
         String address = "http://127.0.0.1:" + test.server.getAddress().getPort();
         SourceDownload.lichess = address;
         SourceDownload.chessCom = address;
+        SourceDownload.twic = address;
         ChessCz.site = address;
         OpeningExplorer.site = address;
         Tablebase.site = address;
@@ -392,6 +394,177 @@ public class SourceDownloadTest {
         requests.clear();
         assertEquals(1, download(source).added());
         assertEquals("/api/games/user/tester?sort=dateAsc&opening=true", requests.get(0));
+    }
+
+    private static byte[] issue(int number, String... games) throws IOException {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bytes)) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("twic" + number + ".pgn"));
+            zip.write(String.join("", games).getBytes(StandardCharsets.ISO_8859_1));
+        }
+        return bytes.toByteArray();
+    }
+
+    private static String masterGame(String white, String moves) {
+        return "[Event \"Open\"]\r\n[Site \"Goa IND\"]\r\n[Date \"2025.11.18\"]\r\n[Round \"1\"]\r\n[White \"" + white
+                + "\"]\r\n[Black \"Other,A\"]\r\n[Result \"1/2-1/2\"]\r\n\r\n" + moves + " 1/2-1/2\r\n\r\n";
+    }
+
+    @Test
+    void theWeekInChessComesIssueByIssue() throws IOException {
+        GameSource source = new GameSource(GameSource.Service.TWIC, "1002");
+        page("/twic", "<a href=\"https://theweekinchess.com/zips/twic1003g.zip\">PGN</a><a href=\"/zips/twic1002g.zip\">PGN</a>"
+                + "<a href=\"/zips/twic1001g.zip\">PGN</a>");
+        files.put("/zips/twic1001g.zip", issue(1001, masterGame("Old,A", "1. e4 e5")));
+        files.put("/zips/twic1002g.zip", issue(1002, masterGame("M\u00fcller,A", "1. e4 c5"), masterGame("First,B", "1. d4 d5")));
+        files.put("/zips/twic1003g.zip", issue(1003, masterGame("Second,C", "1. c4 e5")));
+        assertEquals(new SourceDownload.Result(3, 0, 0, false), download(source));
+        try (ChessDatabase db = ChessDatabase.open(SourceList.database(source))) {
+            assertEquals(1, db.find(GameFilter.all().white("M\u00fcller")).size(), "the file is in the western encoding");
+        }
+
+        // nothing new: only the list of issues is asked for
+        requests.clear();
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(source));
+        assertEquals(List.of("/twic"), requests);
+
+        // a week later; an issue the site lost does not stop the next one
+        page("/twic", "<a href=\"/zips/twic1005g.zip\">PGN</a>");
+        files.put("/zips/twic1005g.zip", issue(1005, masterGame("Third,D", "1. Nf3 d5")));
+        requests.clear();
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+        assertEquals(List.of("/twic", "/zips/twic1004g.zip", "/zips/twic1005g.zip"), requests);
+        assertEquals(4, games(source));
+
+        // the latest issue is listed before its file is there: it is asked for again the next time
+        page("/twic", "<a href=\"/zips/twic1006g.zip\">PGN</a>");
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(source));
+        files.put("/zips/twic1006g.zip", issue(1006, masterGame("Late,E", "1. b3 e5")));
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+
+        // no issue named: the latest ten
+        GameSource latest = new GameSource(GameSource.Service.TWIC, "0");
+        requests.clear();
+        assertEquals(new SourceDownload.Result(6, 0, 0, false), download(latest), "issues 997 to 1006, five of them there");
+        assertEquals(1 + SourceDownload.RECENT_ISSUES, requests.size());
+        assertEquals("/zips/twic997g.zip", requests.get(1));
+
+        assertEquals("The Week in Chess", latest.toString());
+        assertEquals("The Week in Chess 1002+", source.toString());
+        assertEquals("twic-1002", source.fileName());
+        assertFalse(GameSource.isValid(GameSource.Service.TWIC, "12"), "the site has no issue that old");
+        assertFalse(GameSource.isValid(GameSource.Service.TWIC, "latest"));
+        assertEquals(List.of(source, latest), SourceList.parse(SourceList.format(List.of(source, latest))));
+    }
+
+    private String address(String path) {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + path;
+    }
+
+    private GameSource file(String path, String title) {
+        return new GameSource(GameSource.Service.URL, address(path), title);
+    }
+
+    private static byte[] zipped(Map<String, byte[]> members) throws IOException {
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bytes)) {
+            for (Map.Entry<String, byte[]> m : members.entrySet()) {
+                zip.putNextEntry(new java.util.zip.ZipEntry(m.getKey()));
+                zip.write(m.getValue());
+            }
+        }
+        return bytes.toByteArray();
+    }
+
+    @Test
+    void aPgnFileAtAnAddressOfOnesOwn() throws IOException {
+        GameSource source = new GameSource(GameSource.Service.URL, address("/club/games.pgn?year=2026"), "Our club", "windows-1250");
+        String first = leagueGame("1.1", "Šťastný, Petr", "1. e4 e5 2. Nf3 Nc6");
+        files.put("/club/games.pgn", first.getBytes(Charset.forName("windows-1250")));
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+        try (ChessDatabase db = ChessDatabase.open(SourceList.database(source))) {
+            assertEquals(1, db.find(GameFilter.all().white("Šťastný")).size(), "the file is in the Windows encoding of Czech");
+        }
+        // nothing changed: the server says so and nothing is read
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(source));
+        // the file grew, and is UTF-8 with a mark in front now: only the new game is added
+        files.put("/club/games.pgn", ("\ufeff" + first + leagueGame("1.2", "Novák, Jan", "1. d4 d5")).getBytes(StandardCharsets.UTF_8));
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+        assertEquals(2, games(source));
+
+        assertThrows(SourceDownload.UnknownPlayerException.class, () -> download(file("/club/none.pgn", "")));
+
+        // studies: the same players, date and moves, another position to start from
+        String study = "[Event \"Study\"]\n[White \"?\"]\n[Black \"?\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n[FEN \"%s\"]\n\n1. Qh7# 1-0\n\n";
+        files.put("/club/studies.pgn", (study.formatted("6k1/8/6K1/8/8/8/8/7Q w - - 0 1") + study.formatted("5k2/8/5K2/8/8/8/8/7Q w - - 0 1")
+                + study.formatted("6k1/8/6K1/8/8/8/8/7Q w - - 0 1")).getBytes(StandardCharsets.UTF_8));
+        assertEquals(new SourceDownload.Result(2, 0, 0, false), download(file("/club/studies.pgn", "")));
+
+        assertEquals("Our club", source.toString());
+        assertEquals(address("/club/none.pgn"), file("/club/none.pgn", "").toString());
+        assertTrue(source.fileName().matches("url-[0-9a-f]{16}"), source.fileName());
+        GameSource unnamed = new GameSource(GameSource.Service.URL, address("/a.cbv"), "", "windows-1250");
+        assertEquals(List.of(source, unnamed, file("/b.pgn", "")), SourceList.parse(SourceList.format(List.of(source, unnamed, file("/b.pgn", "")))));
+        assertEquals("windows-1250", SourceList.parse(SourceList.format(List.of(unnamed))).get(0).charset().name());
+        assertEquals("windows-1252", new GameSource(GameSource.Service.URL, address("/a.cbv"), "", "klingon").charset().name());
+        assertEquals("", new GameSource(GameSource.Service.LICHESS, "someone", "", "windows-1250").encoding(), "only a file has an encoding");
+        assertFalse(GameSource.isAddress("ftp://example.org/games.pgn"));
+        assertFalse(GameSource.isAddress("file:///etc/passwd"));
+        assertFalse(GameSource.isAddress("https://example.org/a b.pgn"));
+        assertFalse(GameSource.isAddress("https:///games.pgn"));
+        assertTrue(GameSource.isAddress("https://example.org/a%20b.pgn"));
+    }
+
+    @Test
+    void chessBaseFilesAndZipsAtAnAddress() throws IOException {
+        byte[] cbv;
+        try (InputStream in = SourceDownloadTest.class.getResourceAsStream("sample.cbv")) {
+            cbv = in.readAllBytes();
+        }
+        // the archive as it is: three games can be read, one cannot
+        files.put("/db/league.cbv", cbv);
+        GameSource archive = new GameSource(GameSource.Service.URL, address("/db/league.cbv"), "", "windows-1250");
+        assertEquals(new SourceDownload.Result(3, 0, 1, false), download(archive));
+        try (ChessDatabase db = ChessDatabase.open(SourceList.database(archive))) {
+            assertEquals(2, db.find(GameFilter.all().player("Dvořák")).size(), "names in the Windows encoding of Czech");
+            assertTrue(db.game(0).pgn().contains("Ruy Lopez"), "comments come along");
+        }
+
+        // the database itself: the address of its .cbh file, the other files beside it
+        Path unpacked = Files.createDirectories(tmp.resolve("unpacked"));
+        Path header = cz.technecium.openchessdb.db.cbh.CbvArchive.unpackDatabase(Files.write(tmp.resolve("a.cbv"), cbv), unpacked);
+        try (java.util.stream.Stream<Path> all = Files.list(unpacked)) {
+            for (Path f : all.toList()) {
+                String name = f.getFileName().toString();
+                files.put("/db/" + name.substring(0, name.length() - 3) + name.substring(name.length() - 3).toUpperCase(), Files.readAllBytes(f));
+            }
+        }
+        String name = header.getFileName().toString();
+        GameSource database = file("/db/" + name.substring(0, name.length() - 3) + "CBH", "");
+        assertEquals(new SourceDownload.Result(3, 0, 1, false), download(database));
+        files.remove("/db/" + name.substring(0, name.length() - 3) + "CBG");
+        files.put("/db/" + name.substring(0, name.length() - 3) + "CBH", (new String(Files.readAllBytes(header), StandardCharsets.ISO_8859_1) + " ")
+                .getBytes(StandardCharsets.ISO_8859_1));
+        assertThrows(IOException.class, () -> download(database), "no moves without the .cbg file");
+
+        // a zip with a PGN file, an archive in a folder and things that are no games
+        Map<String, byte[]> members = new java.util.LinkedHashMap<>();
+        members.put("readme.txt", "hello".getBytes(StandardCharsets.UTF_8));
+        members.put("round 1.pgn", leagueGame("1.1", "Novák, Jan", "1. d4 d5").getBytes(StandardCharsets.UTF_8));
+        members.put("old/../../league.cbv", cbv);
+        files.put("/db/all.zip", zipped(members));
+        GameSource zip = file("/db/all.zip", "");
+        assertEquals(new SourceDownload.Result(4, 0, 1, false), download(zip));
+
+        // a file longer than allowed is not taken
+        long atMost = SourceDownload.fileAtMost;
+        SourceDownload.fileAtMost = 100;
+        try {
+            files.put("/db/long.cbv", cbv);
+            assertThrows(IOException.class, () -> download(file("/db/long.cbv", "")));
+        } finally {
+            SourceDownload.fileAtMost = atMost;
+        }
     }
 
     @Test

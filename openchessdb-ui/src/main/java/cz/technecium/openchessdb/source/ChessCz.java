@@ -201,12 +201,17 @@ public final class ChessCz {
      * the Windows encoding of Czech, which is what the chess programs in use here write.
      */
     static String decode(byte[] bytes) {
+        return decode(bytes, Charset.forName("windows-1250"));
+    }
+
+    /** The text of a file that is UTF-8 if it is valid UTF-8, and in the other encoding otherwise. */
+    static String decode(byte[] bytes, Charset otherwise) {
         try {
             String s = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
             return s.startsWith("﻿") ? s.substring(1) : s;
         } catch (CharacterCodingException e) {
-            return new String(bytes, Charset.forName("windows-1250"));
+            return new String(bytes, otherwise);
         }
     }
 

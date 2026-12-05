@@ -2,6 +2,19 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.4.1 – 2026-12-05
+
+- **The Week in Chess** as a source of games: *Database → Sources → Add* offers it next to
+  Lichess, Chess.com and chess.cz. The games of the weekly issues are downloaded into a database
+  of their own - the latest ten issues, or every issue from the number you give (the site has them
+  from 920 on) - and the next download brings only the issues that came out since.
+
+- **A file on the web** as a source of games: give the address of a PGN file, a ChessBase
+  database (`.cbh`, the other files of it are taken from beside it), a ChessBase archive (`.cbv`)
+  or a zip with any of these, a name for it and the encoding of its texts that are not UTF-8
+  (western European or Czech). A later download reads the file only if the
+  server says it changed, and adds only the games that are not in the database yet.
+
 ## 1.4.0 – 2026-12-04
 
 - **Automatic comments**: *Annotate → Auto-comment* has an engine look at every move of the game

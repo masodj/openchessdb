@@ -107,17 +107,29 @@ final class SourcesDialog {
     private void add() {
         JComboBox<String> service = new JComboBox<>();
         for (GameSource.Service s : GameSource.Service.values()) {
-            service.addItem(s.title());
+            service.addItem(s == GameSource.Service.URL ? t("sources.service.url") : s.title());
         }
         JTextField user = new JTextField(18);
         JLabel what = new JLabel(t("sources.user"));
+        JTextField title = new JTextField(18);
+        JComboBox<String> encoding = new JComboBox<>(GameSource.ENCODINGS.toArray(new String[0]));
+        encoding.setToolTipText(t("sources.encoding.tip"));
         JButton choose = new JButton(t("sources.choose"));
         // the competition picked from the web: its title goes with the number in the field
         GameSource[] picked = new GameSource[1];
         Runnable kind = () -> {
-            boolean player = GameSource.Service.values()[service.getSelectedIndex()].ofPlayer();
-            what.setText(player ? t("sources.user") : t("sources.competition"));
-            choose.setVisible(!player);
+            GameSource.Service s = GameSource.Service.values()[service.getSelectedIndex()];
+            what.setText(switch (s) {
+                case LICHESS, CHESS_COM -> t("sources.user");
+                case CHESS_CZ -> t("sources.competition");
+                case TWIC -> t("sources.issue");
+                case URL -> t("sources.address");
+            });
+            user.setToolTipText(s == GameSource.Service.TWIC ? t("sources.issue.tip", GameSource.FIRST_ISSUE)
+                    : s == GameSource.Service.URL ? t("sources.address.tip") : null);
+            title.setEnabled(s == GameSource.Service.URL); // the others have names of their own
+            encoding.setEnabled(s == GameSource.Service.URL);
+            choose.setVisible(s == GameSource.Service.CHESS_CZ);
         };
         service.addActionListener(e -> kind.run());
         kind.run();
@@ -136,20 +148,33 @@ final class SourcesDialog {
         form.add(service);
         form.add(what);
         form.add(field);
+        form.add(new JLabel(t("sources.name")));
+        form.add(title);
+        form.add(new JLabel(t("sources.encoding")));
+        form.add(encoding);
         while (true) {
             if (JOptionPane.showConfirmDialog(dialog, form, t("sources.form.title"), JOptionPane.OK_CANCEL_OPTION,
                     JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
                 return;
             }
             GameSource.Service chosen = GameSource.Service.values()[service.getSelectedIndex()];
-            String name = chosen.ofPlayer() ? user.getText().trim() : competitionNumber(user.getText());
+            String name = switch (chosen) {
+                case LICHESS, CHESS_COM, URL -> user.getText().trim();
+                case CHESS_CZ -> competitionNumber(user.getText());
+                case TWIC -> issueNumber(user.getText());
+            };
             if (!GameSource.isValid(chosen, name)) {
-                JOptionPane.showMessageDialog(dialog, chosen.ofPlayer() ? t("sources.problem.user") : t("sources.problem.competition"),
+                JOptionPane.showMessageDialog(dialog, switch (chosen) {
+                    case LICHESS, CHESS_COM -> t("sources.problem.user");
+                    case CHESS_CZ -> t("sources.problem.competition");
+                    case TWIC -> t("sources.problem.issue", GameSource.FIRST_ISSUE);
+                    case URL -> t("sources.problem.address");
+                },
                         t("sources.form.title"), JOptionPane.WARNING_MESSAGE);
                 continue;
             }
             GameSource source = picked[0] != null && picked[0].service() == chosen && picked[0].user().equals(name)
-                    ? picked[0] : new GameSource(chosen, name);
+                    ? picked[0] : new GameSource(chosen, name, chosen == GameSource.Service.URL ? title.getText() : "", (String) encoding.getSelectedItem());
             for (int i = 0; i < model.size(); i++) {
                 if (model.get(i).sameAs(source)) {
                     list.setSelectedIndex(i); // it is there already
@@ -162,6 +187,11 @@ final class SourcesDialog {
             save();
             return;
         }
+    }
+
+    /** The issue of The Week in Chess to start with from what the user typed: nothing stands for the latest few. */
+    static String issueNumber(String text) {
+        return text.isBlank() ? "0" : text.trim();
     }
 
     /** The number of a competition from what the user typed or pasted: the number itself or the address of its page. */

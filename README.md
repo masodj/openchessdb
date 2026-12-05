@@ -46,6 +46,12 @@ Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)
   keep into your own database.
 - **Czech team competitions.** Pick a league or a regional competition from www.chess.cz and get
   the games its organisers publish, whether they attach a file per round or one that grows.
+- **The Week in Chess.** The games of the weekly magazine come issue by issue into a database of
+  their own: the latest ten issues, or every issue from the one you name; later downloads bring
+  the issues that came out since.
+- **Any file of games on the web.** Give the address of a PGN file, of a ChessBase database
+  (`.cbh`) or archive (`.cbv`), or of a zip with those, and its games are kept in a database of
+  their own; when the file changes, the next download adds the games that are new.
 - **Opening tree.** A tab beside the notation shows what masters played in the position on the
   board, how those games ended and the best-known of them, from the opening explorer of Lichess.
 - **Endgame tablebase.** With seven men or fewer on the board, a *Tablebase* tab appears and shows
@@ -166,8 +172,8 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.3.0.jar [database.tby]
    with its result, the moves to mate and DTZ (half-moves to the next capture or pawn move).
 5. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
-6. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com and of team
-   competitions on www.chess.cz. *Download* opens the games of a source in a tab and adds the new
+6. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com, of team
+   competitions on www.chess.cz, of The Week in Chess and of files at addresses of your own. *Download* opens the games of a source in a tab and adds the new
    ones while you go on working; *Copy to
    database* in the right-click menu of the list puts the selected games into another open database.
 7. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
@@ -245,8 +251,9 @@ docs/        the website (GitHub Pages) and the images for this page
 When it starts, at most once a day, OpenChessDB asks GitHub (api.github.com) for the number of the
 latest release, to tell you about a newer version; it sends its own name and version and nothing
 else, and *Settings → Updates* switches it off. Apart from that it sends nothing, unless you download games under *Sources* or look at the *Opening tree* or the *Tablebase*. For a download it asks lichess.org or api.chess.com for
-the public games of the user name you entered, or reads the pages and PGN files of the competition
-you chose from www.chess.cz, and tells the server its own name and version. While the *Opening tree* tab is showing - and
+the public games of the user name you entered, reads the pages and PGN files of the competition
+you chose from www.chess.cz, or the list of issues and the game files of The Week in Chess from
+theweekinchess.com, or the file at the address you gave, and tells the server its own name and version. While the *Opening tree* tab is showing - and
 only then - the position on the board is sent to the opening explorer of Lichess; likewise to its endgame tablebase while the *Tablebase* tab is showing. The
 downloaded games are kept in the data folder of the application (`%LOCALAPPDATA%\OpenChessDB\sources`,
 `~/Library/Application Support/OpenChessDB/sources`, `~/.local/share/openchessdb/sources`).

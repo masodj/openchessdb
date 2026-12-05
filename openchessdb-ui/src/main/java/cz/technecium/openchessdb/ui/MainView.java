@@ -1708,7 +1708,7 @@ public final class MainView extends JPanel {
                 boolean shown = open.contains(tab);
                 if (source.title().isEmpty() && !download[0].title().isEmpty()) {
                     // a competition given by its number: now it has a name
-                    GameSource named = new GameSource(source.service(), source.user(), download[0].title());
+                    GameSource named = new GameSource(source.service(), source.user(), download[0].title(), source.encoding());
                     List<GameSource> sources = new ArrayList<>(SourceList.load());
                     sources.replaceAll(s -> s.sameAs(named) ? named : s);
                     SourceList.save(sources);
@@ -1740,7 +1740,9 @@ public final class MainView extends JPanel {
                         LOG.info("The download of {} ended with its database closed", source, cause);
                     } else if (cause instanceof SourceDownload.UnknownPlayerException) {
                         LOG.info("{} knows no {}", source.service().title(), source.user());
-                        JOptionPane.showMessageDialog(window(), source.service().ofPlayer()
+                        JOptionPane.showMessageDialog(window(), source.service() == GameSource.Service.URL
+                                ? t("sources.unknown.address", source.user())
+                                : source.service().ofPlayer()
                                 ? t("sources.unknown", source.service().title(), source.user())
                                 : t("sources.unknown.competition", source.service().title(), source.user()),
                                 t("sources.title"), JOptionPane.WARNING_MESSAGE);

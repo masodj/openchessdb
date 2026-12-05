@@ -34,7 +34,8 @@ import java.util.regex.Pattern;
 /**
  * Downloads the games of a source that are not in its database yet and adds them to it. The games
  * come as PGN: from Lichess as one stream from the oldest game to the newest, from Chess.com month
- * by month. What was downloaded is remembered next to the database, so that the next download asks
+ * by month, from The Week in Chess issue by issue. A file at an address of the user's own is PGN,
+ * a ChessBase database or archive, or a zip of those. What was downloaded is remembered next to the database, so that the next download asks
  * only for what is new, and a download that was cancelled goes on where it stopped.
  *
  * <p>Both servers want one request at a time, so this never sends two at once.
@@ -69,9 +70,24 @@ public final class SourceDownload {
         }
     }
 
+    /** The server answered with an error that is not "no such thing". */
+    private static final class StatusException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        StatusException(String message) {
+            super(message);
+        }
+    }
+
     /** The addresses of the servers; tests point them at a server of their own. */
     static String lichess = "https://lichess.org";
     static String chessCom = "https://api.chess.com";
+    static String twic = "https://theweekinchess.com";
+    /** So many of the latest issues of The Week in Chess are downloaded when the source names no issue to start with. */
+    static final int RECENT_ISSUES = 10;
+    /** A file of games in an issue is not longer than this, unpacked; the issues of today have some 6 MB. */
+    private static final int ISSUE_AT_MOST = 256 << 20;
+    private static final Pattern ISSUE = Pattern.compile("twic(\\d{3,5})g\\.zip");
     /** How long to wait when a server says it has had too many requests; Lichess asks for a minute. */
     static int pauseSeconds = 60;
 
@@ -159,6 +175,8 @@ public final class SourceDownload {
                 case LICHESS -> lichess();
                 case CHESS_COM -> chessCom();
                 case CHESS_CZ -> chessCz();
+                case TWIC -> twic();
+                case URL -> address();
             }
         } catch (IOException | RuntimeException e) {
             if (!cancelled) {
@@ -291,6 +309,264 @@ public final class SourceDownload {
         }
     }
 
+    /**
+     * The issues of The Week in Chess, one packed PGN file each, from the one after the last issue
+     * downloaded up to the latest the site lists. The first download starts at the issue the source
+     * names, or a few issues back. An issue the site does not have is passed over, but counts as
+     * done only once a later one came: the latest may just not be there yet. Only the names of the games of an issue not read to its end are
+     * kept: an issue that is done is never asked for again.
+     */
+    private void twic() throws IOException {
+        String page;
+        try (InputStream in = request(twic + "/twic", "text/html", null).body()) {
+            page = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (UnknownPlayerException e) {
+            throw new IOException(source.service().title() + ": HTTP 404");
+        }
+        int latest = 0;
+        Matcher m = ISSUE.matcher(page);
+        while (m.find()) {
+            latest = Math.max(latest, Integer.parseInt(m.group(1)));
+        }
+        if (latest == 0) {
+            throw new IOException(source.service().title() + ": the page lists no issues");
+        }
+        String done = state.getProperty("issue");
+        int asked = Integer.parseInt(source.user());
+        int from = done != null ? Integer.parseInt(done) + 1
+                : asked == 0 ? Math.max(GameSource.FIRST_ISSUE, latest - RECENT_ISSUES + 1) : asked;
+        for (int issue = from; issue <= latest && !cancelled; issue++) {
+            try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(
+                    request(twic + "/zips/twic" + issue + "g.zip", "application/zip", null).body())) {
+                for (java.util.zip.ZipEntry entry; !cancelled && (entry = zip.getNextEntry()) != null;) {
+                    if (!entry.getName().toLowerCase(Locale.ROOT).endsWith(".pgn")) {
+                        continue;
+                    }
+                    byte[] bytes = zip.readNBytes(ISSUE_AT_MOST + 1);
+                    if (bytes.length > ISSUE_AT_MOST) {
+                        throw new IOException(source.service().title() + ": issue " + issue + " is too long");
+                    }
+                    read(new BufferedReader(new StringReader(ChessCz.decode(bytes, java.nio.charset.Charset.forName("windows-1252")))));
+                }
+            } catch (UnknownPlayerException e) {
+                missing++; // an issue the site does not have: the later ones are still worth having
+                continue;
+            }
+            if (cancelled) {
+                return;
+            }
+            store();
+            state.setProperty("issue", Integer.toString(issue));
+            saveState();
+            Files.deleteIfExists(SourceList.knownGamesFile(source));
+            known.clear();
+        }
+    }
+
+    // --- a file at an address ---
+
+    /** So many bytes may a file at an address have, and so many more what is unpacked from it. */
+    static long fileAtMost = 2L << 30;
+    private static final Set<String> CHESSBASE = Set.of("cbh", "cbg", "cba", "cbp", "cbt", "cbc", "cbj");
+    private long room;
+
+    /**
+     * The file at the address, read again only if the server says it changed: PGN, a ChessBase
+     * archive (.cbv), a ChessBase database given by its .cbh file - the other files of it are taken
+     * from beside it - or a zip with any of these. What the file is shows in its first bytes; only
+     * a .cbh file is known by its name. A game that is in the database already is recognised by its
+     * players, date and moves, so a file that grows adds only what is new.
+     */
+    private void address() throws IOException {
+        HttpResponse<InputStream> response = request(source.user(), "*/*", state.getProperty("etag"), state.getProperty("modified"));
+        if (response == null) {
+            return; // the same file as last time
+        }
+        room = fileAtMost;
+        Path dir = Files.createTempDirectory("openchessdb-source");
+        try {
+            String path = String.valueOf(URI.create(source.user()).getRawPath());
+            boolean cbh = path.toLowerCase(Locale.ROOT).endsWith(".cbh");
+            Path file = dir.resolve(cbh ? "database.cbh" : "download");
+            try (InputStream in = response.body()) {
+                save(in, file);
+            }
+            if (cancelled) {
+                return;
+            }
+            byte[] head;
+            try (InputStream in = Files.newInputStream(file)) {
+                head = in.readNBytes(4);
+            }
+            room = fileAtMost; // for what is unpacked
+            if (head.length == 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4) {
+                zip(file, dir);
+            } else if (cbh) {
+                beside(path, dir);
+                chessBase(file);
+            } else if (head.length >= 2 && head[0] == 8 && head[1] == 0) {
+                archive(file, dir);
+            } else {
+                pgn(file);
+            }
+            if (cancelled) {
+                return;
+            }
+            store();
+            // what the server calls this content, or when it says the file changed last: either lets it say "the same" next time
+            state.remove("etag");
+            state.remove("modified");
+            response.headers().firstValue("ETag").ifPresent(etag -> state.setProperty("etag", etag));
+            response.headers().firstValue("Last-Modified").filter(date -> date.matches("[\\x20-\\x7e]{1,60}"))
+                    .ifPresent(date -> state.setProperty("modified", date));
+            saveState();
+        } finally {
+            try (java.util.stream.Stream<Path> files = Files.walk(dir)) {
+                for (Path p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(p);
+                }
+            } catch (IOException | RuntimeException e) {
+                // what cannot be removed is left to the system's own cleaning
+            }
+        }
+    }
+
+    private void save(InputStream in, Path file) throws IOException {
+        try (java.io.OutputStream out = Files.newOutputStream(file)) {
+            byte[] buffer = new byte[1 << 16];
+            for (int n; !cancelled && (n = in.read(buffer)) >= 0;) {
+                room -= n;
+                if (room < 0) {
+                    throw new IOException(source + ": the file is too long");
+                }
+                out.write(buffer, 0, n);
+            }
+        }
+    }
+
+    /** The other files of a ChessBase database whose .cbh file is at the address: the same name with another ending. */
+    private void beside(String path, Path dir) throws IOException {
+        String address = source.user();
+        int at = address.indexOf(path) + path.length() - 3; // where "cbh" is
+        boolean capitals = Character.isUpperCase(address.charAt(at));
+        for (String ending : CHESSBASE) {
+            if (ending.equals("cbh") || cancelled) {
+                continue;
+            }
+            String url = address.substring(0, at) + (capitals ? ending.toUpperCase(Locale.ROOT) : ending) + address.substring(at + 3);
+            boolean there;
+            try {
+                HttpResponse<InputStream> response = request(url, "*/*", null);
+                try (InputStream in = response.body()) {
+                    // some servers answer for what they do not have with a page that says so
+                    there = !response.headers().firstValue("Content-Type").orElse("").toLowerCase(Locale.ROOT).startsWith("text/html");
+                    if (there) {
+                        save(in, dir.resolve("database." + ending));
+                    }
+                }
+            } catch (UnknownPlayerException e) {
+                there = false;
+            } catch (StatusException e) {
+                if (ending.equals("cbg")) {
+                    throw e;
+                }
+                there = false; // some servers refuse what they do not have instead of saying it is not there
+            }
+            if (!there && ending.equals("cbg")) {
+                throw new IOException(source + ": the file with the moves (.cbg) is not beside the .cbh file");
+            }
+            // a database need not have the others
+        }
+    }
+
+    /** The files of games in a zip: each folder of it into a directory of its own, then read by what they are. */
+    private void zip(Path file, Path dir) throws IOException {
+        List<Path> found = new ArrayList<>();
+        java.util.Map<String, Path> folders = new java.util.HashMap<>();
+        try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(file.toFile())) {
+            for (java.util.zip.ZipEntry entry : java.util.Collections.list(zip.entries())) {
+                String whole = entry.getName().replace('\\', '/');
+                int slash = whole.lastIndexOf('/');
+                String name = whole.substring(slash + 1), folder = whole.substring(0, slash + 1);
+                int dot = name.lastIndexOf('.');
+                String ending = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+                if (cancelled || entry.isDirectory() || dot < 1 || name.indexOf(':') >= 0
+                        || !(CHESSBASE.contains(ending) || ending.equals("pgn") || ending.equals("cbv"))) {
+                    continue;
+                }
+                Path into = folders.get(folder);
+                if (into == null) {
+                    into = Files.createTempDirectory(dir, "zip");
+                    folders.put(folder, into);
+                }
+                Path unpacked = into.resolve(name);
+                try (InputStream in = zip.getInputStream(entry)) {
+                    save(in, unpacked);
+                }
+                if (ending.equals("pgn") || ending.equals("cbv") || ending.equals("cbh")) {
+                    found.add(unpacked);
+                }
+            }
+        }
+        for (Path f : found) {
+            if (cancelled) {
+                return;
+            }
+            String name = f.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (name.endsWith(".pgn")) {
+                pgn(f);
+            } else if (name.endsWith(".cbv")) {
+                archive(f, dir);
+            } else {
+                chessBase(f);
+            }
+        }
+    }
+
+    private void archive(Path cbv, Path dir) throws IOException {
+        try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(cbv)) {
+            for (var member : cz.technecium.openchessdb.db.cbh.CbvArchive.members(channel)) {
+                room -= member.size(); // unpacking stops at the length a member states
+                if (room < 0) {
+                    throw new IOException(source + ": the file is too long");
+                }
+            }
+        }
+        chessBase(cz.technecium.openchessdb.db.cbh.CbvArchive.unpackDatabase(cbv, Files.createTempDirectory(dir, "cbv")));
+    }
+
+    /** The games of a ChessBase database; its texts that are not UTF-8 are read in the encoding of the source. */
+    private void chessBase(Path cbh) throws IOException {
+        var progress = new cz.technecium.openchessdb.db.cbh.CbhDatabase.Progress();
+        try (var database = cz.technecium.openchessdb.db.cbh.CbhDatabase.open(cbh, source.charset());
+                BufferedReader games = new BufferedReader(database.pgnReader(progress))) {
+            read(games);
+        }
+        rejected += (int) progress.failed();
+    }
+
+    /** A PGN file whose encoding nobody states: UTF-8 if it is valid UTF-8, otherwise the encoding of the source. */
+    private void pgn(Path file) throws IOException {
+        java.nio.charset.Charset charset = StandardCharsets.UTF_8;
+        try (java.io.Reader all = new InputStreamReader(new java.io.BufferedInputStream(Files.newInputStream(file)),
+                StandardCharsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT))) {
+            char[] buffer = new char[1 << 16];
+            while (!cancelled && all.read(buffer) >= 0) {
+                // only whether it can be read matters
+            }
+        } catch (java.nio.charset.CharacterCodingException e) {
+            charset = source.charset();
+        }
+        try (BufferedReader lines = new BufferedReader(new InputStreamReader(Files.newInputStream(file), charset))) {
+            lines.mark(1);
+            if (lines.read() != 0xfeff) {
+                lines.reset(); // no mark of the byte order in front
+            }
+            read(lines);
+        }
+    }
+
     /** Asks for the address and returns the answer's content; waits and asks again if the server wants a pause. */
     private InputStream get(String url) throws IOException {
         return request(url, "application/x-chess-pgn", null).body();
@@ -301,6 +577,11 @@ public final class SourceDownload {
      * @return the answer, or null if the content is still the one of that name
      */
     private HttpResponse<InputStream> request(String url, String accept, String etag) throws IOException {
+        return request(url, accept, etag, null);
+    }
+
+    /** @param modified when the server said the content changed last, as it said it, or null */
+    private HttpResponse<InputStream> request(String url, String accept, String etag, String modified) throws IOException {
         for (int pauses = 0;; pauses++) {
             if (cancelled) {
                 throw new IOException("cancelled");
@@ -309,6 +590,9 @@ public final class SourceDownload {
                     .header("User-Agent", userAgent).header("Accept", accept);
             if (etag != null) {
                 builder.header("If-None-Match", etag);
+            }
+            if (modified != null) {
+                builder.header("If-Modified-Since", modified);
             }
             HttpRequest request = builder.GET().build();
             HttpResponse<InputStream> response;
@@ -328,14 +612,14 @@ public final class SourceDownload {
                 return response;
             }
             response.body().close();
-            if (status == 304 && etag != null) {
+            if (status == 304 && (etag != null || modified != null)) {
                 return null;
             }
             if (status == 404) {
                 throw new UnknownPlayerException(source.user());
             }
             if (status != 429 || pauses == PAUSES_AT_MOST) {
-                throw new IOException(source.service().title() + ": HTTP " + status);
+                throw new StatusException(source.service().title() + ": HTTP " + status);
             }
             listener.waiting(pauseSeconds);
             for (int tenths = pauseSeconds * 10; tenths > 0 && !cancelled; tenths--) {
@@ -405,7 +689,7 @@ public final class SourceDownload {
         name = switch (source.service()) {
             case LICHESS -> name != null ? name : site != null && site.startsWith("http") ? site : null;
             case CHESS_COM -> link;
-            case CHESS_CZ -> null;
+            case CHESS_CZ, TWIC, URL -> null;
         };
         if (name == null) {
             name = nameByContent(white, black, day, pgn);
@@ -429,13 +713,21 @@ public final class SourceDownload {
 
     /**
      * A name for a game the server gives none: the same for the same players, date and moves of the
-     * main line, however the game is written down - with or without comments, wrapped differently.
+     * main line - and start position, if it has one of its own -, however the game is written down - with or without comments, wrapped differently.
      */
     static String nameByContent(String white, String black, String date, String pgn) {
         StringBuilder moves = new StringBuilder();
         boolean inMoves = false;
+        String start = "";
         for (String line : pgn.split("\n")) {
-            inMoves |= !line.isBlank() && !TAG.matcher(line).matches();
+            Matcher tag = inMoves ? null : TAG.matcher(line);
+            if (tag != null && tag.matches()) {
+                if (tag.group(1).equals("FEN")) {
+                    start = tag.group(2).strip();
+                }
+                continue;
+            }
+            inMoves |= !line.isBlank();
             if (inMoves) {
                 moves.append(line).append(' ');
             }
@@ -447,6 +739,9 @@ public final class SourceDownload {
         }
         StringBuilder key = new StringBuilder(white.strip().toLowerCase(Locale.ROOT)).append('|')
                 .append(black.strip().toLowerCase(Locale.ROOT)).append('|').append(date.strip()).append('|');
+        if (!start.isEmpty()) {
+            key.append(start).append('|'); // studies and puzzles differ in nothing but the position they start from
+        }
         for (String token : text.split("\\s+")) {
             String move = token.replaceFirst("^\\d+\\.+", "").replaceAll("[!?]+$", "");
             if (!move.isEmpty() && !move.startsWith("$") && !move.matches("1-0|0-1|1/2-1/2|\\*")) {
@@ -538,6 +833,10 @@ public final class SourceDownload {
             String since = state.getProperty("since");
             if (since != null && !since.matches("\\d{1,18}")) {
                 state.remove("since");
+            }
+            String issue = state.getProperty("issue");
+            if (issue != null && !issue.matches("\\d{1,6}")) {
+                state.remove("issue");
             }
         }
     }

@@ -34,13 +34,16 @@ public final class SourceList {
         }
     }
 
-    /** One source per line: the server, the user name and, if there is one, the title, separated by tabs. */
+    /** One source per line: the server, the user name and, if there are any, the title and the encoding, separated by tabs. */
     static String format(List<GameSource> sources) {
         StringBuilder sb = new StringBuilder();
         for (GameSource s : sources) {
             sb.append(s.service().key()).append('\t').append(s.user());
-            if (!s.title().isEmpty()) {
+            if (!s.title().isEmpty() || !s.encoding().isEmpty()) {
                 sb.append('\t').append(s.title());
+            }
+            if (!s.encoding().isEmpty()) {
+                sb.append('\t').append(s.encoding());
             }
             sb.append('\n');
         }
@@ -53,7 +56,7 @@ public final class SourceList {
             String[] f = line.split("\t");
             GameSource.Service service = f.length >= 2 ? GameSource.Service.ofKey(f[0]) : null;
             if (GameSource.isValid(service, f[1 < f.length ? 1 : 0])) {
-                sources.add(new GameSource(service, f[1], f.length > 2 ? f[2] : ""));
+                sources.add(new GameSource(service, f[1], f.length > 2 ? f[2] : "", f.length > 3 ? f[3] : ""));
             }
         }
         return sources;
