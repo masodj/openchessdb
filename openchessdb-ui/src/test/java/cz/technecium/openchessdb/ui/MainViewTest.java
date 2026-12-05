@@ -760,6 +760,40 @@ class MainViewTest {
     }
 
     @Test
+    void aClickedLineOfTheKibitzerGoesIntoTheGame() throws Exception {
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        try {
+            kibitzer.startEngine(cz.technecium.openchessdb.engine.FakeEngine.command());
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis of the start position");
+            String line = kibitzer.text().lines().findFirst().orElseThrow();
+            javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.addLine(0));
+            assertTrue(view.tree().root().children().size() == 1, "the line is in the game");
+            assertTrue(line.endsWith(view.tree().toPgn().replaceAll("(?s).*\\n\\n", "").replace(" *", "").trim()),
+                    line + " / " + view.tree().toPgn());
+            assertTrue(view.current().isRoot(), "the board stays where it was");
+            assertTrue(kibitzer.text().startsWith("+0.30   1. Na3 "), "and the kibitzer keeps what it found");
+
+            // once more: nothing new, so nothing to take back twice
+            javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.addLine(0));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.undo());
+            assertTrue(view.tree().root().children().isEmpty(), "one step back takes the whole line away");
+
+            // in the middle of a game the line becomes a variation
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                drag("e2", "e4");
+                view.goBack();
+            });
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis back at the start");
+            javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.addLine(0));
+            assertEquals(2, view.tree().root().children().size());
+            javax.swing.SwingUtilities.invokeAndWait(() -> kibitzer.addLine(7)); // no such line
+            assertEquals(2, view.tree().root().children().size());
+        } finally {
+            view.shutdown();
+        }
+    }
+
+    @Test
     void pausedKibitzerStaysPausedWhenThePositionChanges() throws Exception {
         KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
         try {

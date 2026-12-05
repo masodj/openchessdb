@@ -6,6 +6,7 @@ import cz.technecium.openchessdb.engine.EngineConfig;
 import cz.technecium.openchessdb.engine.EngineLine;
 import cz.technecium.openchessdb.engine.EngineList;
 import cz.technecium.openchessdb.engine.UciEngine;
+import cz.technecium.openchessdb.source.StockfishDownload;
 import java.awt.BorderLayout;
 import java.awt.Cursor;
 import java.awt.Dialog;
@@ -39,6 +40,8 @@ public final class EngineDialog {
     private final JDialog dialog;
     private final DefaultListModel<EngineConfig> model = new DefaultListModel<>();
     private final JList<EngineConfig> list = new JList<>(model);
+    /** The default button of the dialog while {@link #busy} has taken it away. */
+    private JButton defaultButton;
 
     private EngineDialog(Window owner) {
         dialog = new JDialog(owner, t("engines.title"), Dialog.ModalityType.APPLICATION_MODAL);
@@ -60,6 +63,10 @@ public final class EngineDialog {
         JButton up = new JButton(t("engines.up"));
         JButton down = new JButton(t("engines.down"));
         JButton close = new JButton(t("engines.close"));
+        JButton stockfish = new JButton(t("engines.stockfish"));
+        stockfish.setToolTipText(t("engines.stockfish.tip"));
+        stockfish.setEnabled(StockfishDownload.available());
+        stockfish.addActionListener(e -> downloadStockfish());
         add.addActionListener(e -> add());
         edit.addActionListener(e -> edit());
         remove.addActionListener(e -> {
@@ -83,7 +90,7 @@ public final class EngineDialog {
         });
 
         JPanel buttons = new JPanel(new GridLayout(0, 1, 0, 6));
-        for (JButton b : new JButton[] {add, edit, remove, up, down}) {
+        for (JButton b : new JButton[] {add, stockfish, edit, remove, up, down}) {
             buttons.add(b);
         }
         JPanel side = new JPanel(new BorderLayout());
@@ -129,6 +136,159 @@ public final class EngineDialog {
         }
     }
 
+    /** Nothing to click in the dialog while something is done in the background. */
+    private void busy(boolean on) {
+        dialog.setCursor(on ? Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR) : null);
+        // not by the keyboard either: no default button, no closing, and the keys go to the glass pane
+        dialog.setDefaultCloseOperation(on ? JDialog.DO_NOTHING_ON_CLOSE : JDialog.DISPOSE_ON_CLOSE);
+        if (on) {
+            defaultButton = dialog.getRootPane().getDefaultButton();
+            dialog.getRootPane().setDefaultButton(null);
+        } else {
+            dialog.getRootPane().setDefaultButton(defaultButton);
+        }
+        java.awt.Component glass = dialog.getRootPane().getGlassPane();
+        if (glass.getMouseListeners().length == 0) {
+            glass.addMouseListener(new java.awt.event.MouseAdapter() {}); // a glass pane that listens swallows the clicks
+        }
+        glass.setVisible(on);
+        if (on) {
+            glass.setFocusable(true);
+            glass.requestFocusInWindow();
+        } else {
+            list.requestFocusInWindow();
+        }
+    }
+
+    /** What is found out about the latest Stockfish before anything is downloaded. */
+    private record Found(StockfishDownload.Release release, java.nio.file.Path program) {}
+
+    /** Gets the latest Stockfish for this computer from the Stockfish project and adds it to the list. */
+    private void downloadStockfish() {
+        java.nio.file.Path directory = StockfishDownload.directory();
+        busy(true);
+        new javax.swing.SwingWorker<Found, Void>() {
+            @Override
+            protected Found doInBackground() throws IOException {
+                StockfishDownload.Release release = StockfishDownload.latest(AboutDialog.version());
+                return new Found(release, StockfishDownload.downloaded(release, directory));
+            }
+
+            @Override
+            protected void done() {
+                busy(false);
+                if (!dialog.isDisplayable()) {
+                    return;
+                }
+                Found found;
+                try {
+                    found = get();
+                } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+                    stockfishFailed(e);
+                    return;
+                }
+                StockfishDownload.Release release = found.release();
+                if (found.program() == null && JOptionPane.showConfirmDialog(dialog,
+                        t("engines.stockfish.ask", release.name(), Math.max(1, release.size() >> 20), directory),
+                        t("engines.stockfish"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
+                    return;
+                }
+                fetchStockfish(release, found.program(), directory);
+            }
+        }.execute();
+    }
+
+    /** Downloads the release unless its program is there already, tries the program and adds it; shows how far it is. */
+    private void fetchStockfish(StockfishDownload.Release release, java.nio.file.Path have, java.nio.file.Path directory) {
+        JDialog progress = new JDialog(dialog, t("engines.stockfish"), Dialog.ModalityType.APPLICATION_MODAL);
+        javax.swing.JProgressBar bar = new javax.swing.JProgressBar(0, 1000);
+        bar.setIndeterminate(true);
+        bar.setPreferredSize(new Dimension(360, bar.getPreferredSize().height));
+        JButton cancel = new JButton(t("engines.stockfish.cancel"));
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        JPanel content = new JPanel(new BorderLayout(8, 10));
+        content.setBorder(BorderFactory.createEmptyBorder(14, 14, 12, 14));
+        content.add(new JLabel(t("engines.stockfish.progress", release.name())), BorderLayout.NORTH);
+        content.add(bar, BorderLayout.CENTER);
+        JPanel south = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+        south.add(cancel);
+        content.add(south, BorderLayout.SOUTH);
+        progress.setContentPane(content);
+        progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        progress.pack();
+        progress.setLocationRelativeTo(dialog);
+        javax.swing.SwingWorker<String[], Void> worker = new javax.swing.SwingWorker<>() {
+            @Override
+            protected String[] doInBackground() throws IOException {
+                java.nio.file.Path program = have != null ? have
+                        : StockfishDownload.download(release, directory, AboutDialog.version(), (bytes, of) -> {
+                            if (of > 0) {
+                                int permille = (int) (bytes * 1000 / of);
+                                javax.swing.SwingUtilities.invokeLater(() -> {
+                                    bar.setIndeterminate(false);
+                                    bar.setValue(permille);
+                                });
+                            }
+                        }, stopped::get);
+                if (program == null) {
+                    return null;
+                }
+                javax.swing.SwingUtilities.invokeLater(() -> bar.setIndeterminate(true));
+                return new String[] {probe(program.toString()), program.toString()};
+            }
+
+            @Override
+            protected void done() {
+                progress.dispose();
+                if (isCancelled()) {
+                    return; // given up, be it after the last byte: nothing is added
+                }
+                String[] engine;
+                try {
+                    engine = get();
+                } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+                    stockfishFailed(e);
+                    return;
+                }
+                if (engine != null) {
+                    addDownloaded(engine[0], engine[1]);
+                }
+            }
+        };
+        // giving up does not wait for the network: a read that hangs is interrupted, and the dialog goes at once
+        cancel.addActionListener(e -> {
+            stopped.set(true);
+            worker.cancel(true);
+            progress.dispose();
+        });
+        worker.execute();
+        progress.setVisible(true); // returns when the worker is done
+    }
+
+    /** Puts a downloaded engine into the list, or shows it there if it is in it already. */
+    private void addDownloaded(String name, String path) {
+        for (int i = 0; i < model.size(); i++) {
+            if (model.get(i).path().equals(path)) {
+                list.setSelectedIndex(i);
+                JOptionPane.showMessageDialog(dialog, t("engines.stockfish.have", model.get(i).name()), t("engines.stockfish"),
+                        JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+        }
+        model.addElement(new EngineConfig(name, path, EngineConfig.defaultThreads(), EngineConfig.DEFAULT_HASH_MB));
+        list.setSelectedIndex(model.size() - 1);
+        save();
+    }
+
+    private void stockfishFailed(Exception e) {
+        Throwable cause = e.getCause() == null ? e : e.getCause();
+        // "UnknownHostException: api.github.com" says more than the bare host, and a failure without words has a name at least
+        String what = cause.getClass() == IOException.class && cause.getMessage() != null ? cause.getMessage()
+                : cause.getClass().getSimpleName() + (cause.getMessage() == null ? "" : ": " + cause.getMessage());
+        JOptionPane.showMessageDialog(dialog, t("engines.stockfish.failed", what),
+                t("engines.stockfish"), JOptionPane.ERROR_MESSAGE);
+    }
+
     private void add() {
         JFileChooser chooser = new JFileChooser();
         chooser.setDialogTitle(t("kib.choose.title"));
@@ -137,12 +297,7 @@ public final class EngineDialog {
         }
         String path = chooser.getSelectedFile().getAbsolutePath();
         // Off the event thread: a program that is no engine may leave us waiting for many seconds.
-        dialog.setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        java.awt.Component glass = dialog.getRootPane().getGlassPane();
-        if (glass.getMouseListeners().length == 0) {
-            glass.addMouseListener(new java.awt.event.MouseAdapter() {}); // a glass pane that listens swallows the clicks
-        }
-        glass.setVisible(true); // nothing to click meanwhile
+        busy(true);
         new javax.swing.SwingWorker<String, Void>() {
             @Override
             protected String doInBackground() throws IOException {
@@ -151,8 +306,7 @@ public final class EngineDialog {
 
             @Override
             protected void done() {
-                dialog.getRootPane().getGlassPane().setVisible(false);
-                dialog.setCursor(null);
+                busy(false);
                 String name;
                 try {
                     name = get();

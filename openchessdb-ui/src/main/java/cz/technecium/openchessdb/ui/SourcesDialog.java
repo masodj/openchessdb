@@ -40,6 +40,12 @@ final class SourcesDialog {
     private final DefaultListModel<GameSource> model = new DefaultListModel<>();
     private final JList<GameSource> list = new JList<>(model);
 
+    /** Says where the games of the source are kept on this computer; without a source, where those of all are. */
+    static String place(GameSource source) {
+        return source == null ? t("sources.place.all", SourceList.directory().toAbsolutePath())
+                : t("sources.place", SourceList.database(source).toAbsolutePath());
+    }
+
     private SourcesDialog(Window owner, Actions actions) {
         this.actions = actions;
         dialog = new JDialog(owner, t("sources.title"), Dialog.ModalityType.APPLICATION_MODAL);
@@ -83,7 +89,22 @@ final class SourcesDialog {
         JPanel content = new JPanel(new BorderLayout(10, 8));
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         content.add(new JLabel(t("sources.hint")), BorderLayout.NORTH);
-        content.add(scroll, BorderLayout.CENTER);
+        // where the games go on this computer; a field, so that the path can be selected and copied
+        javax.swing.JTextField place = new javax.swing.JTextField();
+        place.setEditable(false);
+        place.setBorder(BorderFactory.createEmptyBorder());
+        place.setOpaque(false);
+        Runnable showPlace = () -> {
+            place.setText(place(list.getSelectedValue()));
+            place.setCaretPosition(0);
+            place.setToolTipText(place.getText());
+        };
+        list.addListSelectionListener(e -> showPlace.run());
+        showPlace.run();
+        JPanel middle = new JPanel(new BorderLayout(0, 6));
+        middle.add(scroll, BorderLayout.CENTER);
+        middle.add(place, BorderLayout.SOUTH);
+        content.add(middle, BorderLayout.CENTER);
         content.add(side, BorderLayout.EAST);
         dialog.setContentPane(content);
         dialog.getRootPane().setDefaultButton(model.isEmpty() ? add : download);

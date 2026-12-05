@@ -21,6 +21,7 @@ public final class KibitzerArea extends JPanel {
     private final JLabel none = new JLabel(t("kib.none"), JLabel.CENTER);
     private Board position = Board.start();
     private Runnable onCountChange = () -> {};
+    private java.util.function.BiConsumer<Board, List<Integer>> onLine = (from, moves) -> {};
 
     public KibitzerArea() {
         super(new BorderLayout());
@@ -34,10 +35,15 @@ public final class KibitzerArea extends JPanel {
         onCountChange = listener;
     }
 
+    /** Called when the user clicks a line of a kibitzer, with the position it starts from and its moves. */
+    public void onLine(java.util.function.BiConsumer<Board, List<Integer>> listener) {
+        onLine = listener;
+    }
+
     /** Opens a kibitzer for the engine; it does not analyse until it is switched on. */
     public KibitzerPanel add(EngineConfig engine) {
         KibitzerPanel[] opened = new KibitzerPanel[1];
-        opened[0] = new KibitzerPanel(engine, () -> remove(opened[0]));
+        opened[0] = new KibitzerPanel(engine, () -> remove(opened[0]), (from, moves) -> onLine.accept(from, moves));
         opened[0].setPosition(position);
         kibitzers.add(opened[0]);
         stack.add(opened[0]);

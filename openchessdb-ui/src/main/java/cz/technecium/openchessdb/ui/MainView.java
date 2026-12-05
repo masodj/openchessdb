@@ -202,6 +202,7 @@ public final class MainView extends JPanel {
         JPanel gameArea = new JPanel(new BorderLayout());
         kibitzers.setMinimumSize(new Dimension(0, 0));
         kibitzers.onCountChange(this::fitKibitzers);
+        kibitzers.onLine(this::addEngineLine);
         gameTabs.addTab(t("tab.notation"), notationScroll);
         gameTabs.addTab(t("tab.tree"), null, openingTree, t("tab.tree.tip"));
         gameTabs.setFocusable(false);
@@ -948,6 +949,26 @@ public final class MainView extends JPanel {
         if (existed) {
             select(current);
         } else {
+            changed();
+        }
+    }
+
+    /**
+     * A line of a kibitzer that was clicked: its moves go into the game from the move on the board,
+     * as moves entered there would - on at the end of a line, as a variation elsewhere. The board
+     * stays where it is, so the kibitzer goes on with the same position.
+     */
+    private void addEngineLine(cz.technecium.openchessdb.db.chess.Board from, List<Integer> moves) {
+        if (!from.toFen().equals(current.board().toFen())) {
+            return; // a line of a position that was left meanwhile
+        }
+        boolean added = false;
+        MoveNode at = current;
+        for (int move : moves) {
+            added |= tree.childPlaying(at, move) == null;
+            at = tree.play(at, move);
+        }
+        if (added) {
             changed();
         }
     }

@@ -2,6 +2,17 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.5.1 – 2026-12-05
+
+- **A line of a kibitzer goes into the game with a double click**: its moves are added from the move on
+  the board - on at the end of a line, as a variation elsewhere. The board stays where it is,
+  and Ctrl+Z takes the line away again.
+- **Download Stockfish**: a button in *Engine → Engines* gets the latest Stockfish for the
+  computer from the Stockfish project on GitHub, checks the download against the checksum
+  given there, and adds the engine to the list - no need to find, unpack and point at it.
+- The dialog of the sources says where the games are kept on the computer: the database of the
+  source chosen in the list, with the path to select and copy.
+
 ## 1.5.0 – 2026-12-05
 
 - **Player profile**: *Annotate → Player profile*, or the right-click menu of the game list,

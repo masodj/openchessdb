@@ -11,10 +11,14 @@ import cz.technecium.openchessdb.engine.UciEngine;
 import java.awt.BorderLayout;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.TreeMap;
+import java.util.function.BiConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -55,14 +59,19 @@ public final class KibitzerPanel extends JPanel {
     /** The engine's newest line per rank for {@link #fen}; written by the engine thread. */
     private final TreeMap<Integer, EngineLine> lines = new TreeMap<>();
     private volatile boolean changed;
+    /** The lines on show, from the top: the moves of each, as far as they are shown. */
+    private List<List<Integer>> shown = List.of();
+    private final BiConsumer<Board, List<Integer>> onLine;
 
     /**
      * @param config  the engine to run
      * @param onClose called when the user closes this kibitzer; the engine is stopped by then
+     * @param onLine  called when the user double-clicks a line: the position it starts from, and its moves
      */
-    public KibitzerPanel(EngineConfig config, Runnable onClose) {
+    public KibitzerPanel(EngineConfig config, Runnable onClose, BiConsumer<Board, List<Integer>> onLine) {
         super(new BorderLayout());
         this.config = config;
+        this.onLine = onLine;
         run.setToolTipText(t("kib.analyse.tip"));
         run.setFocusable(false);
         run.addActionListener(e -> setRunning(run.isSelected()));
@@ -99,6 +108,15 @@ public final class KibitzerPanel extends JPanel {
         output.setWrapStyleWord(true);
         output.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         output.setFont(output.getFont().deriveFont(Font.PLAIN));
+        output.setToolTipText(t("kib.line.tip"));
+        output.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2) {
+                    addLine(lineAt(output.viewToModel2D(e.getPoint())));
+                }
+            }
+        });
         JScrollPane scroll = new JScrollPane(output);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         add(bar, BorderLayout.NORTH);
@@ -108,7 +126,11 @@ public final class KibitzerPanel extends JPanel {
 
     /** The position to analyse from now on. */
     public void setPosition(Board board) {
+        if (board.toFen().equals(fen)) {
+            return; // the same position, say after a line was added to the game: what the engine found stays
+        }
         position = board;
+        shown = List.of();
         synchronized (lines) { // together, so that the engine thread cannot slip in a line of the old position
             fen = board.toFen();
             lines.clear();
@@ -263,19 +285,44 @@ public final class KibitzerPanel extends JPanel {
         changed = false;
         StringBuilder sb = new StringBuilder();
         EngineLine best = null;
+        List<List<Integer>> moves = new ArrayList<>();
         synchronized (lines) {
             for (EngineLine line : lines.values()) {
                 if (best == null) {
                     best = line;
                 }
-                sb.append(score(line, position.whiteToMove())).append("   ")
-                        .append(san(position, line.moves(), SHOWN_PLIES)).append('\n');
+                List<Integer> legal = moves(position, line.moves(), SHOWN_PLIES);
+                moves.add(legal);
+                sb.append(score(line, position.whiteToMove())).append("   ").append(san(position, legal)).append('\n');
             }
         }
+        shown = moves;
         output.setText(sb.toString());
         output.setCaretPosition(0);
         if (best != null) {
             info.setText(t("kib.info", best.depth(), best.nps() / 1000));
+        }
+    }
+
+    /** Which of the lines on show holds the place in the text, or -1 if it is past the last. */
+    private int lineAt(int offset) {
+        String text = output.getText();
+        if (offset < 0 || offset >= text.length()) {
+            return -1;
+        }
+        int line = 0;
+        for (int i = 0; i < offset; i++) {
+            if (text.charAt(i) == '\n') {
+                line++;
+            }
+        }
+        return line;
+    }
+
+    /** Hands a line on show over to be added to the game, as a double click on it does. */
+    void addLine(int index) {
+        if (index >= 0 && index < shown.size() && !shown.get(index).isEmpty()) {
+            onLine.accept(position, shown.get(index));
         }
     }
 
@@ -303,13 +350,13 @@ public final class KibitzerPanel extends JPanel {
         return String.format(Locale.ROOT, "%+.2f", sign * line.cp() / 100.0);
     }
 
-    /** An engine line in coordinate notation as numbered SAN, cut at {@code maxPlies} or at the first move that is not legal. */
-    static String san(Board start, List<String> moves, int maxPlies) {
+    /** An engine line in coordinate notation as moves, cut at {@code maxPlies} or at the first move that is not legal. */
+    static List<Integer> moves(Board start, List<String> line, int maxPlies) {
         Board b = start.copy();
         int[] legal = new int[Board.MAX_MOVES];
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < Math.min(moves.size(), maxPlies); i++) {
-            String uci = moves.get(i);
+        List<Integer> moves = new ArrayList<>();
+        for (int i = 0; i < Math.min(line.size(), maxPlies); i++) {
+            String uci = line.get(i);
             int n = b.legalMoves(legal);
             int move = -1;
             for (int k = 0; k < n; k++) {
@@ -320,6 +367,24 @@ public final class KibitzerPanel extends JPanel {
             if (move < 0) {
                 break;
             }
+            moves.add(move);
+            b.make(move);
+        }
+        return moves;
+    }
+
+    /** An engine line in coordinate notation as numbered SAN, cut at {@code maxPlies} or at the first move that is not legal. */
+    static String san(Board start, List<String> line, int maxPlies) {
+        return san(start, moves(start, line, maxPlies));
+    }
+
+    /** Legal moves from a position as numbered SAN. */
+    static String san(Board start, List<Integer> moves) {
+        Board b = start.copy();
+        int[] legal = new int[Board.MAX_MOVES];
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < moves.size(); i++) {
+            int move = moves.get(i), n = b.legalMoves(legal);
             if (b.whiteToMove()) {
                 sb.append(b.fullmove()).append(". ");
             } else if (i == 0) {
