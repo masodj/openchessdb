@@ -33,6 +33,7 @@ public final class UciEngine implements AutoCloseable {
     private static final int HANDSHAKE_SECONDS = 15;
 
     private final Process process;
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(UciEngine.class);
     private final BufferedWriter out;
     private final Listener listener;
     private final CountDownLatch ready = new CountDownLatch(1);
@@ -274,17 +275,48 @@ public final class UciEngine implements AutoCloseable {
         }
     }
 
-    /** Stops the engine process. */
+    /**
+     * Stops the engine process, and sees to it that it is gone: an engine is asked to quit, one
+     * that does not is told to end, and one that still works on is killed. The same goes for the
+     * processes it started - an engine behind a script that starts it is such a process - so that
+     * nothing is left that keeps the processor busy.
+     */
     @Override
     public void close() {
         closing = true;
+        List<ProcessHandle> family;
+        try {
+            family = process.descendants().toList();
+        } catch (RuntimeException e) {
+            family = List.of(); // the system does not say: the engine itself is still seen to
+        }
+        sendQuietly("stop");
         sendQuietly("quit");
+        try {
+            out.close(); // no more to read: for an engine that waits for input, that is the end too
+        } catch (IOException e) {
+            // it is gone already
+        }
+        boolean interrupted = false;
         try {
             if (!process.waitFor(500, TimeUnit.MILLISECONDS)) {
                 process.destroy();
+                if (!process.waitFor(1000, TimeUnit.MILLISECONDS)) {
+                    LOG.warn("Engine {} did not end when told to: killing it", name);
+                    process.destroyForcibly();
+                }
             }
         } catch (InterruptedException e) {
-            process.destroy();
+            process.destroyForcibly();
+            interrupted = true;
+        }
+        for (ProcessHandle child : family) {
+            if (child.isAlive()) {
+                LOG.warn("A process started by engine {} worked on after it: killing it", name);
+                child.destroyForcibly();
+            }
+        }
+        if (interrupted) {
             Thread.currentThread().interrupt();
         }
     }

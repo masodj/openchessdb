@@ -65,6 +65,7 @@ public final class GameListPanel extends JPanel {
     private Runnable onPaste = () -> {};
     private Runnable onExport = () -> {};
     private Runnable onPrint = () -> {};
+    private Runnable onProfile = () -> {};
     private Runnable onDelete = () -> {};
     /** The part of the menu that copies the selected games straight into another open database. */
     private final javax.swing.JMenu copyTo = new javax.swing.JMenu(t("list.copyTo"));
@@ -98,6 +99,7 @@ public final class GameListPanel extends JPanel {
         menu.addSeparator();
         menu.add(t("list.export")).addActionListener(e -> onExport.run());
         menu.add(t("list.print")).addActionListener(e -> onPrint.run());
+        menu.add(t("list.profile")).addActionListener(e -> onProfile.run());
         menu.addSeparator();
         menu.add(t("list.delete")).addActionListener(e -> onDelete.run());
         // Delete - and Backspace, which is what the key is on a Mac keyboard - deletes the selected games
@@ -318,6 +320,11 @@ public final class GameListPanel extends JPanel {
     /** Called when the user asks to print the selected games (the list's menu). */
     public void onPrint(Runnable handler) {
         this.onPrint = handler;
+    }
+
+    /** Called when the user asks for the profile of a player of the selected game (the list's menu). */
+    public void onProfile(Runnable handler) {
+        this.onProfile = handler;
     }
 
     /** Called when the user asks to paste games into this list's database. */

@@ -61,6 +61,12 @@ Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)
 - **Printing.** Print the game on the board or the games selected in the list the way chess books
   set them: two columns, main line in bold, variations and comments, and diagrams wherever you
   ask for one. The print dialog of your system can also save the pages as a PDF.
+- **Player profile.** A report on one player from the games of a database, for both colours or
+  one: results by colour, year and strength of the opponent, the lines the player goes for with
+  the score in each, and - with an engine looking at the latest games - where the player goes
+  wrong: by phase of the game, by the state of the position, and the same weak move repeated in
+  the same position. The numbers in the report list the games behind them; the report can be
+  saved as HTML or printed.
 - **Automatic comments.** Let an engine comment a game: it marks the mistakes, says in words what
   they lose and adds the better moves as variations - in English or in Czech.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
@@ -280,7 +286,8 @@ See the [changelog](CHANGELOG.md).
 
 To [Lichess](https://lichess.org), the free and open-source chess server. The *Opening tree* and
 the *Tablebase* show what its opening explorer and its Syzygy endgame tablebase answer, and the
-games of a player on Lichess come through its public interface. Lichess runs on donations; if
+games of a player on Lichess come through its public interface. The names of the openings in the
+*Player profile* are from its table of openings; the Czech names were added for OpenChessDB. Lichess runs on donations; if
 you use it, consider [supporting it](https://lichess.org/patron).
 
 OpenChessDB is an independent project. It is not part of Lichess and Lichess does not endorse it.

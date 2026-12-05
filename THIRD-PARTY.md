@@ -81,6 +81,13 @@ SOFTWARE.
 OpenChessDB is not affiliated with ChessBase GmbH; "ChessBase" is their trademark and names the
 format here.
 
+## Names of the openings
+
+The table of opening names (`openchessdb-ui/src/main/resources/cz/technecium/openchessdb/analysis/openings.tsv`)
+is that of the [chess-openings](https://github.com/lichess-org/chess-openings) project of Lichess,
+its five files put together. Its authors have released it into the public domain under the
+[CC0 Public Domain Dedication](https://creativecommons.org/publicdomain/zero/1.0/).
+
 ## FlatLaf
 
 The look and feel, [FlatLaf](https://www.formdev.com/flatlaf/) by FormDev Software GmbH, is used

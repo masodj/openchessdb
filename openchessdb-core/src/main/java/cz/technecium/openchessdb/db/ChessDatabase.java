@@ -309,6 +309,19 @@ public final class ChessDatabase implements AutoCloseable {
 
     // --- finding games ---
 
+    /**
+     * The games with the given ids as a list, in that order; ids of games that are not in the
+     * database, or are deleted, are left out.
+     */
+    public synchronized GameList games(int[] ids) throws IOException {
+        java.util.BitSet there = new java.util.BitSet();
+        int[] all = allGames().ids();
+        for (int id : all) {
+            there.set(id);
+        }
+        return new GameList(this, Arrays.stream(ids).filter(id -> id >= 0 && there.get(id)).toArray());
+    }
+
     /** All games in id order (the order they were added in). */
     public GameList allGames() throws IOException {
         return find(GameFilter.all());

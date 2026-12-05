@@ -112,6 +112,26 @@ class UciEngineTest {
     }
 
     @Test
+    void anEngineThatWillNotGoIsKilledWithWhatItStarted(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        org.junit.jupiter.api.Assumptions.assumeFalse(System.getProperty("os.name", "").toLowerCase().contains("win"), "a shell script");
+        // answers like an engine, then ignores "quit" and being told to end, and has a child that works on
+        java.nio.file.Path script = tmp.resolve("stubborn.sh");
+        java.nio.file.Files.writeString(script, "#!/bin/sh\ntrap '' TERM\n(trap '' TERM; while :; do sleep 1; done) &\n"
+                + "echo $! > \"$0.child\"\necho $$ > \"$0.pid\"\necho 'id name Stubborn'\necho uciok\n"
+                + "while read line; do :; done\nwhile :; do sleep 1; done\n");
+        assertTrue(script.toFile().setExecutable(true));
+        UciEngine engine = UciEngine.start(List.of(script.toString()), new Recorder());
+        assertEquals("Stubborn", engine.name());
+        engine.analyse(Board.start().toFen());
+        long self = Long.parseLong(java.nio.file.Files.readString(tmp.resolve("stubborn.sh.pid")).trim());
+        long child = Long.parseLong(java.nio.file.Files.readString(tmp.resolve("stubborn.sh.child")).trim());
+        assertTrue(ProcessHandle.of(self).isPresent() && ProcessHandle.of(child).isPresent());
+        engine.close();
+        await(() -> ProcessHandle.of(self).map(p -> !p.isAlive()).orElse(true) && ProcessHandle.of(child).map(p -> !p.isAlive()).orElse(true),
+                "the engine and what it started are gone");
+    }
+
+    @Test
     void reportsAProgramThatIsNoEngine() {
         Recorder r = new Recorder();
         assertThrows(IOException.class, () -> UciEngine.start(List.of("this-program-does-not-exist-xyz"), r));

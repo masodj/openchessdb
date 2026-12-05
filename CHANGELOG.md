@@ -2,6 +2,36 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.5.0 – 2026-12-05
+
+- **Player profile**: *Annotate → Player profile*, or the right-click menu of the game list,
+  makes a report on a player from the games of the database in front - all of them or those in
+  the list, for both colours or one. It shows the results by colour, year and strength of the
+  opponent, an approximate performance, the length of the games, the most frequent opponents,
+  and the opening lines the player goes for, with their names and the score in each. On request
+  an engine looks at the latest games and the report adds the frequent mistakes: accuracy,
+  mistakes by phase of the game and by the state of the position, won positions not won, kinds
+  of mistakes, weak moves repeated in the same position with the better move, and the openings
+  that cost most. A number of games in the report lists those games; the report can be saved as
+  HTML or printed.
+- **Symbols for the position** when annotating: the *Position* button of the *Annotate* tab and the right-click
+  menu of the notation offer `=`, `∞`, `+=`, `=+`, `±`, `∓`, `+-` and `-+` for the position after a
+  move, next to the symbols for the move itself.
+- **Undo and redo** for the game being edited: Ctrl+Z and Ctrl+Y, or the two arrows under the
+  board, take back and repeat any change - a move entered, a comment or symbol, a variation
+  promoted or deleted, the automatic comments, the game data. A saved game can be undone too.
+- The names of the openings come from the table of the Lichess project (public domain, see
+  THIRD-PARTY.md). In Czech, the main openings and their best-known lines have their Czech
+  names ("Sicilská obrana, Najdorfova varianta"); a Czech name may say less than the English
+  one, and a rare opening keeps its English name.
+- **Copy the game on the board**: the *Copy* button now asks what to copy - the game on the
+  board as it is, saved or not, with the comments just added, or the games selected in the
+  list. Ctrl+C outside the list and the right-click menu of the notation copy the game on the
+  board too.
+- An engine is seen off properly when its work is done: one that does not quit when asked is
+  ended, one that still works on is killed, and so is whatever it started - an engine behind a
+  start script could go on using the processor after the analysis.
+
 ## 1.4.1 – 2026-12-05
 
 - **The Week in Chess** as a source of games: *Database → Sources → Add* offers it next to

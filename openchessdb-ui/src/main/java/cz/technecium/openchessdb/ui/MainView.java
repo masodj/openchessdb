@@ -119,6 +119,16 @@ public final class MainView extends JPanel {
     /** Id of the edited game in the database, or -1 for a game that was never saved. */
     private int gameId = -1;
     private boolean dirty;
+    /** The game as it was after one of the changes made to it. */
+    private record Step(GameTree game, long number) {}
+
+    /** The states of the game before the changes made, the latest first, and those taken back. */
+    private final java.util.ArrayDeque<Step> undone = new java.util.ArrayDeque<>(), redone = new java.util.ArrayDeque<>();
+    private long steps;
+    private Step last = new Step(tree.copy(), 0);
+    /** The number of the state that is in the database, or that the game began with. */
+    private long savedStep;
+    private JButton undoButton, redoButton;
 
     public MainView() {
         super(new BorderLayout());
@@ -145,6 +155,14 @@ public final class MainView extends JPanel {
         navigation.add(button(">|", t("nav.end.tip"), this::goToEnd));
         navigation.add(Box.createHorizontalStrut(12));
         navigation.add(button(t("nav.flip"), t("nav.flip.tip"), this::flipBoard));
+        navigation.add(Box.createHorizontalStrut(12));
+        String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
+        undoButton = button("\u21b6", t("nav.undo.tip", shortcut), this::undo);
+        redoButton = button("\u21b7", t("nav.redo.tip", shortcut), this::redo);
+        undoButton.setEnabled(false);
+        redoButton.setEnabled(false);
+        navigation.add(undoButton);
+        navigation.add(redoButton);
         JPanel boardArea = new JPanel(new BorderLayout());
         boardArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
         boardArea.add(board, BorderLayout.CENTER);
@@ -367,6 +385,13 @@ public final class MainView extends JPanel {
                 case KeyEvent.VK_G -> this::searchGames;
                 case KeyEvent.VK_P -> () -> print(false);
                 case KeyEvent.VK_K -> () -> editComment(current);
+                // in a list the key copies the games selected, in a text what is selected; elsewhere the game on the board
+                case KeyEvent.VK_C -> target instanceof JTable || target instanceof JList
+                        || target instanceof JTextComponent text && (text.isEditable() || text.getSelectedText() != null)
+                        ? null : this::copyBoardGame;
+                // in a field one types into, these keys are about the typing
+                case KeyEvent.VK_Z -> target instanceof JTextComponent text && text.isEditable() ? null : this::undo;
+                case KeyEvent.VK_Y -> target instanceof JTextComponent text && text.isEditable() ? null : this::redo;
                 case KeyEvent.VK_E -> this::toggleKibitzers;
                 case KeyEvent.VK_B -> this::flipBoard;
                 default -> null;
@@ -458,7 +483,7 @@ public final class MainView extends JPanel {
                 .button(t("action.sources"), Ribbon.Glyph.SOURCES, t("action.sources.tip"), this::manageSources)
                 .button(t("action.print"), Ribbon.Glyph.PRINT, t("action.print.tip", key), () -> print(false));
         home.group(t("group.clipboard"))
-                .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyGames)
+                .menuButton(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyMenu)
                 .button(t("action.paste"), Ribbon.Glyph.PASTE, t("action.paste.tip", key), this::pasteGames);
         home.group(t("group.game"))
                 .menuButton(t("action.game.new"), Ribbon.Glyph.GAME_NEW, t("action.game.new.tip", key), this::newGameMenu)
@@ -487,11 +512,18 @@ public final class MainView extends JPanel {
                     t("symbol.tip", t("symbol." + nag + ".meaning"), GLYPHS[nag]), () -> setSymbol(current, n));
         }
         symbols.button(t("symbol.none"), "\u2013", t("symbol.none.tip"), () -> setSymbol(current, 0));
+        // the symbols for the position share one button: eight more would not fit into a window of ordinary width
+        symbols.menuButton(t("action.evaluation"), "\u00b1", t("action.evaluation.tip"), () -> {
+            JPopupMenu menu = new JPopupMenu();
+            evaluationItems(current).forEach(menu::add);
+            return menu;
+        });
         annotate.group(t("group.variation"))
                 .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), () -> promote(current))
                 .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), () -> deleteMove(current));
         annotate.group(t("group.analysis"))
-                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), this::annotateGame);
+                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), this::annotateGame)
+                .button(t("action.profile"), Ribbon.Glyph.PROFILE, t("action.profile.tip"), this::playerProfile);
         // a tab of its own: the Home tab has no room left for it in a window of ordinary width
         Ribbon.Tab settings = ribbon.tab(t("ribbon.settings"));
         settings.group(t("group.appearance"))
@@ -521,9 +553,13 @@ public final class MainView extends JPanel {
             symbols.add(item(label, () -> setSymbol(node, n)));
         }
         menu.add(symbols);
+        JMenu evaluations = new JMenu(t("menu.evaluation"));
+        evaluationItems(node).forEach(evaluations::add);
+        menu.add(evaluations);
         javax.swing.JCheckBoxMenuItem diagram = new javax.swing.JCheckBoxMenuItem(t("menu.diagram"), node.diagram());
         diagram.addActionListener(e -> toggleDiagram(node));
         menu.add(diagram);
+        menu.add(item(t("menu.copyGame"), this::copyBoardGame));
         JMenuItem promote = item(t("menu.promote"), () -> promote(node));
         promote.setEnabled(!tree.isMainLine(node));
         menu.add(promote);
@@ -555,6 +591,10 @@ public final class MainView extends JPanel {
         notation.showGame(tree, current);
         showPosition();
         updateTitle();
+        if (undoButton != null) {
+            undoButton.setEnabled(!undone.isEmpty());
+            redoButton.setEnabled(!redone.isEmpty());
+        }
     }
 
     private static String player(Map<String, String> tags, String name, String elo, String unknown) {
@@ -854,7 +894,50 @@ public final class MainView extends JPanel {
     }
 
     private void changed() {
+        undone.push(last);
+        if (undone.size() > 200) {
+            undone.removeLast();
+        }
+        redone.clear();
+        last = new Step(tree.copy(), ++steps);
         dirty = true;
+        showGame();
+    }
+
+    /** Takes back the last change to the game: a move entered, a comment, a variation promoted or deleted, the game data. */
+    void undo() {
+        if (!undone.isEmpty()) {
+            redone.push(last);
+            last = undone.pop();
+            restore();
+        }
+    }
+
+    /** Makes the change again that was taken back last. */
+    void redo() {
+        if (!redone.isEmpty()) {
+            undone.push(last);
+            last = redone.pop();
+            restore();
+        }
+    }
+
+    /** Shows the game of the step that is the last now, at the move the game was at - as far as that move is in it. */
+    private void restore() {
+        List<Integer> path = new ArrayList<>();
+        for (MoveNode node = current; !node.isRoot(); node = node.parent()) {
+            path.add(0, node.move());
+        }
+        tree = last.game().copy(); // the step stays as it is, whatever is done to the game next
+        current = tree.root();
+        for (int move : path) {
+            MoveNode next = tree.childPlaying(current, move);
+            if (next == null) {
+                break;
+            }
+            current = next;
+        }
+        dirty = last.number() != savedStep;
         showGame();
     }
 
@@ -1304,6 +1387,71 @@ public final class MainView extends JPanel {
         }
     }
 
+    /** Asks whose profile is wanted, makes it from the games of the database in front, and shows the report. */
+    private void playerProfile() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("action.profile"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        try {
+            PlayerProfileDialog.Request request = PlayerProfileDialog.ask(window(), tab.db, profileName(tab),
+                    tab.games.listedGames().length < tab.db.gameCount());
+            if (request == null) {
+                return;
+            }
+            PlayerProfileDialog.Outcome outcome = PlayerProfileDialog.run(window(), tab.db, request,
+                    request.listed() ? tab.games.listedGames() : null);
+            if (outcome != null) {
+                PlayerProfileDialog.show(window(), outcome, ids -> showGames(tab, ids));
+            }
+        } catch (IOException | RuntimeException e) {
+            error(t("error.profile"), e);
+        }
+    }
+
+    /** The name the question for a profile starts with: a player of the selected game, or what the list is filtered by. */
+    private static String profileName(DatabaseTab tab) throws IOException {
+        String filter = tab.games.filterText() == null ? "" : tab.games.filterText().trim();
+        int[] selected = tab.games.selectedGames();
+        if (selected.length == 0) {
+            return filter;
+        }
+        cz.technecium.openchessdb.db.GameInfo info = tab.db.info(selected[0]);
+        String wanted = filter.toLowerCase(java.util.Locale.ROOT);
+        boolean black = !filter.isEmpty() && info.black().toLowerCase(java.util.Locale.ROOT).contains(wanted)
+                && !info.white().toLowerCase(java.util.Locale.ROOT).contains(wanted);
+        return black ? info.black() : info.white();
+    }
+
+    /** The ids of the games the list of the database in front shows. */
+    int[] listedGames() {
+        return active().games.listedGames();
+    }
+
+    void showGames(int[] ids) {
+        showGames(active(), ids);
+    }
+
+    /** Lists the games with these ids in the tab: those behind a number of a player's profile. */
+    void showGames(DatabaseTab tab, int[] ids) {
+        if (!open.contains(tab)) {
+            return; // the database was closed while its profile was showing
+        }
+        try {
+            cz.technecium.openchessdb.db.GameList games = tab.db.games(ids);
+            // the list shows these games now, not what was searched for: a position searched before is not jumped to,
+            // and the mark of a filter offers the way back to all games
+            tab.searchedPosition = null;
+            tab.games.setPositionSearchActive(false);
+            tab.games.setFilterActive(true);
+            tab.games.setGames(games);
+            status.setText(t("profile.shown", games.size()));
+        } catch (IOException | RuntimeException e) {
+            error(t("error.list"), e);
+        }
+    }
+
     private static double annotationSeconds() {
         try {
             double seconds = java.util.prefs.Preferences.userRoot().node("cz/technecium/openchessdb").getDouble("annotate.seconds", 1.0);
@@ -1364,6 +1512,37 @@ public final class MainView extends JPanel {
         if (JOptionPane.showConfirmDialog(window(), p, t("comment.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
                 == JOptionPane.OK_OPTION) {
             tree.setComments(node, node.isRoot() ? null : before.getText(), after.getText());
+            changed();
+        }
+    }
+
+    /** The symbols for a position that are on offer: equal, unclear, and an advantage of each side in three sizes. */
+    private static final int[] EVALUATIONS = {10, 13, 14, 15, 16, 17, 18, 19};
+
+    /** The symbols for the position after the move, as items of a menu; the last takes the symbol away. */
+    private List<JMenuItem> evaluationItems(MoveNode node) {
+        List<JMenuItem> items = new ArrayList<>();
+        for (int nag : EVALUATIONS) {
+            String meaning = switch (nag) {
+                case 10 -> t("evaluation.equal");
+                case 13 -> t("evaluation.unclear");
+                case 14 -> t("evaluation.whiteSlightly");
+                case 15 -> t("evaluation.blackSlightly");
+                case 16 -> t("evaluation.whiteBetter");
+                case 17 -> t("evaluation.blackBetter");
+                case 18 -> t("evaluation.whiteWinning");
+                default -> t("evaluation.blackWinning");
+            };
+            items.add(item(NotationPane.evaluation(nag) + "  " + meaning, () -> setEvaluation(node, nag)));
+        }
+        items.add(item(t("symbol.menuNone"), () -> setEvaluation(node, 0)));
+        return items;
+    }
+
+    /** Sets the symbol for the position after the move, as "±"; 0 takes it away. */
+    void setEvaluation(MoveNode node, int nag) {
+        if (!node.isRoot()) {
+            tree.setEvaluation(node, nag);
             changed();
         }
     }
@@ -1447,6 +1626,10 @@ public final class MainView extends JPanel {
         current = tree.root();
         gameId = id;
         dirty = false;
+        undone.clear();
+        redone.clear();
+        last = new Step(tree.copy(), ++steps);
+        savedStep = last.number();
         showGame();
     }
 
@@ -1495,6 +1678,7 @@ public final class MainView extends JPanel {
             gameId = gameId < 0 ? target.db.addGame(pgn) : target.db.replaceGame(gameId, pgn);
             gameTab = target;
             dirty = false;
+            savedStep = last.number();
             reloadList(target);
             updateTitle();
             return true;
@@ -1856,6 +2040,7 @@ public final class MainView extends JPanel {
         });
         tab.games.onExport(this::exportPgn);
         tab.games.onPrint(() -> print(true));
+        tab.games.onProfile(this::playerProfile);
         tab.games.onDelete(this::deleteGame);
         open.add(tab);
         LOG.info("Opened database {} with {} games", tab.path(), tab.db.gameCount());
@@ -2224,6 +2409,28 @@ public final class MainView extends JPanel {
     private static final int COPY_WITHOUT_ASKING = 20_000;
 
     /** Puts the games selected in the list on the clipboard as PGN; without a selection, the game in the editor. */
+    /** What the Copy button offers: the game on the board as it is now, saved or not, or the games selected in the list. */
+    private JPopupMenu copyMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        menu.add(item(t("menu.copyGame"), this::copyBoardGame));
+        DatabaseTab tab = active();
+        int selected = tab == null ? 0 : tab.games.selectedGames().length;
+        JMenuItem listed = item(t("menu.copySelected", selected), this::copyGames);
+        listed.setEnabled(selected > 0);
+        menu.add(listed);
+        return menu;
+    }
+
+    /** Puts the game on the board on the clipboard as PGN, with all that was done to it since it was saved. */
+    void copyBoardGame() {
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(tree.toPgn()), null);
+            status.setText(t("copy.done.game"));
+        } catch (RuntimeException e) {
+            error(t("error.copy"), e);
+        }
+    }
+
     private void copyGames() {
         DatabaseTab tab = active();
         int count = tab == null ? 0 : tab.games.selectedGames().length;

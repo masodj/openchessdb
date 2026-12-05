@@ -62,6 +62,25 @@ public final class GameTree {
         return from;
     }
 
+    /** A game like this one that shares nothing with it that can change: what is done to the one leaves the other as it is. */
+    public GameTree copy() {
+        GameTree twin = new GameTree(root.board());
+        twin.tags.putAll(tags);
+        copy(root, twin.root);
+        return twin;
+    }
+
+    private static void copy(MoveNode from, MoveNode to) {
+        to.commentBefore = from.commentBefore;
+        to.comment = from.comment;
+        to.nags.addAll(from.nags);
+        for (MoveNode child : from.children) {
+            MoveNode twin = new MoveNode(to, child.move(), child.san(), child.board());
+            to.children.add(twin);
+            copy(child, twin);
+        }
+    }
+
     /** True if the game is Chess960: its Variant tag says so, or castling in its start position is not that of standard chess. */
     public boolean isChess960() {
         return cz.technecium.openchessdb.db.chess.Chess960.isVariant(tags.get("Variant")) || root.board().isChess960();
@@ -234,6 +253,17 @@ public final class GameTree {
             node.nags.removeIf(n -> n >= 10 && n <= 19);
         }
         if (nag > 6 && !node.nags.contains(nag)) {
+            node.nags.add(nag);
+        }
+    }
+
+    /**
+     * Sets the symbol for the position after the move: NAG 10 for an equal position, 13 for an
+     * unclear one, 14 to 19 for an advantage of White or Black, or 0 for none. Other NAGs are kept.
+     */
+    public void setEvaluation(MoveNode node, int nag) {
+        node.nags.removeIf(n -> n >= 10 && n <= 19);
+        if (nag >= 10 && nag <= 19) {
             node.nags.add(nag);
         }
     }

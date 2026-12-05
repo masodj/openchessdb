@@ -124,11 +124,47 @@ class MainViewTest {
 
         MoveNode c5 = view.current().parent();
         view.setSymbol(c5, 5);
+        view.setEvaluation(c5, 16);
+        view.setEvaluation(c5, 14); // a position has one evaluation: the new one replaces the old
+        assertEquals(List.of(5, 14), c5.nags());
+        view.setSymbol(c5, 0);
+        assertEquals(List.of(14), c5.nags(), "the symbol of the move and that of the position are apart");
+        view.setEvaluation(c5, 0);
+        view.setSymbol(c5, 5);
+        assertEquals(List.of(5), c5.nags());
         view.tree().setComments(c5, null, "The Sicilian.");
         board.setFlipped(true);
         drag("d7", "d6"); // the flipped board maps the mouse to the right squares
         assertEquals("1. e4 e5 (1... c5!? {The Sicilian.} 2. Nf3 d6) 2. Nf3 *", movetext());
 
+        // the game on the board goes to the clipboard as it is, saved or not - where there is a clipboard
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            view.copyBoardGame();
+        }
+
+        // every change can be taken back, and made again
+        String before = movetext();
+        view.promote(view.current());
+        assertFalse(before.equals(movetext()));
+        view.undo();
+        assertEquals(before, movetext(), "the variation is a variation again");
+        assertEquals("d6", view.current().san(), "and the game is at the move it was at");
+        view.redo();
+        assertFalse(before.equals(movetext()));
+        view.undo();
+        view.undo(); // the move d6
+        // (the comment was written into the game behind the view's back, with the move: it goes with the move)
+        assertEquals("1. e4 e5 (1... c5!? 2. Nf3) 2. Nf3 *", movetext());
+        assertEquals("Nf3", view.current().san(), "the move taken back is not in the game: the one before it is shown");
+        view.redo();
+        assertEquals(before, movetext());
+        drag("b8", "c6"); // a new change: what was taken back before it cannot come again
+        view.undo();
+        view.redo();
+        view.redo();
+        view.undo();
+        assertEquals(before, movetext());
+        view.goForward();
         view.promote(view.current());
         assertEquals("1. e4 c5!? {The Sicilian.} (1... e5 2. Nf3) 2. Nf3 d6 *", movetext());
         view.deleteMove(view.current());
@@ -908,13 +944,58 @@ class MainViewTest {
         assertFalse(view.isDirty());
         view.annotated(result, true);
         assertTrue(view.isDirty(), "the comments are a change to the game");
-        assertTrue(movetext().contains("{Analysis: FakeFish 1.0, 0.12 s per move."), movetext());
+        // the note at the end follows whatever the engine had to say about the last move
+        assertTrue(movetext().contains("Analysis: FakeFish 1.0, 0.12 s per move."), movetext());
 
         view.removeComments(false);
         assertFalse(movetext().contains("{"), movetext());
         assertFalse(movetext().matches(".*[!?$].*"), movetext());
         view.removeComments(true);
         assertFalse(movetext().contains("("), movetext());
+    }
+
+    @Test
+    void aPlayersProfileIsMadeAndItsGamesListed() throws Exception {
+        Path games = tmp.resolve("profile.tby");
+        try (ChessDatabase db = ChessDatabase.create(games)) {
+            db.addGame("[White \"Karpov, Anatoly\"]\n[Black \"Kasparov, Garry\"]\n[Result \"0-1\"]\n[Date \"1985.10.15\"]\n\n"
+                    + "1. e4 c5 2. Nf3 e6 3. d4 cxd4 4. Nxd4 Nc6 0-1");
+            db.addGame("[White \"Kasparov, Garry\"]\n[Black \"Karpov, Anatoly\"]\n[Result \"1-0\"]\n[Date \"1985.10.17\"]\n\n"
+                    + "1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 1-0");
+            int[] seen = {0, 0};
+            PlayerProfileDialog.Outcome outcome = PlayerProfileDialog.make(db, java.util.Set.of("Kasparov, Garry"),
+                    cz.technecium.openchessdb.analysis.PlayerProfile.Side.BOTH, null, cz.technecium.openchessdb.engine.FakeEngine.command(),
+                    1, 16, 60, 5, (done, of, game, of2) -> {
+                        seen[0] = done;
+                        seen[1] = of;
+                    }, () -> false);
+            assertEquals(2, outcome.mistakes().games());
+            assertEquals(16, seen[1], "the positions of both games");
+            assertEquals(16, seen[0]);
+            assertEquals("FakeFish 1.0", outcome.engine());
+            String page = outcome.html(PlayerProfileDialog.screenStyle());
+            assertTrue(page.contains("Kasparov, Garry") && page.contains("Frequent mistakes") && page.contains("href=\"games:0,1\""), page);
+            Path file = tmp.resolve("profile.html");
+            PlayerProfileDialog.write(file, outcome);
+            String saved = java.nio.file.Files.readString(file);
+            assertTrue(saved.contains("Most frequent opponents"), saved);
+            assertFalse(saved.contains("games:"), "a file has no links into the application");
+            assertEquals(2, PlayerProfileDialog.make(db, java.util.Set.of("Kasparov, Garry"),
+                    cz.technecium.openchessdb.analysis.PlayerProfile.Side.BOTH, null, null, 1, 16, 0, 0, null, () -> false).profile().ids().length);
+            // an engine that does not start is an error - unless the user had asked for the work to stop
+            List<String> none = List.of("no-such-engine-program-xyz");
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> PlayerProfileDialog.make(db, java.util.Set.of("Kasparov, Garry"),
+                    cz.technecium.openchessdb.analysis.PlayerProfile.Side.BOTH, null, none, 1, 16, 60, 5, null, () -> false));
+            assertNull(PlayerProfileDialog.make(db, java.util.Set.of("Kasparov, Garry"),
+                    cz.technecium.openchessdb.analysis.PlayerProfile.Side.BOTH, null, none, 1, 16, 60, 5, null, () -> true).mistakes());
+            Thread.currentThread().interrupt();
+            org.junit.jupiter.api.Assertions.assertThrows(InterruptedException.class, () -> PlayerProfileDialog.make(db, java.util.Set.of("Kasparov, Garry"),
+                    cz.technecium.openchessdb.analysis.PlayerProfile.Side.BOTH, null, null, 1, 16, 0, 0, null, () -> true));
+        }
+        assertArrayEquals(new int[] {3, 14}, PlayerProfileDialog.ids("games:3,14"));
+        // a number in the report lists the games behind it
+        view.showGames(new int[] {0, 7});
+        assertArrayEquals(new int[] {0}, view.listedGames(), "a game that is not there is left out");
     }
 
     @Test
@@ -1010,8 +1091,9 @@ class MainViewTest {
 
         // the list's right-click menu offers the export, after copy and paste
         javax.swing.JPopupMenu menu = view.games().menu();
-        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 4)).getText());
-        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 3)).getText());
+        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 5)).getText());
+        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 4)).getText());
+        assertEquals("Player profile…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 3)).getText());
 
         // the file choosers of import and export show PGN files, in any case of the extension
         assertTrue(MainView.PGN_FILES.accept(all.toFile()));

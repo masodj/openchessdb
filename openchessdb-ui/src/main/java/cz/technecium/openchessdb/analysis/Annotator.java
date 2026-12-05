@@ -81,6 +81,26 @@ public final class Annotator {
      */
     public record Result(List<Note> notes, String summary) {}
 
+    /** What a bad move did wrong, as far as it can be told. */
+    public enum Kind { ALLOWS_MATE, MISSED_MATE, LOSES_MATERIAL, MISSED_GAIN, OTHER }
+
+    /**
+     * How good one move of the main line was, in numbers.
+     *
+     * @param ply            which move: 0 is the first of the game
+     * @param white          whether White played it
+     * @param move           the move
+     * @param best           the move the engine would have played
+     * @param loss           how much of the chances to win, in points of a hundred, the move gave away
+     * @param accuracy       the move's precision, 0 to 100
+     * @param grade          0 for an inaccuracy, 1 for a mistake, 2 for a blunder, -1 for a move that is none of these
+     * @param kind           what a bad move did wrong; null for a move that is not bad
+     * @param standingBefore how the player stood with the best move: 2 won, 1 better, 0 about equal, -1 worse, -2 lost
+     * @param standingAfter  how the player stood after the move played
+     */
+    public record Mark(int ply, boolean white, int move, int best, double loss, double accuracy, int grade, Kind kind,
+            int standingBefore, int standingAfter) {}
+
     private Annotator() {}
 
     /** The main line of the game. */
@@ -172,6 +192,17 @@ public final class Annotator {
 
     /** Turns the evaluations of the positions into notes on the moves. */
     public static Result comment(Line game, List<List<EngineLine>> evals, Options options) {
+        return notes(game, evals, options, null);
+    }
+
+    /** Every move of the line the engine has an opinion on, with how good it was. */
+    public static List<Mark> marks(Line game, List<List<EngineLine>> evals) {
+        List<Mark> all = new ArrayList<>();
+        notes(game, evals, new Options(true, true, "", 0), all);
+        return all;
+    }
+
+    private static Result notes(Line game, List<List<EngineLine>> evals, Options options, List<Mark> all) {
         List<Note> notes = new ArrayList<>();
         int[][] marks = new int[2][3];
         double[] accuracy = new double[2];
@@ -201,16 +232,18 @@ public final class Annotator {
             boolean isBest = bestLine.get(0) == move;
             double loss = isBest ? 0 : Math.max(0, best.win() - played.win());
             int side = white ? 0 : 1;
-            accuracy[side] += Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+            double precision = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
+            accuracy[side] += precision;
             counted[side]++;
 
             Note note;
+            Kind[] kind = new Kind[1];
+            int grade = loss >= BLUNDER ? 2 : loss >= MISTAKE ? 1 : loss >= INACCURACY ? 0 : -1;
             if (loss >= INACCURACY) {
-                int grade = loss >= BLUNDER ? 2 : loss >= MISTAKE ? 1 : 0;
                 marks[side][grade]++;
                 // what the other side has just taken is not won by taking back
                 int pending = ply == 0 ? 0 : Math.max(0, material(game.boards().get(ply - 1), white) - material(before, white));
-                note = bad(ply, grade, before, pending, move, best, bestLine, played, refutation);
+                note = bad(ply, grade, before, pending, move, best, bestLine, played, refutation, kind);
             } else if (isBest) {
                 note = good(ply, game, best, bestLine, lines.size() > 1 ? Eval.of(lines.get(1)) : null);
             } else {
@@ -218,6 +251,9 @@ public final class Annotator {
             }
             if (note != null) {
                 notes.add(note);
+            }
+            if (all != null) {
+                all.add(new Mark(ply, white, move, bestLine.get(0), loss, precision, grade, kind[0], best.standing(), played.standing()));
             }
         }
         StringBuilder summary = new StringBuilder(t("annot.summary", options.engine(), options.seconds()));
@@ -232,8 +268,9 @@ public final class Annotator {
 
     /** A move that gives something away: its mark, what it loses in words, and the better move as a variation. */
     private static Note bad(int ply, int grade, Board before, int pending, int move, Eval best, List<Integer> bestLine, Eval played,
-            List<Integer> refutation) {
+            List<Integer> refutation, Kind[] kind) {
         boolean white = before.whiteToMove();
+        kind[0] = Kind.OTHER;
         List<Integer> playedLine = new ArrayList<>(refutation.size() + 1);
         playedLine.add(move);
         playedLine.addAll(refutation);
@@ -248,10 +285,13 @@ public final class Annotator {
         String text = null;
         if (played.mateFor < 0 && best.mateFor >= 0 && played.mate <= LONGEST_MATE) {
             text = t("annot.allowsMate", played.mate);
+            kind[0] = Kind.ALLOWS_MATE;
         } else if (best.mateFor > 0 && played.mateFor <= 0 && best.mate <= LONGEST_MATE) {
             text = t("annot.missedMate", best.mate);
+            kind[0] = Kind.MISSED_MATE;
         } else if (explains && kept <= -1 && !refutation.isEmpty()) {
             // the move loses material, and the answer to it shows how
+            kind[0] = Kind.LOSES_MATERIAL;
             Board after = actual.boards.get(1);
             String reply = numbered(after, refutation.get(0));
             String what = gained >= 0 ? what(actual.lost(white), actual.lost(!white), false) : amount(gained - kept, false);
@@ -259,6 +299,7 @@ public final class Annotator {
             text = fork == 1 ? t("annot.loses.fork", what, reply) : fork == 2 ? t("annot.loses.double", what, reply) : t("annot.loses", what, reply);
         } else if (explains && gained - pending >= 1) {
             // the better move wins material, this one does not
+            kind[0] = Kind.MISSED_GAIN;
             String what = kept <= 0 && pending == 0 ? what(good.lost(!white), good.lost(white), true) : amount(gained - Math.max(kept, pending), true);
             String better = numbered(before, bestLine.get(0));
             int fork = fork(before, bestLine.get(0));

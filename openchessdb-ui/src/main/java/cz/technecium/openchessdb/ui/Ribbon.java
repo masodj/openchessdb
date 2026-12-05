@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE
     }
 
     Ribbon() {
@@ -93,6 +93,14 @@ final class Ribbon extends JTabbedPane {
         /** A button that opens a menu under itself. */
         Group menuButton(String text, Glyph glyph, String tip, java.util.function.Supplier<javax.swing.JPopupMenu> menu) {
             add(text, new GlyphIcon(glyph, null), tip, () -> {});
+            JButton b = (JButton) buttons.getComponent(buttons.getComponentCount() - 1);
+            b.addActionListener(e -> menu.get().show(b, 0, b.getHeight()));
+            return this;
+        }
+
+        /** A button with a symbol for a picture that opens a menu below itself. */
+        Group menuButton(String text, String symbol, String tip, java.util.function.Supplier<javax.swing.JPopupMenu> menu) {
+            add(text, new GlyphIcon(null, symbol), tip, () -> {});
             JButton b = (JButton) buttons.getComponent(buttons.getComponentCount() - 1);
             b.addActionListener(e -> menu.get().show(b, 0, b.getHeight()));
             return this;
@@ -246,6 +254,13 @@ final class Ribbon extends JTabbedPane {
                     g.setStroke(new BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                     g.draw(new Line2D.Double(12, 6.8, 12, 10.4));
                     g.draw(new Line2D.Double(12, 13.3, 12, 13.4));
+                }
+                case PROFILE -> { // a person, and bars that say how they do
+                    g.draw(new java.awt.geom.Ellipse2D.Double(5, 4, 7, 7));
+                    g.draw(path(2.5, 20, 3.5, 15.5, 8.5, 14, 13.5, 15.5, 14.5, 20));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(18, 20, 18, 14));
+                    g.draw(new Line2D.Double(21.5, 20, 21.5, 8));
                 }
                 case UNCOMMENT -> { // a comment crossed out
                     g.draw(new RoundRectangle2D.Double(3, 4, 18, 12, 4, 4));
