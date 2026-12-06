@@ -69,11 +69,16 @@ final class CompetitionChooser {
         JButton cancel = new JButton(t("chooser.cancel"));
         cancel.addActionListener(e -> dialog.dispose());
 
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
-        top.add(new JLabel(t("chooser.region")));
-        top.add(region);
-        top.add(new JLabel(t("chooser.season")));
-        top.add(season);
+        // In one row whatever the type's size: the boxes are filled after the dialog is laid out, and a
+        // row that wraps then would put the season where it cannot be seen. The region gives way instead.
+        season.setPrototypeDisplayValue("2026/2027 ");
+        JPanel seasonSide = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0));
+        seasonSide.add(new JLabel(t("chooser.season")));
+        seasonSide.add(season);
+        JPanel top = new JPanel(new BorderLayout(8, 0));
+        top.add(new JLabel(t("chooser.region")), BorderLayout.WEST);
+        top.add(region, BorderLayout.CENTER);
+        top.add(seasonSide, BorderLayout.EAST);
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
         buttons.add(ok);
         buttons.add(cancel);
@@ -81,7 +86,8 @@ final class CompetitionChooser {
         bottom.add(note, BorderLayout.CENTER);
         bottom.add(buttons, BorderLayout.EAST);
         JScrollPane scroll = new JScrollPane(list);
-        scroll.setPreferredSize(new Dimension(520, 320));
+        int unit = list.getFontMetrics(list.getFont()).getHeight(); // room that grows with the type
+        scroll.setPreferredSize(new Dimension(Math.max(520, unit * 34), Math.max(320, unit * 20)));
         JPanel content = new JPanel(new BorderLayout(0, 10));
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         content.add(top, BorderLayout.NORTH);

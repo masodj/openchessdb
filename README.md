@@ -67,8 +67,14 @@ Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)
   wrong: by phase of the game, by the state of the position, and the same weak move repeated in
   the same position. The numbers in the report list the games behind them; the report can be
   saved as HTML or printed.
+- **Duplicates and deleted games.** *Maintenance → Duplicates* finds the games that are in a database
+  more than once - the same players, moves and result, however the names are written, and a
+  game that breaks off as a copy of the whole one if you like - and keeps the fullest of each.
+  A deleted game is only marked: *Maintenance → Deleted games* lists them, and the right-click
+  menu brings them back - until *Maintenance → Compact* takes them out of the database for good.
 - **Automatic comments.** Let an engine comment a game: it marks the mistakes, says in words what
-  they lose and adds the better moves as variations - in English or in Czech.
+  they lose and adds the better moves as variations - in English or in Czech. You choose what is
+  written: marks, words, the evaluation in numbers, and where the engine's lines go in.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings. A double click on a line adds it to the game.
 - **Open source.** MIT licensed, the database library included.
@@ -184,8 +190,8 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.3.0.jar [database.tby]
    database* in the right-click menu of the list puts the selected games into another open database.
 7. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
    pages. *Annotate → Diagram* marks the moves after which a diagram is printed.
-8. **Analyse**: *Engine → Kibitzer* opens an engine on the current position; double-click one of its
-   lines to add it to the game. Set up your engines under *Engine → Engines*;
+8. **Analyse**: *Analysis → Kibitzer* opens an engine on the current position; double-click one of its
+   lines to add it to the game. Set up your engines under *Analysis → Engines*;
    *Download Stockfish* there gets the latest Stockfish for your computer from its project.
 
 ### Keyboard

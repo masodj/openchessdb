@@ -307,6 +307,104 @@ public final class ChessDatabase implements AutoCloseable {
         }
     }
 
+    /** Deletes several games at once, see {@link #deleteGame}; ids of deleted games are passed over. */
+    public synchronized void deleteGames(int[] ids) throws IOException {
+        checkOpen();
+        for (int id : ids) {
+            checkId(id);
+        }
+        try {
+            for (int id : ids) {
+                if (!store.headers().deleted(id)) {
+                    store.delete(id);
+                    liveGames--;
+                }
+            }
+        } finally {
+            store.commit();
+        }
+    }
+
+    /** Whether the game was deleted. */
+    public synchronized boolean isDeleted(int id) throws IOException {
+        checkOpen();
+        return store.headers().deleted(checkId(id));
+    }
+
+    /**
+     * The deleted games, in id order. A deleted game is only marked: it stays in the database
+     * files, can be read like any other, and {@link #restoreGames} brings it back.
+     */
+    public synchronized GameList deletedGames() throws IOException {
+        checkOpen();
+        HeaderTable t = store.headers();
+        int[] ids = new int[t.count() - liveGames];
+        int n = 0;
+        for (int id = 0; id < t.count() && n < ids.length; id++) {
+            if (t.deleted(id)) {
+                ids[n++] = id;
+            }
+        }
+        return new GameList(this, Arrays.copyOf(ids, n));
+    }
+
+    /**
+     * Brings deleted games back under the ids they had: they are listed and found again, by
+     * position too. Ids of games that are not deleted are passed over.
+     */
+    public synchronized void restoreGames(int[] ids) throws IOException {
+        checkOpen();
+        for (int id : ids) {
+            checkId(id);
+        }
+        HeaderTable table = store.headers();
+        int[] deleted = Arrays.stream(ids).distinct().filter(table::deleted).toArray();
+        if (deleted.length == 0) {
+            return;
+        }
+        // The position index left the games out, or will have by its next tidying up. A few are told to
+        // it one by one, as games whose moves changed; for many it is cheaper to build it once more.
+        boolean one = deleted.length <= 256;
+        PositionIndex positions = index();
+        try {
+            for (int id : deleted) {
+                if (one) {
+                    positions.gameWillChange(id);
+                }
+                store.undelete(id);
+                liveGames++;
+                if (one) {
+                    store.commit();
+                    positions.gameChanged(id);
+                }
+            }
+        } finally {
+            try {
+                store.commit();
+            } finally {
+                if (!one) {
+                    positions.rebuild(); // whatever went wrong: the games that did come back have to be found by position
+                }
+            }
+        }
+    }
+
+    /**
+     * The moves of a game's main line in the form they are stored in, a byte a move, with the
+     * start position (null for the usual one). Two games were played alike exactly when both are
+     * the same, and one is the beginning of the other when its moves are the beginning of the
+     * other's - which is what these are for: comparing games without setting up a single position.
+     */
+    public record StoredLine(byte[] moves, String startFen) {}
+
+    /** The main line of a game as stored, see {@link StoredLine}. Deleted games can be asked for too. */
+    public synchronized StoredLine storedLine(int id) throws IOException {
+        checkOpen();
+        GameHeader h = store.headers().get(checkId(id));
+        byte[] record = store.movesRecord(h);
+        return new StoredLine(Arrays.copyOf(record, h.plyCount()), GameCodec.startFen(record, h.plyCount()));
+    }
+
     // --- finding games ---
 
     /**
@@ -622,6 +720,150 @@ public final class ChessDatabase implements AutoCloseable {
             index = PositionIndex.rebuilt(store);
         } else {
             index.rebuild();
+        }
+    }
+
+    /**
+     * What {@link #compact} did.
+     *
+     * @param games       the games the database holds now
+     * @param removed     the deleted games that were taken out for good
+     * @param bytesBefore the size of the database's files before
+     * @param bytesAfter  and after
+     * @param newIds      for every id of a game before, the id the game has now, or -1 for a game taken out
+     */
+    public record Compacted(int games, int removed, long bytesBefore, long bytesAfter, int[] newIds) {}
+
+    /** How far {@link #compact} is. */
+    public interface CompactListener {
+        /** Called now and then with the number of games looked at, of all there were. */
+        default void gamesCopied(int done, int of) {}
+
+        /** Called once the games are copied and the position index is built. */
+        default void indexingPositions() {}
+    }
+
+    /**
+     * Writes a database anew without its deleted games, which are gone for good after that, as is
+     * the room taken by earlier versions of games that were edited and by names no game uses any
+     * more. The games are numbered anew: they keep their order, but ids close up over the gaps.
+     *
+     * <p>The database must not be open, here or anywhere. The new database is written beside the
+     * old one and takes its place only when it is complete: if anything fails before that, the
+     * old one is untouched.
+     *
+     * @param dir the directory of the database
+     * @throws IOException if the database cannot be read or the new one not written; the database is then as it was
+     */
+    public static Compacted compact(Path dir, CompactListener listener) throws IOException {
+        if (!isDatabase(dir)) {
+            throw new NoSuchFileException(dir.toString(), null, "not a chess database");
+        }
+        Path real = dir.toAbsolutePath().normalize();
+        Path fresh = real.resolveSibling(real.getFileName() + ".compacting");
+        Path old = real.resolveSibling(real.getFileName() + ".before-compacting");
+        if (Files.exists(old)) {
+            // a compaction that was cut short between its last two steps: someone has to look which of the two is the database
+            throw new FileAlreadyExistsException(old.toString(), null, "left over from an earlier compaction");
+        }
+        deleteTree(fresh); // what an earlier attempt left half written
+        long before = size(real);
+        int[] newIds;
+        int games = 0;
+        try {
+            try (GameStore from = GameStore.open(real)) {
+                ChessDatabase to = new ChessDatabase(GameStore.open(fresh));
+                try {
+                    HeaderTable t = from.headers();
+                    NameDictionary names = from.names(), newNames = to.store.names();
+                    newIds = new int[t.count()];
+                    for (int id = 0; id < newIds.length; id++) {
+                        if ((id & 4095) == 0) {
+                            listener.gamesCopied(id, newIds.length);
+                        }
+                        if (t.deleted(id)) {
+                            newIds[id] = -1;
+                            continue;
+                        }
+                        // the record goes over as it is, byte for byte; only the names are numbered anew
+                        GameHeader h = t.get(id);
+                        GameHeader copy = new GameHeader(
+                                newNames.intern(NameDictionary.PLAYER, names.get(NameDictionary.PLAYER, h.whiteId())),
+                                newNames.intern(NameDictionary.PLAYER, names.get(NameDictionary.PLAYER, h.blackId())),
+                                newNames.intern(NameDictionary.EVENT, names.get(NameDictionary.EVENT, h.eventId())),
+                                newNames.intern(NameDictionary.SITE, names.get(NameDictionary.SITE, h.siteId())),
+                                h.date(), h.round(), h.whiteElo(), h.blackElo(), h.eco(), h.plyCount(), h.result(), h.flags(),
+                                0, 0, h.subround());
+                        newIds[id] = to.store.add(copy, from.movesRecord(h));
+                        games++;
+                    }
+                    listener.gamesCopied(newIds.length, newIds.length);
+                    to.store.commit();
+                    to.liveGames = games;
+                    listener.indexingPositions();
+                    to.index().refresh();
+                } finally {
+                    to.close();
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            try {
+                deleteTree(fresh);
+            } catch (IOException left) {
+                e.addSuppressed(left);
+            }
+            throw e;
+        }
+        long after = size(fresh);
+        try {
+            Files.move(real, old);
+        } catch (IOException | RuntimeException e) {
+            try {
+                deleteTree(fresh); // the database stays where it is, and nothing beside it
+            } catch (IOException left) {
+                e.addSuppressed(left);
+            }
+            throw e;
+        }
+        try {
+            Files.move(fresh, real);
+        } catch (IOException | RuntimeException e) {
+            try {
+                Files.move(old, real); // back to where it was
+            } catch (IOException | RuntimeException back) {
+                IOException lost = new IOException("The database could not be put back in its place: it is now in " + old, e);
+                lost.addSuppressed(back);
+                throw lost;
+            }
+            try {
+                deleteTree(fresh);
+            } catch (IOException left) {
+                e.addSuppressed(left);
+            }
+            throw e;
+        }
+        try {
+            deleteTree(old);
+        } catch (IOException e) {
+            // the new database is in place; what is left of the old one is in nobody's way
+        }
+        return new Compacted(games, newIds.length - games, before, after, newIds);
+    }
+
+    private static long size(Path dir) throws IOException {
+        try (Stream<Path> files = Files.walk(dir)) {
+            return files.filter(Files::isRegularFile).mapToLong(f -> f.toFile().length()).sum();
+        }
+    }
+
+    private static void deleteTree(Path dir) throws IOException {
+        if (!Files.exists(dir)) {
+            return;
+        }
+        try (Stream<Path> files = Files.walk(dir)) {
+            for (Path f : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.delete(f);
+            }
         }
     }
 

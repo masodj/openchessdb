@@ -231,6 +231,12 @@ public final class GameStore implements Closeable {
         updateHeader(id, h.withFlags(h.flags() | GameHeader.FLAG_DELETED));
     }
 
+    /** Takes the mark of a deleted game away again: its data was on disk all the while. */
+    public void undelete(int id) throws IOException {
+        GameHeader h = header(id);
+        updateHeader(id, h.withFlags(h.flags() & ~GameHeader.FLAG_DELETED));
+    }
+
     public byte[] movesRecord(GameHeader header) throws IOException {
         byte[] rec = new byte[header.movesLen()];
         MemorySegment.copy(moves(), ValueLayout.JAVA_BYTE, header.movesOffset(), rec, 0, rec.length);

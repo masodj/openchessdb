@@ -2,6 +2,40 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.6.0 – 2026-12-06
+
+- **An Analysis tab** in the ribbon holds all that is done with engines: the kibitzers and the
+  list of engines (from the *Home* tab), the automatic comments and the player profile (from
+  the *Annotate* tab). The *Home* tab keeps one button that starts and stops the kibitzers, and
+  opens one if there is none.
+- **Duplicates**: *Maintenance → Duplicates* looks for the games that are in the
+  database more than once: the same players (told by surname and initial, without accents, so
+  "Novák, Jan" is "Novak,J"), the same moves, the same result and dates that do not contradict
+  each other. On request a game that breaks off is a copy of the game it is the beginning of.
+  The copies can be shown in the list or deleted; of each game the copy that says most is kept -
+  the longest, the one with comments, the one with a result, the one with more data - and a game
+  with comments or with a result is never deleted for one without.
+- **Deleted games can be brought back**: *Maintenance → Deleted games* lists the deleted
+  games of the database, and *Restore deleted* in the right-click menu of the list returns the
+  selected ones under their old numbers. A deleted game was only ever marked; now there is a way
+  to take the mark off.
+- **Compacting**: *Maintenance → Compact* writes the database anew without its deleted games.
+  They are gone for good then - the program warns that this cannot be taken back - and the room
+  they took is free, as is the room of earlier versions of edited games. The games are numbered
+  anew. The new database replaces the old one only when it is complete.
+- **A Maintenance tab** in the ribbon holds the three: Duplicates, Deleted games, Compact.
+- **What the automatic comments write is a matter of choice**: the marks of the moves and the
+  symbols for the position, the comments in words, the engine's evaluation in numbers after
+  every move ("+0.35", from White's side), and the engine's lines as variations - at none, at
+  mistakes and inaccuracies, or at every move the engine would have played otherwise. The choice
+  is remembered. Before, marks, words and the lines at mistakes were always written.
+- **What an export to PGN writes** too: the save dialog asks whether the comments and symbols
+  and whether the variations go with the moves - so the bare game, the game with comments only,
+  with variations only, or all of it.
+- Deleting many games at once is much faster.
+- With a large type, the season could not be chosen when picking a competition of chess.cz as
+  a source: the box was pushed out of the dialog. Region and season now stay in one row.
+
 ## 1.5.1 – 2026-12-05
 
 - **A line of a kibitzer goes into the game with a double click**: its moves are added from the move on

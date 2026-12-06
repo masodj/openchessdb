@@ -976,7 +976,8 @@ class MainViewTest {
         cz.technecium.openchessdb.analysis.Annotator.Line line = cz.technecium.openchessdb.analysis.Annotator.mainLine(view.tree());
         int[] seen = {0};
         cz.technecium.openchessdb.analysis.Annotator.Result result = MainView.annotations(line,
-                cz.technecium.openchessdb.engine.FakeEngine.command(), 1, 16, 120, true, true, (done, of) -> seen[0] = done);
+                cz.technecium.openchessdb.engine.FakeEngine.command(), 1, 16, 120, true, true,
+                cz.technecium.openchessdb.analysis.Annotator.Show.USUAL, (done, of) -> seen[0] = done);
         assertEquals(line.boards().size(), seen[0]);
         assertFalse(view.isDirty());
         view.annotated(result, true);
@@ -1113,10 +1114,23 @@ class MainViewTest {
         assertEquals(2, view.gamesToExport(tab).length, "without a selection, everything listed");
         Path all = tmp.resolve("all.pgn");
         java.util.List<Integer> progress = new java.util.ArrayList<>();
-        MainView.writePgn(tab, view.gamesToExport(tab), all, progress::add);
+        MainView.writePgn(tab, view.gamesToExport(tab), all, true, true, progress::add);
         assertEquals(java.util.List.of(2), progress);
         String text = java.nio.file.Files.readString(all);
         assertTrue(text.contains("[White \"Karpov, Anatoly\"]") && text.contains("1. d4 {a comment} 1... d5 (1... Nf6 2. c4) 1-0"), text);
+
+        // the bare moves, or the moves with the comments or the variations only
+        int[] anand = {view.gamesToExport(tab)[1]};
+        Path part = tmp.resolve("part.pgn");
+        MainView.writePgn(tab, anand, part, false, false, n -> {});
+        text = java.nio.file.Files.readString(part);
+        assertTrue(text.contains("[White \"Anand, V\"]") && text.contains("1. d4 d5 1-0"), text);
+        MainView.writePgn(tab, anand, part, true, false, n -> {});
+        text = java.nio.file.Files.readString(part);
+        assertTrue(text.contains("{a comment}") && !text.contains("Nf6"), text);
+        MainView.writePgn(tab, anand, part, false, true, n -> {});
+        text = java.nio.file.Files.readString(part);
+        assertTrue(!text.contains("{") && text.contains("(1... Nf6 2. c4)"), text);
 
         view.games().filterField().setText("anand");
         view.games().filterField().postActionEvent();
@@ -1128,9 +1142,9 @@ class MainViewTest {
 
         // the list's right-click menu offers the export, after copy and paste
         javax.swing.JPopupMenu menu = view.games().menu();
-        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 5)).getText());
-        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 4)).getText());
-        assertEquals("Player profile…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 3)).getText());
+        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 6)).getText());
+        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 5)).getText());
+        assertEquals("Player profile…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 4)).getText());
 
         // the file choosers of import and export show PGN files, in any case of the extension
         assertTrue(MainView.PGN_FILES.accept(all.toFile()));
@@ -1261,7 +1275,32 @@ class MainViewTest {
         assertEquals(2, tab.db.gameCount());
 
         javax.swing.JPopupMenu menu = view.games().menu();
-        assertEquals("Delete\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 1)).getText());
+        assertEquals("Delete\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 2)).getText());
+
+        // the deleted games are only marked: they can be listed, and brought back from the list
+        view.showDeleted();
+        assertEquals(4, table.getRowCount());
+        assertEquals("Player 1", table.getValueAt(1, 1));
+        table.setRowSelectionInterval(1, 2);
+        view.restoreGames();
+        assertEquals(4, tab.db.gameCount());
+        assertEquals(4, table.getRowCount(), "the list shows the games of the database again");
+        assertEquals("Player 1", table.getValueAt(1, 1));
+        assertTrue(view.statusText().contains("restored: 2"), view.statusText());
+
+        // compacting takes the two that are still deleted out for good; the game in the editor is found under its new number
+        view.openGame(5);
+        assertEquals("Player 4", view.tree().tags().get("White"));
+        java.nio.file.Path path = tab.path();
+        view.closeDatabase();
+        cz.technecium.openchessdb.db.ChessDatabase.Compacted compacted = cz.technecium.openchessdb.db.ChessDatabase.compact(path,
+                new cz.technecium.openchessdb.db.ChessDatabase.CompactListener() {});
+        view.compacted(path, compacted, 5);
+        assertEquals(4, view.activeTab().db.gameCount());
+        assertTrue(view.activeTab().db.deletedGames().isEmpty());
+        assertEquals(3, view.gameId());
+        assertEquals("Player 4", view.tree().tags().get("White"));
+        assertTrue(view.statusText().contains("2 deleted games removed"), view.statusText());
         assertEquals("deleteGames", table.getInputMap().get(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_DELETE, 0)));
     }
 

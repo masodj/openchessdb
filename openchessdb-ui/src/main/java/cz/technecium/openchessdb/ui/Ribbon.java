@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT
     }
 
     Ribbon() {
@@ -288,6 +288,26 @@ final class Ribbon extends JTabbedPane {
                     g.draw(path(4.5, 8.5, 8, 5, 11.5, 8.5));
                     g.draw(new Line2D.Double(16, 5, 16, 19));
                     g.draw(path(12.5, 15.5, 16, 19, 19.5, 15.5));
+                }
+                case RESTORE -> { // a sheet, and an arrow that turns back
+                    g.draw(path(13, 20, 5, 20, 5, 4, 15, 4, 15, 9));
+                    g.setColor(ACCENT);
+                    g.draw(new java.awt.geom.Arc2D.Double(10, 11, 9, 9, -120, 250, java.awt.geom.Arc2D.OPEN));
+                    g.draw(path(9.5, 11, 10.5, 15, 14.5, 14));
+                }
+                case COMPACT -> { // two arrows pressing a bar together
+                    g.draw(new RoundRectangle2D.Double(4, 10, 16, 4, 2, 2));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(12, 2, 12, 7.5));
+                    g.draw(path(9.5, 5, 12, 7.5, 14.5, 5));
+                    g.draw(new Line2D.Double(12, 22, 12, 16.5));
+                    g.draw(path(9.5, 19, 12, 16.5, 14.5, 19));
+                }
+                case DUPLICATES -> { // two sheets, one behind the other, and a tick: the copies seen to
+                    g.draw(path(8, 7, 8, 3, 19, 3, 19, 15, 15, 15));
+                    g.draw(path(4, 7, 15, 7, 15, 20, 4, 20, 4, 7));
+                    g.setColor(ACCENT);
+                    g.draw(path(6.5, 13.5, 9, 16, 12.5, 11));
                 }
                 case UPDATE -> { // an arrow going round, and where it leads: up
                     g.draw(new java.awt.geom.Arc2D.Double(4, 4, 16, 16, 20, 300, java.awt.geom.Arc2D.OPEN));

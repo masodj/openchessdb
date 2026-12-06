@@ -52,7 +52,34 @@ public final class Annotator {
      * @param engine  the engine's name, for the note at the end of the game
      * @param seconds how long the engine looked at each position, for that note
      */
-    public record Options(boolean white, boolean black, String engine, double seconds) {}
+    public record Options(boolean white, boolean black, String engine, double seconds, Show show) {
+        /** Options that write all the annotator has to say, as it did before there was a choice. */
+        public Options(boolean white, boolean black, String engine, double seconds) {
+            this(white, black, engine, seconds, Show.USUAL);
+        }
+    }
+
+    /** At which moves the engine's line goes into the game as a variation. */
+    public enum Lines {
+        /** At none. */
+        NONE,
+        /** Where the move played gave something away, and where a mate was missed. */
+        MISTAKES,
+        /** Wherever the engine would have played another move. */
+        EVERY_MOVE
+    }
+
+    /**
+     * What of the engine's findings is written into the game.
+     *
+     * @param symbols the marks of the moves (! ? ?? ...) and the symbols for the position (= ± +-)
+     * @param words   the comments in words: what a move loses, why it is good
+     * @param scores  the engine's evaluation in numbers after every move looked at, and at the end of a variation
+     * @param lines   where the engine's line is added as a variation
+     */
+    public record Show(boolean symbols, boolean words, boolean scores, Lines lines) {
+        public static final Show USUAL = new Show(true, true, false, Lines.MISTAKES);
+    }
 
     /**
      * The main line of a game.
@@ -72,8 +99,15 @@ public final class Annotator {
      * @param line           a better line, to be added as a variation: its moves from the position before the move; may be empty
      * @param lineIntro      the text before that variation, or null
      * @param lineEvaluation the symbol for the position that variation leads to, or 0
+     * @param lineScore      the engine's evaluation of that variation in numbers, to be written at its end, or null
+     * @param score          the engine's evaluation of the position after the move in numbers, to be written before the comment, or null
      */
-    public record Note(int ply, int symbol, int evaluation, String comment, List<Integer> line, String lineIntro, int lineEvaluation) {}
+    public record Note(int ply, int symbol, int evaluation, String comment, List<Integer> line, String lineIntro, int lineEvaluation,
+            String lineScore, String score) {
+        Note(int ply, int symbol, int evaluation, String comment, List<Integer> line, String lineIntro, int lineEvaluation) {
+            this(ply, symbol, evaluation, comment, line, lineIntro, lineEvaluation, null, null);
+        }
+    }
 
     /**
      * @param notes   the notes, in the order of the moves
@@ -249,6 +283,9 @@ public final class Annotator {
             } else {
                 note = fasterMate(ply, before, best, bestLine, played);
             }
+            Show show = options.show();
+            List<Integer> every = show.lines() == Lines.EVERY_MOVE && !isBest ? shown(new Playout(before, bestLine), best) : List.of();
+            note = chosen(note, ply, white, show, played, best, every);
             if (note != null) {
                 notes.add(note);
             }
@@ -264,6 +301,39 @@ public final class Annotator {
             summary.append(' ').append(t("annot.summary.black", Math.round(accuracy[1] / counted[1]), marks[1][0], marks[1][1], marks[1][2]));
         }
         return new Result(notes, summary.toString());
+    }
+
+    /**
+     * What of a note is written, as the user chose it - and what is written where there is no note:
+     * the evaluation in numbers, and the engine's line at a move that was not its first choice.
+     *
+     * @param note  what the annotator has to say on the move, or null
+     * @param every the engine's line for a move it would not have played, if such lines are asked for; else empty
+     * @return the note to write, or null if nothing of it is asked for
+     */
+    private static Note chosen(Note note, int ply, boolean white, Show show, Eval played, Eval best, List<Integer> every) {
+        int symbol = note != null && show.symbols() ? note.symbol() : 0;
+        int evaluation = note != null && show.symbols() ? note.evaluation() : 0;
+        String comment = note != null && show.words() ? note.comment() : null;
+        String score = show.scores() ? score(played, white) : null;
+        List<Integer> line = show.lines() == Lines.NONE ? List.<Integer>of() : note != null && !note.line().isEmpty() ? note.line() : every;
+        boolean own = note != null && line == note.line();
+        String intro = own && show.words() ? note.lineIntro() : null;
+        int lineEvaluation = line.isEmpty() || !show.symbols() ? 0 : own ? note.lineEvaluation() : best.symbol(white);
+        String lineScore = line.isEmpty() || !show.scores() ? null : score(best, white);
+        if (symbol == 0 && evaluation == 0 && comment == null && score == null && line.isEmpty()) {
+            return null;
+        }
+        return new Note(ply, symbol, evaluation, comment, line, intro, lineEvaluation, lineScore, score);
+    }
+
+    /** An evaluation in numbers as White sees it, whoever's it is: "+0.35", "-1.20", "#3" (White mates in 3), "#-2". */
+    private static String score(Eval eval, boolean white) {
+        int sign = white ? 1 : -1;
+        if (eval.mateFor != 0) {
+            return eval.mate == 0 ? "#" : "#" + sign * eval.mateFor * eval.mate;
+        }
+        return String.format(java.util.Locale.ROOT, "%+.2f", sign * eval.cp / 100.0);
     }
 
     /** A move that gives something away: its mark, what it loses in words, and the better move as a variation. */
@@ -414,9 +484,16 @@ public final class Annotator {
             if (note.evaluation() != 0) {
                 tree.addNag(node, note.evaluation());
             }
-            // a note that is there already, from an earlier run, is not written twice
-            if (note.comment() != null && (node.comment() == null || !node.comment().contains(note.comment()))) {
-                tree.setComments(node, node.commentBefore(), join(node.comment(), note.comment()));
+            // a note that is there already, from an earlier run, is not written twice; an evaluation of an earlier run gives way
+            String text = note.score() == null ? node.comment() : withoutScore(node.comment());
+            if (note.comment() != null && (text == null || !text.contains(note.comment()))) {
+                text = join(text, note.comment());
+            }
+            if (note.score() != null) {
+                text = text == null ? note.score() : note.score() + " " + text;
+            }
+            if (!java.util.Objects.equals(text, node.comment())) {
+                tree.setComments(node, node.commentBefore(), text);
             }
             MoveNode at = node.parent(), first = null;
             for (int move : note.line()) {
@@ -432,6 +509,10 @@ public final class Annotator {
                 if (note.lineEvaluation() != 0) {
                     tree.addNag(at, note.lineEvaluation());
                 }
+                if (note.lineScore() != null) {
+                    String rest = withoutScore(at.comment());
+                    tree.setComments(at, at.commentBefore(), rest == null ? note.lineScore() : note.lineScore() + " " + rest);
+                }
             }
         }
         MoveNode last = nodes.get(nodes.size() - 1);
@@ -443,6 +524,15 @@ public final class Annotator {
             kept = kept.substring(0, earlier).trim();
         }
         tree.setComments(last, last.commentBefore(), join(kept, result.summary()));
+    }
+
+    /** A comment without the evaluation in numbers it begins with, as an earlier run wrote it; null if nothing else is in it. */
+    private static String withoutScore(String comment) {
+        if (comment == null) {
+            return null;
+        }
+        String rest = comment.replaceFirst("^\\s*(?:[+-]\\d+\\.\\d\\d|#-?\\d*)(?:\\s+|$)", "");
+        return rest.isBlank() ? null : rest;
     }
 
     private static String join(String a, String b) {

@@ -373,6 +373,22 @@ class ChessDatabaseTest {
             assertEquals(List.of(0, 2, 3, 4), ids(db.allGames()));
             assertEquals(List.of(2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
             assertEquals("Karpov, Anatoly", before.get(1).white(), "an older list can still show the deleted row");
+
+            // a deleted game is only marked: it is listed among the deleted and comes back as it was
+            assertTrue(db.isDeleted(1));
+            assertEquals(List.of(1), ids(db.deletedGames()));
+            db.restoreGames(new int[] {1, 1, 0});
+            assertFalse(db.isDeleted(1));
+            assertEquals(5, db.gameCount());
+            assertEquals(List.of(0, 1, 2, 3, 4), ids(db.allGames()));
+            assertEquals(List.of(1, 2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))), "found by position again");
+            assertTrue(db.deletedGames().isEmpty());
+            assertEquals(db.info(1).plyCount(), db.storedLine(1).moves().length);
+            assertEquals(null, db.storedLine(1).startFen());
+            db.deleteGames(new int[] {1, 3, 1});
+            assertEquals(3, db.gameCount());
+            db.restoreGames(new int[] {3});
+            assertEquals(List.of(1), ids(db.deletedGames()));
         }
         try (ChessDatabase db = ChessDatabase.open(dir)) {
             assertEquals(4, db.gameCount());
@@ -381,7 +397,64 @@ class ChessDatabaseTest {
             assertEquals(List.of(2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
             assertEquals(List.of("Kasparov, Garry", "kasparov, Garry"), db.playerNames("kasp", 10));
             assertEquals(1, db.playerNames("", 1).size());
+            db.restoreGames(new int[] {1}); // a game deleted in an earlier session
         }
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals(5, db.gameCount());
+            assertEquals(List.of(1, 2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+        }
+    }
+
+    @Test
+    void compactingTakesTheDeletedGamesOutForGood(@TempDir Path tmp) throws Exception {
+        Path dir = tmp.resolve("pack.tby");
+        String[] pgns = new String[6];
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            for (int i = 0; i < 6; i++) {
+                db.addGame("[White \"Player " + i + "\"]\n[Black \"Other\"]\n[Round \"3." + i + "\"]\n\n1. e4 c5 2. Nf3 {note " + i + "} "
+                        + (i % 2 == 0 ? "d6 (2... e6 3. d4) 3. d4" : "Nc6") + " *\n");
+            }
+            db.replaceGame(4, "[White \"Player 4\"]\n[Black \"Renamed\"]\n\n1. d4 d5 2. c4 e6 1/2-1/2\n"); // its old moves stay behind
+            db.deleteGames(new int[] {1, 3});
+            for (int i = 0; i < 6; i++) {
+                pgns[i] = db.game(i).pgn();
+            }
+        }
+        java.util.List<String> said = new java.util.ArrayList<>();
+        ChessDatabase.Compacted c = ChessDatabase.compact(dir, new ChessDatabase.CompactListener() {
+            @Override
+            public void gamesCopied(int done, int of) {
+                said.add(done + "/" + of);
+            }
+
+            @Override
+            public void indexingPositions() {
+                said.add("index");
+            }
+        });
+        assertEquals(4, c.games());
+        assertEquals(2, c.removed());
+        assertTrue(c.bytesAfter() < c.bytesBefore(), c.bytesBefore() + " -> " + c.bytesAfter());
+        assertEquals(List.of(0, -1, 1, -1, 2, 3), java.util.Arrays.stream(c.newIds()).boxed().toList());
+        assertEquals(List.of("0/6", "6/6", "index"), said);
+        try (java.util.stream.Stream<Path> beside = java.nio.file.Files.list(tmp)) {
+            assertEquals(List.of(dir), beside.toList(), "nothing is left beside the database");
+        }
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            assertEquals(4, db.gameCount());
+            assertTrue(db.deletedGames().isEmpty());
+            assertEquals(List.of(0, 1, 2, 3), ids(db.allGames()));
+            int[] before = {0, 2, 4, 5};
+            for (int id = 0; id < 4; id++) {
+                assertEquals(pgns[before[id]], db.game(id).pgn(), "game " + id + " is the game it was");
+            }
+            assertEquals(List.of(0, 1, 3), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
+            assertEquals(List.of(2), ids(db.find(GameFilter.all().black("Renamed"))));
+            assertEquals(List.of(), db.playerNames("Player 1", 5), "a name no game uses is gone");
+            assertEquals(4, db.addGame("1. e4 *"), "and the database goes on as any other");
+        }
+        // what is no database is left alone
+        assertThrows(java.nio.file.NoSuchFileException.class, () -> ChessDatabase.compact(tmp.resolve("none.tby"), new ChessDatabase.CompactListener() {}));
     }
 
     private static final String ANNOTATED = """

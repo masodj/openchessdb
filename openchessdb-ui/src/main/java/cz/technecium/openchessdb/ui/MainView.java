@@ -14,6 +14,7 @@ import cz.technecium.openchessdb.db.GameFilter;
 import cz.technecium.openchessdb.db.ImportListener;
 import cz.technecium.openchessdb.db.ImportResult;
 import cz.technecium.openchessdb.db.InvalidGameException;
+import cz.technecium.openchessdb.analysis.Duplicates;
 import cz.technecium.openchessdb.analysis.Annotator;
 import cz.technecium.openchessdb.engine.EngineConfig;
 import cz.technecium.openchessdb.engine.EngineList;
@@ -496,11 +497,10 @@ public final class MainView extends JPanel {
                 .button(t("action.position"), Ribbon.Glyph.SEARCH, t("action.position.tip", key), this::searchPosition);
         home.group(t("group.board"))
                 .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), this::flipBoard);
+        // the engine at hand where most of the work is done; all that is done with engines is on the Analysis tab
         home.group(t("group.engine"))
-                .button(t("action.kibitzer"), Ribbon.Glyph.ENGINE, t("action.kibitzer.tip"), this::addKibitzer)
                 .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
-                        this::toggleKibitzers)
-                .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), this::manageEngines);
+                        this::toggleKibitzers);
         Ribbon.Tab annotate = ribbon.tab(t("ribbon.annotate"));
         annotate.group(t("group.text"))
                 .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), () -> editComment(current))
@@ -522,9 +522,21 @@ public final class MainView extends JPanel {
         annotate.group(t("group.variation"))
                 .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), () -> promote(current))
                 .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), () -> deleteMove(current));
-        annotate.group(t("group.analysis"))
-                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), this::annotateGame)
+        Ribbon.Tab analysis = ribbon.tab(t("ribbon.analysis"));
+        analysis.group(t("group.engine"))
+                .button(t("action.kibitzer"), Ribbon.Glyph.ENGINE, t("action.kibitzer.tip"), this::addKibitzer)
+                .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
+                        this::toggleKibitzers)
+                .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), this::manageEngines);
+        analysis.group(t("group.game"))
+                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), this::annotateGame);
+        analysis.group(t("group.player"))
                 .button(t("action.profile"), Ribbon.Glyph.PROFILE, t("action.profile.tip"), this::playerProfile);
+        Ribbon.Tab maintenance = ribbon.tab(t("ribbon.maintenance"));
+        maintenance.group(t("group.database"))
+                .button(t("action.duplicates"), Ribbon.Glyph.DUPLICATES, t("action.duplicates.tip"), this::findDuplicates)
+                .button(t("action.deleted"), Ribbon.Glyph.RESTORE, t("action.deleted.tip"), this::showDeleted)
+                .button(t("action.compact"), Ribbon.Glyph.COMPACT, t("action.compact.tip"), this::compactDatabase);
         // a tab of its own: the Home tab has no room left for it in a window of ordinary width
         Ribbon.Tab settings = ribbon.tab(t("ribbon.settings"));
         settings.group(t("group.appearance"))
@@ -1318,6 +1330,26 @@ public final class MainView extends JPanel {
         javax.swing.JCheckBox white = new javax.swing.JCheckBox(t("annotate.white"), true);
         javax.swing.JCheckBox black = new javax.swing.JCheckBox(t("annotate.black"), true);
         javax.swing.JCheckBox clear = new javax.swing.JCheckBox(t("annotate.clear"));
+        // what of the engine's findings goes into the game; remembered from the last time
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/technecium/openchessdb");
+        Annotator.Show usual = Annotator.Show.USUAL, last = usual;
+        try {
+            int lines = prefs.getInt("annotate.lines", usual.lines().ordinal());
+            last = new Annotator.Show(prefs.getBoolean("annotate.symbols", usual.symbols()), prefs.getBoolean("annotate.words", usual.words()),
+                    prefs.getBoolean("annotate.scores", usual.scores()),
+                    Annotator.Lines.values()[lines >= 0 && lines < Annotator.Lines.values().length ? lines : usual.lines().ordinal()]);
+        } catch (RuntimeException e) {
+            // as usual then
+        }
+        javax.swing.JCheckBox symbols = new javax.swing.JCheckBox(t("annotate.symbols"), last.symbols());
+        javax.swing.JCheckBox words = new javax.swing.JCheckBox(t("annotate.words"), last.words());
+        javax.swing.JCheckBox scores = new javax.swing.JCheckBox(t("annotate.scores"), last.scores());
+        JComboBox<String> lines = new JComboBox<>(new String[] {t("annotate.lines.none"), t("annotate.lines.mistakes"), t("annotate.lines.every")});
+        lines.setSelectedIndex(last.lines().ordinal());
+        JPanel variations = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        variations.add(new JLabel(t("annotate.lines")));
+        variations.add(lines);
+        JLabel write = new JLabel(t("annotate.show"));
         int positions = Annotator.mainLine(tree).boards().size();
         JLabel takes = new JLabel(" ");
         Runnable estimate = () -> takes.setText(t("annotate.takes", Math.max(1, Math.round(positions * (Double) seconds.getValue() / 60))));
@@ -1331,7 +1363,8 @@ public final class MainView extends JPanel {
         which.add(engine);
         JPanel p = new JPanel();
         p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
-        for (javax.swing.JComponent c : new javax.swing.JComponent[] {which, time, takes, white, black, clear}) {
+        for (javax.swing.JComponent c : new javax.swing.JComponent[] {which, time, takes, white, black, write, symbols, words, scores,
+                variations, clear}) {
             c.setAlignmentX(Component.LEFT_ALIGNMENT);
             p.add(c);
             p.add(javax.swing.Box.createVerticalStrut(6));
@@ -1342,8 +1375,14 @@ public final class MainView extends JPanel {
         }
         EngineConfig config = (EngineConfig) engine.getSelectedItem();
         double perMove = (Double) seconds.getValue();
+        Annotator.Show show = new Annotator.Show(symbols.isSelected(), words.isSelected(), scores.isSelected(),
+                Annotator.Lines.values()[lines.getSelectedIndex()]);
         try {
-            java.util.prefs.Preferences.userRoot().node("cz/technecium/openchessdb").putDouble("annotate.seconds", perMove);
+            prefs.putDouble("annotate.seconds", perMove);
+            prefs.putBoolean("annotate.symbols", show.symbols());
+            prefs.putBoolean("annotate.words", show.words());
+            prefs.putBoolean("annotate.scores", show.scores());
+            prefs.putInt("annotate.lines", show.lines().ordinal());
         } catch (RuntimeException e) {
             // asked again next time
         }
@@ -1371,7 +1410,7 @@ public final class MainView extends JPanel {
             Object result;
             try {
                 result = annotations(line, List.of(config.path()), config.threads(), config.hashMb(), Math.round(perMove * 1000),
-                        white.isSelected(), black.isSelected(), (done, of) -> SwingUtilities.invokeLater(() -> {
+                        white.isSelected(), black.isSelected(), show, (done, of) -> SwingUtilities.invokeLater(() -> {
                             bar.setValue(done);
                             state.setText(t("annotate.progress", done, of));
                         }));
@@ -1460,16 +1499,326 @@ public final class MainView extends JPanel {
             return; // the database was closed while its profile was showing
         }
         try {
-            cz.technecium.openchessdb.db.GameList games = tab.db.games(ids);
+            showGames(tab, tab.db.games(ids), "profile.shown");
+        } catch (IOException | RuntimeException e) {
+            error(t("error.list"), e);
+        }
+    }
+
+    /** Lists just these games in the tab, and says so in the status line with the text of the key. */
+    private void showGames(DatabaseTab tab, cz.technecium.openchessdb.db.GameList games, String said) {
+        {
             // the list shows these games now, not what was searched for: a position searched before is not jumped to,
             // and the mark of a filter offers the way back to all games
             tab.searchedPosition = null;
             tab.games.setPositionSearchActive(false);
             tab.games.setFilterActive(true);
             tab.games.setGames(games);
-            status.setText(t("profile.shown", games.size()));
+            status.setText(switch (said) {
+                case "duplicates.shown" -> t("duplicates.shown", games.size());
+                case "deleted.shown" -> t("deleted.shown", games.size());
+                default -> t("profile.shown", games.size());
+            });
+        }
+    }
+
+    // --- maintenance of the database ---
+
+    /**
+     * Writes the database in front anew without its deleted games, after a warning that this cannot
+     * be taken back. The database is closed for it and opened again when it is done.
+     */
+    private void compactDatabase() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("compact.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (downloads.containsKey(tab)) {
+            JOptionPane.showMessageDialog(window(), t("compact.busy"), t("compact.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int deleted, games = tab.db.gameCount();
+        try {
+            deleted = tab.db.deletedGames().size();
+        } catch (IOException | RuntimeException e) {
+            error(t("error.compact"), e);
+            return;
+        }
+        Object[] choices = {t("compact.go"), t("compact.cancel")};
+        if (JOptionPane.showOptionDialog(window(), t("compact.ask", tab.name(), deleted), t("compact.title"), JOptionPane.DEFAULT_OPTION,
+                JOptionPane.WARNING_MESSAGE, null, choices, choices[1]) != 0) {
+            return;
+        }
+        if (tab == gameTab && !confirmLeavingGame()) {
+            return;
+        }
+        int editorsGame = tab == gameTab ? gameId : -1;
+        Path path = tab.path();
+        java.awt.Point window = tab.detached && tab.window != null ? tab.window.getLocation() : null;
+        close(tab);
+
+        JDialog progress = new JDialog(window(), t("compact.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel label = new JLabel(t("compact.progress", 0, games + deleted));
+        JProgressBar bar = new JProgressBar(0, Math.max(1, games + deleted));
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+        p.add(label, BorderLayout.NORTH);
+        p.add(bar, BorderLayout.CENTER);
+        progress.setContentPane(p);
+        progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        progress.pack();
+        progress.setSize(Math.max(420, progress.getWidth()), progress.getHeight());
+        progress.setLocationRelativeTo(window());
+        SwingWorker<ChessDatabase.Compacted, Integer> worker = new SwingWorker<>() {
+            @Override
+            protected ChessDatabase.Compacted doInBackground() throws IOException {
+                return ChessDatabase.compact(path, new ChessDatabase.CompactListener() {
+                    @Override
+                    public void gamesCopied(int done, int of) {
+                        publish(done);
+                    }
+
+                    @Override
+                    public void indexingPositions() {
+                        publish(-1);
+                    }
+                });
+            }
+
+            @Override
+            protected void process(List<Integer> copied) {
+                int n = copied.get(copied.size() - 1);
+                if (n < 0) {
+                    bar.setIndeterminate(true);
+                    label.setText(t("compact.indexing"));
+                } else {
+                    bar.setValue(n);
+                    label.setText(t("compact.progress", n, games + deleted));
+                }
+            }
+
+            @Override
+            protected void done() {
+                progress.dispose();
+                ChessDatabase.Compacted compacted = null;
+                try {
+                    compacted = get();
+                } catch (Exception e) {
+                    error(t("error.compact"), e.getCause() != null ? e.getCause() : e);
+                }
+                compacted(path, compacted, editorsGame);
+                DatabaseTab again = active();
+                if (window != null && again != null && again.isAt(path) && !again.detached) {
+                    detach(again, window); // it had a window of its own: there it is again
+                }
+            }
+        };
+        worker.execute();
+        progress.setVisible(true);
+    }
+
+    /**
+     * Opens a database again after its compaction, and the game that was in the editor with it.
+     *
+     * @param compacted   what the compaction did, or null if it failed and the database is as it was
+     * @param editorsGame the id the game in the editor had in the database before, -1 if it was not of this database
+     */
+    void compacted(Path path, ChessDatabase.Compacted compacted, int editorsGame) {
+        openDatabase(path);
+        DatabaseTab tab = active();
+        if (tab == null || !tab.isAt(path)) {
+            return; // it did not open: that was said already
+        }
+        int id = editorsGame < 0 || compacted != null && editorsGame >= compacted.newIds().length ? -1
+                : compacted == null ? editorsGame : compacted.newIds()[editorsGame];
+        if (id >= 0) {
+            openGame(id);
+        }
+        if (compacted != null) {
+            LOG.info("Compacted {}: {} deleted games removed, {} -> {} bytes", path, compacted.removed(), compacted.bytesBefore(), compacted.bytesAfter());
+            status.setText(t("compact.done", compacted.removed(), compacted.bytesBefore() / 1048576.0, compacted.bytesAfter() / 1048576.0));
+        }
+    }
+
+    /** Lists the deleted games of the database in front; the list's menu brings them back. */
+    void showDeleted() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("action.deleted"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        try {
+            cz.technecium.openchessdb.db.GameList deleted = tab.db.deletedGames();
+            if (deleted.isEmpty()) {
+                JOptionPane.showMessageDialog(window(), t("deleted.none"), t("action.deleted"), JOptionPane.INFORMATION_MESSAGE);
+                return;
+            }
+            showGames(tab, deleted, "deleted.shown");
         } catch (IOException | RuntimeException e) {
             error(t("error.list"), e);
+        }
+    }
+
+    /** Brings back the deleted games among those selected in the list. */
+    void restoreGames() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            return;
+        }
+        try {
+            List<Integer> deleted = new ArrayList<>();
+            for (int id : tab.games.selectedGames()) {
+                if (tab.db.isDeleted(id)) {
+                    deleted.add(id);
+                }
+            }
+            int[] ids = deleted.stream().mapToInt(Integer::intValue).toArray();
+            if (ids.length <= 256) {
+                tab.db.restoreGames(ids);
+                restored(tab, ids.length, null);
+                return;
+            }
+            // many: the index of positions is built anew, which takes its time in a large database
+            JDialog progress = new JDialog(window(), t("action.deleted"), Dialog.ModalityType.APPLICATION_MODAL);
+            JProgressBar bar = new JProgressBar();
+            bar.setIndeterminate(true);
+            JPanel p = new JPanel(new BorderLayout(0, 10));
+            p.setBorder(BorderFactory.createEmptyBorder(16, 20, 16, 20));
+            p.add(new JLabel(t("restore.progress", ids.length)), BorderLayout.NORTH);
+            p.add(bar, BorderLayout.CENTER);
+            progress.setContentPane(p);
+            progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+            progress.pack();
+            progress.setSize(Math.max(420, progress.getWidth()), progress.getHeight());
+            progress.setLocationRelativeTo(window());
+            SwingWorker<Void, Void> worker = new SwingWorker<>() {
+                @Override
+                protected Void doInBackground() throws IOException {
+                    tab.db.restoreGames(ids);
+                    return null;
+                }
+
+                @Override
+                protected void done() {
+                    progress.dispose();
+                    Exception failed = null;
+                    try {
+                        get();
+                    } catch (Exception e) {
+                        failed = e.getCause() instanceof Exception cause ? cause : e;
+                    }
+                    restored(tab, ids.length, failed);
+                }
+            };
+            worker.execute();
+            progress.setVisible(true);
+        } catch (IOException | RuntimeException e) {
+            restored(tab, 0, e);
+        }
+    }
+
+    private void restored(DatabaseTab tab, int games, Exception failed) {
+        if (!open.contains(tab)) {
+            return;
+        }
+        reloadList(tab);
+        if (failed != null) {
+            error(t("error.restore"), failed);
+        } else {
+            LOG.info("Restored {} deleted games of {}", games, tab.path());
+            status.setText(t("restore.done", games));
+        }
+    }
+
+    /** Looks for the games that are in the database in front more than once, and offers to list or delete the copies. */
+    private void findDuplicates() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("duplicates.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        javax.swing.JCheckBox beginnings = new javax.swing.JCheckBox(t("duplicates.beginnings"), true);
+        if (JOptionPane.showConfirmDialog(window(), new Object[] {t("duplicates.ask", tab.db.gameCount()), beginnings},
+                t("duplicates.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        int games = tab.db.gameCount();
+        JDialog progress = new JDialog(window(), t("duplicates.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel label = new JLabel(t("duplicates.progress", 0, games));
+        JProgressBar bar = new JProgressBar(0, Math.max(1, games));
+        JButton cancel = new JButton(t("duplicates.cancel"));
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        cancel.addActionListener(e -> stopped.set(true));
+        JPanel south = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        south.add(cancel);
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setBorder(BorderFactory.createEmptyBorder(16, 20, 14, 20));
+        p.add(label, BorderLayout.NORTH);
+        p.add(bar, BorderLayout.CENTER);
+        p.add(south, BorderLayout.SOUTH);
+        progress.setContentPane(p);
+        progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        progress.pack();
+        progress.setSize(Math.max(420, progress.getWidth()), progress.getHeight());
+        progress.setLocationRelativeTo(window());
+        boolean shorter = beginnings.isSelected();
+        SwingWorker<Duplicates.Found, Integer> worker = new SwingWorker<>() {
+            @Override
+            protected Duplicates.Found doInBackground() throws IOException {
+                return Duplicates.find(tab.db, null, shorter, (done, of) -> publish(done), stopped::get);
+            }
+
+            @Override
+            protected void process(List<Integer> examined) {
+                int n = examined.get(examined.size() - 1);
+                bar.setValue(n);
+                label.setText(t("duplicates.progress", n, games));
+            }
+
+            @Override
+            protected void done() {
+                progress.dispose();
+                try {
+                    duplicatesFound(tab, get());
+                } catch (Exception e) {
+                    error(t("error.duplicates"), e.getCause() != null ? e.getCause() : e);
+                }
+            }
+        };
+        worker.execute();
+        progress.setVisible(true);
+    }
+
+    /** Says what the search for copies found, and lists or deletes them as the user chooses. */
+    private void duplicatesFound(DatabaseTab tab, Duplicates.Found found) {
+        if (!open.contains(tab)) {
+            return;
+        }
+        LOG.info("Duplicates in {}: {} copies of {} games, {} games examined", tab.path(), found.count(), found.groups().size(), found.examined());
+        String stopped = found.complete() ? "" : "\n" + t("duplicates.stopped");
+        if (found.groups().isEmpty()) {
+            JOptionPane.showMessageDialog(window(), t("duplicates.none", found.examined()) + stopped, t("duplicates.title"),
+                    JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Object[] choices = {t("duplicates.show"), t("duplicates.delete"), t("duplicates.close")};
+        int choice = JOptionPane.showOptionDialog(window(), t("duplicates.found", found.count(), found.groups().size(), found.examined()) + stopped,
+                t("duplicates.title"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
+        try {
+            if (choice == 0) {
+                showGames(tab, tab.db.games(found.all()), "duplicates.shown");
+            } else if (choice == 1) {
+                int[] copies = found.duplicates();
+                // the game in the editor may be one of them: what was done to it since it was saved is not thrown away unasked
+                if (tab == gameTab && java.util.Arrays.stream(copies).anyMatch(id -> id == gameId) && !confirmLeavingGame()) {
+                    return;
+                }
+                deleteGames(tab, copies);
+            }
+        } catch (IOException | RuntimeException e) {
+            error(t("error.gameDelete"), e);
+            reloadList(tab);
         }
     }
 
@@ -1489,11 +1838,11 @@ public final class MainView extends JPanel {
      * @param millis  how long the engine looks at each position
      */
     static Annotator.Result annotations(Annotator.Line line, List<String> command, int threads, int hashMb, long millis,
-            boolean white, boolean black, Annotator.Progress progress) throws IOException, InterruptedException {
+            boolean white, boolean black, Annotator.Show show, Annotator.Progress progress) throws IOException, InterruptedException {
         try (cz.technecium.openchessdb.analysis.EngineEvaluator evaluator =
                 cz.technecium.openchessdb.analysis.EngineEvaluator.start(command, threads, hashMb, millis)) {
             return Annotator.comment(line, Annotator.evaluate(line, evaluator, progress),
-                    new Annotator.Options(white, black, evaluator.name(), millis / 1000.0));
+                    new Annotator.Options(white, black, evaluator.name(), millis / 1000.0, show));
         }
     }
 
@@ -1696,7 +2045,8 @@ public final class MainView extends JPanel {
         }
         try {
             String pgn = tree.toPgn();
-            gameId = gameId < 0 ? target.db.addGame(pgn) : target.db.replaceGame(gameId, pgn);
+            // a deleted game opened from a list of the deleted stays deleted: what is saved is a game of its own
+            gameId = gameId < 0 || target.db.isDeleted(gameId) ? target.db.addGame(pgn) : target.db.replaceGame(gameId, pgn);
             gameTab = target;
             dirty = false;
             savedStep = last.number();
@@ -1739,9 +2089,9 @@ public final class MainView extends JPanel {
     void deleteGames(DatabaseTab from, int[] ids) throws IOException {
         boolean editorsGame = false;
         for (int id : ids) {
-            from.db.deleteGame(id);
             editorsGame |= from == gameTab && id == gameId;
         }
+        from.db.deleteGames(ids);
         LOG.info("Deleted {} games from {}", ids.length, from.path());
         if (editorsGame) {
             setGame(GameTree.newGame(), -1, null);
@@ -2063,6 +2413,13 @@ public final class MainView extends JPanel {
         tab.games.onPrint(() -> print(true));
         tab.games.onProfile(this::playerProfile);
         tab.games.onDelete(this::deleteGame);
+        tab.games.onRestore(this::restoreGames, id -> {
+            try {
+                return tab.db.isDeleted(id);
+            } catch (IOException | RuntimeException e) {
+                return false;
+            }
+        });
         open.add(tab);
         LOG.info("Opened database {} with {} games", tab.path(), tab.db.gameCount());
         databases.addTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString());
@@ -2558,6 +2915,9 @@ public final class MainView extends JPanel {
         }
     }
 
+    /** What the last export wrote of the games; offered again at the next. */
+    private boolean exportComments = true, exportVariations = true;
+
     /** Writes the games selected in the list - without a selection, all games listed - into a PGN file the user names. */
     private void exportPgn() {
         DatabaseTab tab = active();
@@ -2575,9 +2935,23 @@ public final class MainView extends JPanel {
         String name = tab.name().replaceFirst("\\." + ChessDatabase.FILE_EXTENSION + "$", "");
         chooser.setFileFilter(PGN_FILES);
         chooser.setSelectedFile(new File(name + ".pgn"));
+        // what of the games is written: all, the bare moves, or the moves with the comments or the variations only
+        javax.swing.JCheckBox comments = new javax.swing.JCheckBox(t("export.comments"), exportComments);
+        javax.swing.JCheckBox variations = new javax.swing.JCheckBox(t("export.variations"), exportVariations);
+        JPanel what = new JPanel();
+        what.setLayout(new javax.swing.BoxLayout(what, javax.swing.BoxLayout.Y_AXIS));
+        what.setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 0));
+        what.add(new JLabel(t("export.what")));
+        what.add(javax.swing.Box.createVerticalStrut(6));
+        what.add(comments);
+        what.add(variations);
+        chooser.setAccessory(what);
         if (chooser.showSaveDialog(window()) != JFileChooser.APPROVE_OPTION) {
             return;
         }
+        exportComments = comments.isSelected();
+        exportVariations = variations.isSelected();
+        boolean withComments = exportComments, withVariations = exportVariations;
         Path chosen = chooser.getSelectedFile().toPath();
         Path file = chosen.getFileName().toString().contains(".") ? chosen : chosen.resolveSibling(chosen.getFileName() + ".pgn");
         if (Files.exists(file) && JOptionPane.showConfirmDialog(window(), t("export.overwrite", file.getFileName().toString()),
@@ -2600,7 +2974,7 @@ public final class MainView extends JPanel {
         SwingWorker<Void, Integer> worker = new SwingWorker<>() {
             @Override
             protected Void doInBackground() throws IOException {
-                writePgn(tab, ids, file, this::publish);
+                writePgn(tab, ids, file, withComments, withVariations, this::publish);
                 return null;
             }
 
@@ -2645,10 +3019,32 @@ public final class MainView extends JPanel {
     }
 
     /** Writes the games as PGN in UTF-8, replacing the file; reports the number written so far now and then. */
-    static void writePgn(DatabaseTab tab, int[] ids, Path file, java.util.function.IntConsumer written) throws IOException {
+    static void writePgn(DatabaseTab tab, int[] ids, Path file, boolean comments, boolean variations,
+            java.util.function.IntConsumer written) throws IOException {
         try (java.io.BufferedWriter out = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             for (int i = 0; i < ids.length; i++) {
-                out.write(tab.db.game(ids[i]).pgn().strip());
+                Game game = tab.db.game(ids[i]);
+                String pgn;
+                if (comments && variations) {
+                    pgn = game.pgn(); // as it is in the database
+                } else {
+                    try {
+                        GameTree bare = GameTree.of(game);
+                        if (!comments && !variations) {
+                            bare.strip();
+                        } else if (!comments) {
+                            bare.clearComments();
+                        } else {
+                            bare.removeVariations();
+                        }
+                        pgn = bare.toPgn();
+                    } catch (RuntimeException e) {
+                        // a game the editor cannot take apart is better written whole than not at all
+                        LOG.warn("Game {} of {} is exported as it is", ids[i] + 1, tab.path(), e);
+                        pgn = game.pgn();
+                    }
+                }
+                out.write(pgn.strip());
                 out.write("\n\n");
                 if ((i + 1) % 500 == 0 || i + 1 == ids.length) {
                     written.accept(i + 1);

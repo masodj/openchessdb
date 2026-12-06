@@ -281,6 +281,15 @@ public final class GameTree {
         }
     }
 
+    /** Takes out of the game all variations; the main line stays as it is, with its comments and symbols. */
+    public void removeVariations() {
+        for (MoveNode n = root; n != null; n = n.next()) {
+            while (n.children.size() > 1) {
+                n.children.remove(1);
+            }
+        }
+    }
+
     /** Takes out of the game all comments, symbols and variations: the bare main line is left, and the diagrams asked for. */
     public void strip() {
         for (MoveNode n = root; n != null; n = n.next()) {

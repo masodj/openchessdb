@@ -9,6 +9,7 @@ import java.awt.BorderLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
@@ -67,6 +68,10 @@ public final class GameListPanel extends JPanel {
     private Runnable onPrint = () -> {};
     private Runnable onProfile = () -> {};
     private Runnable onDelete = () -> {};
+    private Runnable onRestore = () -> {};
+    /** Says whether a game of the list is a deleted one. */
+    private java.util.function.IntPredicate deleted = id -> false;
+    private final javax.swing.JMenuItem restore = new javax.swing.JMenuItem(t("list.restore"));
     /** The part of the menu that copies the selected games straight into another open database. */
     private final javax.swing.JMenu copyTo = new javax.swing.JMenu(t("list.copyTo"));
     private java.util.function.Supplier<java.util.Map<String, Runnable>> copyTargets = java.util.Map::of;
@@ -88,6 +93,7 @@ public final class GameListPanel extends JPanel {
             @Override
             public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
                 fillCopyTo();
+                restore.setVisible(Arrays.stream(selectedGames()).anyMatch(deleted)); // only where there is something to restore
             }
 
             @Override
@@ -102,6 +108,8 @@ public final class GameListPanel extends JPanel {
         menu.add(t("list.profile")).addActionListener(e -> onProfile.run());
         menu.addSeparator();
         menu.add(t("list.delete")).addActionListener(e -> onDelete.run());
+        restore.addActionListener(e -> onRestore.run());
+        menu.add(restore);
         // Delete - and Backspace, which is what the key is on a Mac keyboard - deletes the selected games
         for (int key : new int[] {java.awt.event.KeyEvent.VK_DELETE, java.awt.event.KeyEvent.VK_BACK_SPACE}) {
             table.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).put(javax.swing.KeyStroke.getKeyStroke(key, 0), "deleteGames");
@@ -310,6 +318,15 @@ public final class GameListPanel extends JPanel {
     /** Called when the user asks to delete the selected games (the Delete key or the list's menu). */
     public void onDelete(Runnable handler) {
         this.onDelete = handler;
+    }
+
+    /**
+     * Called when the user asks to bring the selected deleted games back (the list's menu). The
+     * menu offers that only if {@code deleted} says of a selected game that it is deleted.
+     */
+    public void onRestore(Runnable handler, java.util.function.IntPredicate deleted) {
+        this.onRestore = handler;
+        this.deleted = deleted;
     }
 
     /** Called when the user asks to export the selected games to a PGN file (the list's menu). */

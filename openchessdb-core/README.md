@@ -25,7 +25,7 @@ This runs the tests and produces `target/openchessdb-core-1.1.1.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.technecium:openchessdb-core:1.5.1`.
+Maven coordinates: `cz.technecium:openchessdb-core:1.6.0`.
 
 Everything an application needs is in the package `cz.technecium.openchessdb.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `util`) are internals.
