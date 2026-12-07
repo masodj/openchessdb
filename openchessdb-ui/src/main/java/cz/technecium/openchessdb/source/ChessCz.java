@@ -51,6 +51,14 @@ public final class ChessCz {
      */
     public record Overview(String season, List<Competition> national, List<Region> regions) {}
 
+    /**
+     * One season of a league that is played every year.
+     *
+     * @param year the year the season started in
+     * @param id   the competition that the league was in that season
+     */
+    public record Season(String year, String id) {}
+
     /** @param seasons the years the seasons on offer started in, newest first */
     public record RegionPage(List<String> seasons, List<Competition> competitions) {}
 
@@ -59,6 +67,9 @@ public final class ChessCz {
     private static final Pattern REGION = Pattern.compile("/souteze/kraj-(\\d+)/rocnik-(\\d{4})/?$");
     private static final Pattern REGION_COMPETITION = Pattern.compile(
             "<h2[^>]*>((?:(?!<h2\\b).)*?)</h2>\\s*<a\\b[^>]*?href=\"[^\"]*/soutez/(\\d+)/?\"", Pattern.DOTALL);
+    private static final Pattern LEAGUE_SEASON = Pattern.compile("(\\d{4})/\\d{4}$");
+    /** The heading over the seasons of a competition ("Sezóny"), and the next heading after it. */
+    private static final Pattern SEASONS_HEADING = Pattern.compile("<h\\d[^>]*>\\s*Sez[^<]*</h\\d>"), NEXT_HEADING = Pattern.compile("<h\\d\\b");
     private static final Pattern SEASON = Pattern.compile("/souteze/kraj-\\d+/rocnik-(\\d{4})/");
     private static final Pattern HEADING = Pattern.compile("<h1[^>]*>(.*?)</h1>", Pattern.DOTALL);
     private static final Pattern ENTITY = Pattern.compile("&(#\\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);");
@@ -73,6 +84,14 @@ public final class ChessCz {
     /** Reads the leagues of the current season and the regions. */
     public static Overview overview(String version) throws IOException {
         return parseOverview(page(site + "/souteze/vyber-kraje/", version));
+    }
+
+    /**
+     * Reads the seasons a league was played in, newest first, from the page of one of them: the
+     * federation's own leagues are not listed by season anywhere, but each names its earlier years.
+     */
+    public static List<Season> seasons(Competition league, String version) throws IOException {
+        return parseSeasons(page(site + "/soutez/" + league.id() + "/", version));
     }
 
     /** Reads the competitions of a region in the season that started in the year. */
@@ -100,6 +119,30 @@ public final class ChessCz {
             }
         }
         return new Overview(season, List.copyOf(national.values()), List.copyOf(regions.values()));
+    }
+
+    /**
+     * The links of a competition's page to the same competition in other years ("Ročník 2024/2025").
+     * Only those under the heading of the seasons count: a link elsewhere on the page that happens
+     * to end in two years may lead to another competition.
+     */
+    static List<Season> parseSeasons(String html) {
+        Map<String, Season> seasons = new java.util.TreeMap<>(java.util.Comparator.reverseOrder());
+        Matcher heading = SEASONS_HEADING.matcher(html);
+        if (!heading.find()) {
+            return List.of();
+        }
+        Matcher next = NEXT_HEADING.matcher(html);
+        String block = html.substring(heading.end(), next.find(heading.end()) ? next.start() : html.length());
+        Matcher link = LINK.matcher(block);
+        while (link.find()) {
+            Matcher c = COMPETITION.matcher(link.group(1));
+            Matcher year = LEAGUE_SEASON.matcher(text(link.group(2)));
+            if (c.find() && year.find()) {
+                seasons.putIfAbsent(year.group(1), new Season(year.group(1), c.group(1)));
+            }
+        }
+        return List.copyOf(seasons.values());
     }
 
     static RegionPage parseRegion(String html) {

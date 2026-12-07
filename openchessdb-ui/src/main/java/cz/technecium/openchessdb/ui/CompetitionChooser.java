@@ -36,6 +36,12 @@ final class CompetitionChooser {
     private final JLabel note = new JLabel(" ");
     private final JButton ok = new JButton(t("chooser.ok"));
     private ChessCz.Overview overview;
+    /** The seasons of the league chosen among the federation's own, which are listed for the current season only. */
+    private List<ChessCz.Season> leagueSeasons = List.of();
+    /** The seasons of the leagues asked about so far, by the league's id: a page is read once. */
+    private final java.util.Map<String, List<ChessCz.Season>> seasonsOfLeagues = new java.util.HashMap<>();
+    /** Waits for the choice of a league to rest, so that going through the list by keys asks the web once. */
+    private final javax.swing.Timer seasonsTimer = new javax.swing.Timer(350, e -> readLeagueSeasons());
     /** Set while the boxes are filled by the program, so that this is not taken for the user's choice. */
     private boolean filling;
     /** Counts the requests, so that an answer that comes after a newer request is dropped. */
@@ -44,8 +50,14 @@ final class CompetitionChooser {
 
     private CompetitionChooser(Window owner) {
         dialog = new JDialog(owner, t("chooser.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        seasonsTimer.setRepeats(false);
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.addListSelectionListener(e -> ok.setEnabled(list.getSelectedValue() != null));
+        list.addListSelectionListener(e -> {
+            ok.setEnabled(list.getSelectedValue() != null);
+            if (!e.getValueIsAdjusting()) {
+                showLeagueSeasons();
+            }
+        });
         list.addMouseListener(new java.awt.event.MouseAdapter() {
             @Override
             public void mouseClicked(java.awt.event.MouseEvent e) {
@@ -60,7 +72,8 @@ final class CompetitionChooser {
             }
         });
         season.addActionListener(e -> {
-            if (!filling) {
+            // of a league of the federation the season only says which year of it is taken
+            if (!filling && region.getSelectedItem() instanceof ChessCz.Region) {
                 showRegion(false);
             }
         });
@@ -152,11 +165,13 @@ final class CompetitionChooser {
         if (!(region.getSelectedItem() instanceof ChessCz.Region r)) {
             asked++; // an answer about a region that is still on its way is of no interest any more
             note.setText(" ");
+            leagueSeasons = List.of();
             setSeasons(List.of(overview.season()), overview.season());
             season.setEnabled(false);
             overview.national().forEach(model::addElement);
             return;
         }
+        leagueSeasons = List.of();
         String year = regionChanged || season.getSelectedItem() == null ? overview.season() : year((String) season.getSelectedItem());
         load(() -> ChessCz.region(r, year, AboutDialog.version()), page -> {
             setSeasons(page.seasons().contains(year) ? page.seasons() : List.of(year), year);
@@ -166,6 +181,79 @@ final class CompetitionChooser {
                 note.setText(t("chooser.none"));
             }
         });
+    }
+
+    /**
+     * Offers the seasons of the league picked among the federation's own. The web lists those
+     * leagues for the current season only, but the page of each names the years it was played in.
+     * The page is asked for once the choice has rested a moment, and once per league.
+     */
+    private void showLeagueSeasons() {
+        seasonsTimer.stop();
+        if (region.getSelectedItem() instanceof ChessCz.Region || overview == null) {
+            return;
+        }
+        leagueSeasons = List.of();
+        setSeasons(List.of(overview.season()), overview.season());
+        season.setEnabled(false);
+        ChessCz.Competition league = list.getSelectedValue();
+        if (league == null) {
+            return;
+        }
+        List<ChessCz.Season> known = seasonsOfLeagues.get(league.id());
+        if (known != null) {
+            offerSeasons(league, known);
+        } else {
+            seasonsTimer.restart();
+        }
+    }
+
+    /** Reads the seasons of the league that is picked now. A failure costs only the choice of season: the league can still be taken. */
+    private void readLeagueSeasons() {
+        ChessCz.Competition league = list.getSelectedValue();
+        if (region.getSelectedItem() instanceof ChessCz.Region || league == null) {
+            return;
+        }
+        int request = ++asked;
+        note.setText(t("chooser.loading"));
+        new SwingWorker<List<ChessCz.Season>, Void>() {
+            @Override
+            protected List<ChessCz.Season> doInBackground() throws Exception {
+                return ChessCz.seasons(league, AboutDialog.version());
+            }
+
+            @Override
+            protected void done() {
+                List<ChessCz.Season> seasons = null;
+                try {
+                    seasons = get();
+                    seasonsOfLeagues.put(league.id(), seasons);
+                } catch (Exception e) {
+                    // the current season stays the only one on offer
+                }
+                if (request == asked) {
+                    note.setText(" ");
+                    if (seasons != null) {
+                        offerSeasons(league, seasons);
+                    }
+                }
+            }
+        }.execute();
+    }
+
+    private void offerSeasons(ChessCz.Competition league, List<ChessCz.Season> seasons) {
+        if (list.getSelectedValue() != league || region.getSelectedItem() instanceof ChessCz.Region) {
+            return; // another league was picked meanwhile
+        }
+        // the league as it is listed is its current season, whatever its page says of that year
+        String current = seasons.stream().filter(s -> s.id().equals(league.id())).map(ChessCz.Season::year).findFirst().orElse(overview.season());
+        List<ChessCz.Season> all = new java.util.ArrayList<>();
+        all.add(new ChessCz.Season(current, league.id()));
+        seasons.stream().filter(s -> !s.year().equals(current)).forEach(all::add);
+        all.sort(java.util.Comparator.comparing(ChessCz.Season::year).reversed());
+        leagueSeasons = all;
+        setSeasons(all.stream().map(ChessCz.Season::year).toList(), current);
+        season.setEnabled(all.size() > 1);
     }
 
     private void setSeasons(List<String> years, String selected) {
@@ -185,7 +273,12 @@ final class CompetitionChooser {
     private void choose() {
         ChessCz.Competition c = list.getSelectedValue();
         if (c != null) {
-            chosen = new GameSource(GameSource.Service.CHESS_CZ, c.id(), title(c.name(),
+            // a league of the federation in an earlier season is another competition of the same name
+            String id = c.id(), year = season.getSelectedItem() == null ? "" : year((String) season.getSelectedItem());
+            if (!(region.getSelectedItem() instanceof ChessCz.Region)) {
+                id = leagueSeasons.stream().filter(s -> s.year().equals(year)).map(ChessCz.Season::id).findFirst().orElse(id);
+            }
+            chosen = new GameSource(GameSource.Service.CHESS_CZ, id, title(c.name(),
                     region.getSelectedItem() instanceof ChessCz.Region r ? r.name() : "", (String) season.getSelectedItem()));
             dialog.dispose();
         }

@@ -3,6 +3,7 @@ target/
 dist/out/
 dist/work/
 dist/work-jar/
+tools/site/
 
 # IDE
 .idea/

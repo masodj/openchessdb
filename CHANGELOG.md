@@ -2,9 +2,13 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
-## Unreleased
+## 1.6.1 – 2026-12-07
 
-- **A runnable jar** comes with every release from now on: `OpenChessDB-….jar`, the application
+- **Earlier seasons of the federation's own leagues** on chess.cz: once a league is picked in
+  the chooser of competitions (Extraliga, 1. liga, 2. liga, the leagues of the young), the
+  *Season* box offers every year it was played in. Until now only the regions had a choice of
+  season.
+- **A runnable jar** comes with every release from this one on: `OpenChessDB-….jar`, the application
   with its libraries in one file, for any system that has Java 25 or newer
   (`java -jar OpenChessDB-….jar`). `dist/jar.sh` builds it.
 

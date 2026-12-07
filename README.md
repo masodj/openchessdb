@@ -169,7 +169,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.6.0.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.6.1.jar [database.tby]
 ```
 
 ## A short tour

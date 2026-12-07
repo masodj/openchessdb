@@ -245,6 +245,16 @@ public class SourceDownloadTest {
         assertEquals(List.of(new ChessCz.Competition("3458", "Krajský přebor I.třídy"), new ChessCz.Competition("3435", "Krajská soutěž & pohár")),
                 region.competitions());
         assertEquals("2026/2027", ChessCz.seasonName("2026"));
+        // a league of the federation names its other years on its own page
+        assertEquals(List.of(new ChessCz.Season("2026", "3381"), new ChessCz.Season("2025", "3244"), new ChessCz.Season("2005", "201")),
+                ChessCz.parseSeasons("<a href=\"/soutez/3379/\">Tabulka, výsledky, &#8230;</a>"
+                        + "<a href=\"/soutez/3243/\">Extraliga 2025/2026</a><h3>Sezóny</h3>"
+                        + "<a href=\"https://www.chess.cz/soutez/201/\"\r\n   class=\"label label-warning\">\r\n\tRočník 2005/2006\t\t</a>"
+                        + "<a href=\"https://www.chess.cz/soutez/3244/\" class=\"label label-warning\"> Ročník 2025/2026 </a>"
+                        + "<a href=\"https://www.chess.cz/soutez/3381/\" class=\"label label-success\"> Ročník 2026/2027 </a>"
+                        + "<a href=\"https://www.chess.cz/soutez/druzstvo/3381/214454/\">Tým 2025/2026</a>"
+                        + "<h3>Novinky</h3><a href=\"/soutez/3110/\">Extraliga 2024/2025</a>"));
+        assertEquals(List.of(), ChessCz.parseSeasons("<a href=\"/soutez/3243/\">Extraliga 2025/2026</a>"));
         assertEquals("/a%20b/%C5%A1%5B1%5D.pgn?x=1%20", ChessCz.encoded("/a b/š[1].pgn?x=1%20"));
         assertEquals(List.of("https://db2.chess.cz/Uploads/Files/3379/Extr%201.PGN"), ChessCz.pgnFiles(
                 "<a href=\"https://db2.chess.cz/Uploads/Files/3379/x.pdf\">x.pdf</a><a href=\"https://db2.chess.cz/Uploads/Files/3379/Extr 1.PGN\">g</a>"
