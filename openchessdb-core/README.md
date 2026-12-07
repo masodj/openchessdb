@@ -7,8 +7,10 @@ searching, above all by exact position:
 - search by position (FEN), including side to move, castling rights and en passant
 - search by player, event, site, date, rating, round, result, ECO code and length, in any combination with a position
 - comments, annotation glyphs (NAGs) and nested variations
-- adding, editing and deleting games after the initial import
+- adding, editing and deleting games after the initial import; a deleted game can be brought
+  back until the database is compacted
 - PGN import on all cores and PGN export
+- import of ChessBase databases in the classic format (`.cbh`, or packed as `.cbv`)
 
 Standard chess and Chess960 (Fischer random chess): `Chess960.start(number)` gives any of the 960
 start positions, `GameFilter.chess960()` the Chess960 games of a database.
@@ -21,14 +23,14 @@ Java 25 and Maven.
 mvn package
 ```
 
-This runs the tests and produces `target/openchessdb-core-1.1.1.jar`.
+This runs the tests and produces `target/openchessdb-core-1.6.0.jar`.
 
 ## Using it from an application
 
 Maven coordinates: `cz.technecium:openchessdb-core:1.6.0`.
 
 Everything an application needs is in the package `cz.technecium.openchessdb.db`, starting from one
-class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `util`) are internals.
+class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `cbh`, `util`) are internals.
 
 ```java
 try (ChessDatabase db = ChessDatabase.create(Path.of("my-games.tby"))) {   // or ChessDatabase.open(...)
@@ -56,23 +58,27 @@ try (ChessDatabase db = ChessDatabase.create(Path.of("my-games.tby"))) {   // or
 
 | Task | API |
 |---|---|
-| Create / open | `ChessDatabase.create(dir)`, `open(dir)`, `isDatabase(dir)`, `close()` |
-| Import PGN | `importPgn(file)` or `importPgn(file, charset, listener)`; returns an `ImportResult` |
-| Add, edit, delete | `addGame(pgn)`, `replaceGame(id, pgn)`, `deleteGame(id)` |
-| Search | `find(GameFilter)`, `allGames()`; both return a `GameList` |
-| List rows | `GameList.size()`, `get(row)`, `page(firstRow, count)`, `sorted(SortBy, ascending)` |
-| One row | `info(id)` returns a `GameInfo` (players, event, date, result, ECO, Elo, ply count, has comments / variations) |
+| Create / open | `ChessDatabase.create(dir)`, `open(dir)`, `isDatabase(dir)`, `path()`, `gameCount()`, `close()` |
+| Import PGN | `importPgn(file)`, `importPgn(file, charset, listener)` or `importPgn(reader, listener)`; returns an `ImportResult` |
+| Import a ChessBase database | `importCbh(cbhFile, codePage, listener)`, `importCbv(cbvFile, codePage, listener)` |
+| Add, edit, delete | `addGame(pgn)`, `replaceGame(id, pgn)`, `deleteGame(id)`, `deleteGames(ids)` |
+| Deleted games | `isDeleted(id)`, `deletedGames()`, `restoreGames(ids)` |
+| Search | `find(GameFilter)`, `allGames()`, `games(ids)`; all return a `GameList` |
+| List rows | `GameList.size()`, `id(row)`, `get(row)`, `page(firstRow, count)`, `sorted(SortBy, ascending)` |
+| One row | `info(id)` returns a `GameInfo` (players, event, date, result, ECO, Elo, ply count, has comments / variations, Chess960) |
 | Show a game | `game(id)` returns a `Game`: tags, move tree, `fenAfter(ply)`, `plyOfPosition(fen)`, `pgn()` |
+| Compare games | `storedLine(id)` returns the main line as stored, one byte per move, and the start position |
 | Name suggestions | `playerNames(text, limit)` |
 | Repair | `rebuildPositionIndex()` |
+| Compact | `ChessDatabase.compact(dir, listener)`, on a database that is not open |
 
 **Filters.** `GameFilter` is immutable; each method adds a condition and all conditions must hold:
 `player`, `white`, `black`, `event`, `site` (the name contains every word of the text, in any order,
 ignoring case and diacritics: `"Novak,Jan"` finds `Novák, Jan`), `ignoreColours` (White and Black
 may be the other way round), `year`, `years`, `dates` (`"2023.09"` to `"2024"`), `elo` (a range for
 both players, at least one, or their average), `rounds` (`"3"` covers 3.1, 3.2 …), `moves`,
-`result`, `results`, `eco` (single code or range), `commented`, `withVariations` and `position`
-(FEN; the move counters are ignored). `a.and(b)` combines two filters, for two conditions of the
+`result`, `results`, `eco` (single code or range), `commented`, `withVariations`, `chess960` and
+`position` (FEN; the move counters are ignored). `a.and(b)` combines two filters, for two conditions of the
 same kind.
 
 **Game lists.** A `GameList` holds only game ids, so a result with millions of games is cheap, and
@@ -88,7 +94,24 @@ is the comment that ends the game.
 
 **Editing.** `replaceGame(id, pgn)` stores an edited version of a game. The game keeps its id,
 whatever was edited - tags, comments, variations or the moves of the main line - and position
-search finds it by its new moves. Ids are never reused.
+search finds it by its new moves. Ids are never reused; only compacting numbers the games anew.
+
+**Deleting and restoring.** `deleteGame` and `deleteGames` only mark a game: it is no longer listed
+or found, but it stays in the files and `game(id)` still reads it. `deletedGames()` lists the
+marked games and `restoreGames(ids)` brings them back under the ids they had, found by position
+again.
+
+**Compacting.** `ChessDatabase.compact(dir, listener)` writes the database anew without its deleted
+games, without the earlier versions of edited games and without names no game uses any more. This
+cannot be undone. The games keep their order but get new ids that close up over the gaps;
+`Compacted.newIds()` maps every old id to the new one, or to -1 for a game that was taken out. The
+database must not be open anywhere. The new database is written beside the old one and takes its
+place only when it is complete, so a failure leaves the old one as it was.
+
+**Comparing games.** `storedLine(id)` gives the main line in the form it is stored in, one byte per
+move, with the start position. Two games were played alike exactly when both are equal, and one is
+the beginning of the other when its bytes are the beginning of the other's. No position has to be
+set up for it, which makes a search for duplicates fast.
 
 **Threads.** All `ChessDatabase` methods can be called from any thread, but calls are serialized. A
 long import blocks other calls until it finishes, so run it off the UI thread. An import cannot be
@@ -108,12 +131,31 @@ cancelled. Only one process may have a database open at a time; nothing enforces
 - Tags are kept losslessly, including non-standard values such as `Round "3.1"` or `Date "1994"`.
   The one exception: `WhiteElo`, `BlackElo` and `ECO` with an empty value are treated as absent.
 
+### Importing a ChessBase database
+
+`importCbh` reads a database in ChessBase's classic format, given by its `.cbh` file with the
+`.cbg`, `.cba`, `.cbp`, `.cbt` files beside it; `importCbv` unpacks a `.cbv` archive into a
+temporary directory first. Both only read. The `codePage` says how to read names and comments that
+are not UTF-8: the Windows code page of the computer the database was written on (windows-1252 in
+western Europe, windows-1250 for Czech).
+
+- Read: the game data, all moves with their variations, text comments and move symbols.
+- Not read: the newer `.2cbh` format, archives protected by a password (`.cbz`), coloured arrows
+  and squares, clock times and engine evaluations, training questions, pictures and sounds, and
+  the texts between the games.
+- Games deleted in ChessBase are left out. A game that cannot be read counts as rejected.
+- A line with a null move ends at it; such games are counted in `gamesWithTruncatedVariations()`.
+
+The format is not published. The reader follows the description of it in the MIT-licensed cbvault
+project; see `THIRD-PARTY.md` in the root of the repository.
+
 ## Command line
 
-The jar is also a small command-line tool on top of the same API.
+The jar is also a small command-line tool on top of the same API. It imports PGN only; ChessBase
+import, restoring deleted games and compacting are in the API, not on the command line.
 
 ```
-java -jar target/openchessdb-core-1.1.1.jar <command> <db> ...
+java -jar target/openchessdb-core-1.6.0.jar <command> <db> ...
 ```
 
 | Command | What it does |
@@ -143,9 +185,9 @@ Search filters:
 Example:
 
 ```
-java -jar target/openchessdb-core-1.1.1.jar import mydb.tby games.pgn
-java -jar target/openchessdb-core-1.1.1.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
-java -jar target/openchessdb-core-1.1.1.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+java -jar target/openchessdb-core-1.6.0.jar import mydb.tby games.pgn
+java -jar target/openchessdb-core-1.6.0.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/openchessdb-core-1.6.0.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
 ```
 
 ## How position search works
@@ -291,8 +333,8 @@ Building the index for a large import needs temporary disk space of about 12 byt
 ## Limitations
 
 - A main line can have at most 65 535 half-moves; variations can nest 64 levels deep.
-- Deleted games and the old records of edited games stay in `moves.dat`; there is no compaction of
-  that file yet. Deleted games are filtered out of search results.
+- Deleted games and the old records of edited games stay in `moves.dat` until the database is
+  compacted, which is started by hand and never happens by itself.
 - Merging index segments rewrites the whole index. With a very large database and many separate
   imports this becomes noticeable.
 - No file locking: opening the same database from two processes at once will corrupt it.
@@ -306,4 +348,6 @@ src/main/java/cz/technecium/openchessdb/db/chess/    board, legal move generatio
 src/main/java/cz/technecium/openchessdb/db/pgn/      PGN parser, splitter for parallel import, writer
 src/main/java/cz/technecium/openchessdb/db/store/    games.hdr, moves.dat, names.dat, record codec, importer
 src/main/java/cz/technecium/openchessdb/db/index/    position index
+src/main/java/cz/technecium/openchessdb/db/cbh/      reader of ChessBase databases (.cbh) and archives (.cbv)
+src/main/java/cz/technecium/openchessdb/db/util/     parallel tasks with results in submission order
 ```

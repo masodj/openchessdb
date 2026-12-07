@@ -2,6 +2,12 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## Unreleased
+
+- **A runnable jar** comes with every release from now on: `OpenChessDB-….jar`, the application
+  with its libraries in one file, for any system that has Java 25 or newer
+  (`java -jar OpenChessDB-….jar`). `dist/jar.sh` builds it.
+
 ## 1.6.0 – 2026-12-06
 
 - **An Analysis tab** in the ribbon holds all that is done with engines: the kibitzers and the

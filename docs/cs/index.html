@@ -144,7 +144,7 @@
     <div class="wrap">
       <h2>Stažení</h2>
       <p class="intro">Všechny balíčky jsou na <a href="https://github.com/masodj/openchessdb/releases/latest">stránce poslední verze</a>
-        v části <em>Assets</em>. Každý obsahuje vlastní Javu.</p>
+        v části <em>Assets</em>. Každý kromě souboru <code>.jar</code> obsahuje vlastní Javu.</p>
       <div class="scroll">
         <table>
           <tr><th>Váš systém</th><th>Soubor</th><th>Co s ním</th></tr>
@@ -152,8 +152,9 @@
           <tr><td>Windows, bez instalace</td><td><code>OpenChessDB-…-windows-x64.zip</code></td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB.exe</code></td></tr>
           <tr><td>macOS, Apple silicon</td><td><code>OpenChessDB-…-macos-arm64.dmg</code></td><td>Otevřete ho a přetáhněte OpenChessDB do Aplikací</td></tr>
           <tr><td>macOS, Intel</td><td><code>OpenChessDB-…-macos-x86_64.dmg</code></td><td>Otevřete ho a přetáhněte OpenChessDB do Aplikací</td></tr>
-          <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code></td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
-          <tr><td>Jiný Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code></td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB/bin/OpenChessDB</code></td></tr>
+          <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code> (pro ARM <code>arm64</code>)</td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
+          <tr><td>Jiný Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code> (pro ARM <code>aarch64</code>)</td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB/bin/OpenChessDB</code></td></tr>
+          <tr><td>Jakýkoli systém s Javou 25 nebo novější</td><td><code>OpenChessDB-….jar</code></td><td><code>java -jar OpenChessDB-….jar</code></td></tr>
         </table>
       </div>
       <p class="note">Balíčky nejsou podepsané certifikátem. Windows proto při prvním spuštění zobrazí varování SmartScreen

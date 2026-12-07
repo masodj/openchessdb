@@ -64,7 +64,7 @@
                 </configuration>
             </plugin>
             <plugin>
-                <!-- runnable jar: java -jar target/openchessdb-ui-1.1.1.jar, libraries in target/lib -->
+                <!-- runnable jar: java -jar target/openchessdb-ui-(version).jar, libraries in target/lib; dist/jar.sh makes one jar of all -->
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>

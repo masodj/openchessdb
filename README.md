@@ -107,8 +107,11 @@ file for your system from the list under *Assets*:
 | macOS, Intel | `OpenChessDB-…-macos-x86_64.dmg` | Open it and drag OpenChessDB to Applications |
 | Debian, Ubuntu, Mint | `openchessdb_…_amd64.deb` (`arm64` for ARM) | `sudo apt install ./openchessdb_….deb` |
 | Any other Linux | `OpenChessDB-…-linux-x86_64.tar.gz` (`aarch64` for ARM) | Unpack anywhere and run `OpenChessDB/bin/OpenChessDB` |
+| Any system with Java 25 or newer | `OpenChessDB-….jar` | `java -jar OpenChessDB-….jar` |
 
-Every package contains its own Java runtime, so Java does not have to be installed.
+Every package but the last contains its own Java runtime, so Java does not have to be installed.
+The `.jar` is the application alone, with its libraries inside: one file for every system, for
+those who have Java already.
 
 The packages are not signed. Windows therefore shows a SmartScreen warning the first time (*More
 info → Run anyway*), and macOS refuses to open the application until you allow it in *System
@@ -154,10 +157,11 @@ One command builds the package for the system it runs on:
 | Windows | `dist\package.ps1` | `OpenChessDB-…-windows-x64.zip` with `OpenChessDB.exe` |
 | Windows | `dist\package.ps1 -Installer` | an `.msi` in addition (needs the WiX Toolset) |
 
-A package can only be built on the system it is for.
+A package can only be built on the system it is for. `dist/jar.sh` builds the runnable jar,
+`OpenChessDB-….jar`, on any of them.
 
 Releases are built by GitHub Actions ([release.yml](.github/workflows/release.yml)): pushing a tag
-such as `v1.0.0` builds the packages for all systems and attaches them to the release of that name.
+such as `v1.0.0` builds the packages for all systems and the runnable jar and attaches them to the release of that name.
 
 ### Running from source
 
@@ -165,7 +169,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.3.0.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.6.0.jar [database.tby]
 ```
 
 ## A short tour

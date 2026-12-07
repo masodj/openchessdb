@@ -147,7 +147,7 @@
     <div class="wrap">
       <h2>Download</h2>
       <p class="intro">All packages are on the <a href="https://github.com/masodj/openchessdb/releases/latest">page of the latest release</a>,
-        under <em>Assets</em>. Each contains its own Java runtime.</p>
+        under <em>Assets</em>. Each but the <code>.jar</code> contains its own Java runtime.</p>
       <div class="scroll">
         <table>
           <tr><th>Your system</th><th>File</th><th>What to do with it</th></tr>
@@ -155,8 +155,9 @@
           <tr><td>Windows, without installing</td><td><code>OpenChessDB-…-windows-x64.zip</code></td><td>Unpack anywhere and run <code>OpenChessDB.exe</code></td></tr>
           <tr><td>macOS, Apple silicon</td><td><code>OpenChessDB-…-macos-arm64.dmg</code></td><td>Open it and drag OpenChessDB to Applications</td></tr>
           <tr><td>macOS, Intel</td><td><code>OpenChessDB-…-macos-x86_64.dmg</code></td><td>Open it and drag OpenChessDB to Applications</td></tr>
-          <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code></td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
-          <tr><td>Any other Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code></td><td>Unpack anywhere and run <code>OpenChessDB/bin/OpenChessDB</code></td></tr>
+          <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code> (<code>arm64</code> for ARM)</td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
+          <tr><td>Any other Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code> (<code>aarch64</code> for ARM)</td><td>Unpack anywhere and run <code>OpenChessDB/bin/OpenChessDB</code></td></tr>
+          <tr><td>Any system with Java 25 or newer</td><td><code>OpenChessDB-….jar</code></td><td><code>java -jar OpenChessDB-….jar</code></td></tr>
         </table>
       </div>
       <p class="note">The packages are not signed with a certificate. Windows shows a SmartScreen warning the first time
