@@ -69,6 +69,7 @@ a { color: var(--accent); }
 .bar nav a.lang { border: 1px solid rgba(240, 217, 181, 0.5); border-radius: 6px; padding: 0 8px; }
 
 .hero h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); line-height: 1.1; margin: 48px 0 12px; letter-spacing: -0.02em; }
+.hero h1 .name { display: block; font-size: 0.42em; font-weight: 600; letter-spacing: 0; margin-bottom: 10px; color: #c5d6cd; }
 .hero p.lead { font-size: clamp(1.1rem, 2.4vw, 1.35rem); max-width: 40em; margin: 0 0 28px; color: #e6efe9; }
 
 .buttons { display: flex; flex-wrap: wrap; gap: 12px; }

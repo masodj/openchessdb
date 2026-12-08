@@ -3,13 +3,46 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenChessDB – lehká a velmi rychlá šachová databáze</title>
+<title>OpenChessDB – šachová databáze zdarma, lehká a velmi rychlá</title>
 <meta name="description" content="OpenChessDB je bezplatná šachová databáze s otevřeným kódem pro Windows, macOS a Linux: miliony partií, okamžité hledání pozice, import PGN a databází ChessBase (CBH, CBV), motory, automatický komentář, tisk, partie z Lichess, Chess.com a soutěží na chess.cz.">
-<meta property="og:title" content="OpenChessDB – lehká a velmi rychlá šachová databáze">
-<meta property="og:description" content="Zdarma a s otevřeným kódem, pro Windows, macOS a Linux.">
+<link rel="canonical" href="https://openchessdb.cz/">
+<link rel="alternate" hreflang="en" href="https://openchessdb.com/">
+<link rel="alternate" hreflang="cs" href="https://openchessdb.cz/">
+<link rel="alternate" hreflang="x-default" href="https://openchessdb.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenChessDB">
+<meta property="og:url" content="https://openchessdb.cz/">
+<meta property="og:locale" content="cs_CZ">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:title" content="OpenChessDB – šachová databáze zdarma, lehká a velmi rychlá">
+<meta property="og:description" content="Šachová databáze zdarma a s otevřeným kódem pro Windows, macOS a Linux: miliony partií, okamžité hledání pozice, import PGN a ChessBase, motory, partie z Lichess, Chess.com a chess.cz.">
 <meta property="og:image" content="https://masodj.github.io/openchessdb/img/main-cs.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="860">
+<meta property="og:image:alt" content="Okno OpenChessDB: šachovnice, zápis partie a seznam partií">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#235a4c">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "OpenChessDB",
+  "url": "https://openchessdb.cz/",
+  "description": "OpenChessDB je bezplatná šachová databáze s otevřeným kódem pro Windows, macOS a Linux: miliony partií, okamžité hledání pozice, import PGN a databází ChessBase (CBH, CBV), motory, automatický komentář, tisk, partie z Lichess, Chess.com a soutěží na chess.cz.",
+  "inLanguage": ["en", "cs"],
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CZK" },
+  "isAccessibleForFree": true,
+  "license": "https://opensource.org/licenses/MIT",
+  "downloadUrl": "https://github.com/masodj/openchessdb/releases/latest",
+  "image": "https://masodj.github.io/openchessdb/img/main-cs.png",
+  "screenshot": "https://masodj.github.io/openchessdb/img/main-cs.png",
+  "author": { "@type": "Person", "name": "Martin Sobek", "url": "https://github.com/masodj" }
+}
+</script>
 <link rel="icon" href="../icon.png">
-<link rel="alternate" hreflang="en" href="../">
+<link rel="apple-touch-icon" href="../icon.png">
 <link rel="stylesheet" href="../site.css">
 </head>
 <body>
@@ -26,7 +59,7 @@
     </nav>
   </div>
   <div class="wrap">
-    <h1>Lehká a velmi rychlá šachová databáze</h1>
+    <h1><span class="name">OpenChessDB</span> Lehká a velmi rychlá šachová databáze zdarma</h1>
     <p class="lead">OpenChessDB pojme miliony partií a v okamžiku najde všechny, ve kterých vznikla pozice na vaší
       šachovnici. Partie v ní procházíte, hledáte, přehráváte a komentujete, a k tomu vám radí šachové motory.</p>
     <div class="buttons">
@@ -67,10 +100,14 @@
           <p>Mistrovské partie z týdeníku, číslo po čísle: posledních deset čísel, nebo všechna od čísla, které zadáte. Příště se stáhnou jen nová čísla.</p></li>
         <li><h3>Jakýkoli soubor partií na webu</h3>
           <p>Zadáte adresu souboru PGN, databáze nebo archivu ChessBase, případně ZIPu s nimi. Když se soubor změní, příští stažení přidá nové partie.</p></li>
+        <li><h3>Zdroje, které se stahují samy</h3>
+          <p>U každého zdroje nastavíte, zda se má stahovat při každém spuštění, jednou denně nebo jednou týdně. Nové partie pak přibývají na pozadí, zatímco pracujete.</p></li>
         <li><h3>Databáze ChessBase a PGN</h3>
           <p>Import načte soubory PGN libovolné velikosti a databáze ChessBase v klasickém formátu, soubory <code>.cbh</code> i zabalené archivy <code>.cbv</code>, včetně variant, komentářů a hodnocení tahů. Export je do PGN.</p></li>
         <li><h3>Úplná editace partií</h3>
           <p>Tahy zadáváte na šachovnici, přidáváte varianty, komentáře a hodnocení tahů, varianty povyšujete nebo mažete, upravujete údaje o partii. Partii přehráváte šipkami nebo kolečkem myši.</p></li>
+        <li><h3>Šipky a barevná pole</h3>
+          <p>Tažením pravým tlačítkem myši nakreslíte šipku, kliknutím označíte pole, ve čtyřech barvách. Ukládají se s tahem stejně jako v ChessBase, na Lichess a Chess.com, takže se zobrazí i šipky z partií odjinud.</p></li>
         <li><h3>Kibicové</h3>
           <p>Na aktuální pozici pustíte Stockfish nebo jiný UCI motor, klidně několik najednou. Dvojklikem na variantu ji přidáte do partie a Stockfish si stáhnete jedním tlačítkem.</p></li>
         <li><h3>Dvojníci a údržba</h3>

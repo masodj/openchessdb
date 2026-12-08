@@ -11,8 +11,8 @@ the position on your board in a blink. It is a desktop application for Windows, 
 the spirit of ChessBase: browse and search games, replay and annotate them, and let one or more
 engines kibitz along.
 
-Website: **[masodj.github.io/openchessdb](https://masodj.github.io/openchessdb/)**
-([česky](https://masodj.github.io/openchessdb/cs/))
+Website: **[openchessdb.com](https://openchessdb.com/)**
+([česky](https://openchessdb.cz/))
 
 > OpenChessDB was called *Tabiya* up to version 1.0.5. The name changed because another chess
 > program already carries it; the database format and the `.tby` extension stayed as they were,

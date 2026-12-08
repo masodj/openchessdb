@@ -3,13 +3,46 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenChessDB – a lightweight, super-fast chess database</title>
+<title>OpenChessDB – free, open-source chess database software</title>
 <meta name="description" content="OpenChessDB is a free, open-source chess database for Windows, macOS and Linux: millions of games, instant position search, import of PGN and ChessBase databases (CBH, CBV), engines, automatic comments, printing, games from Lichess and Chess.com.">
-<meta property="og:title" content="OpenChessDB – a lightweight, super-fast chess database">
-<meta property="og:description" content="Free and open source, for Windows, macOS and Linux.">
+<link rel="canonical" href="https://openchessdb.com/">
+<link rel="alternate" hreflang="en" href="https://openchessdb.com/">
+<link rel="alternate" hreflang="cs" href="https://openchessdb.cz/">
+<link rel="alternate" hreflang="x-default" href="https://openchessdb.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenChessDB">
+<meta property="og:url" content="https://openchessdb.com/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="cs_CZ">
+<meta property="og:title" content="OpenChessDB – free, open-source chess database software">
+<meta property="og:description" content="A free, open-source chess database for Windows, macOS and Linux: millions of games, instant position search, PGN and ChessBase import, engines, games from Lichess and Chess.com.">
 <meta property="og:image" content="https://masodj.github.io/openchessdb/img/main.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="860">
+<meta property="og:image:alt" content="The OpenChessDB window: board, notation and the list of games">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#235a4c">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "OpenChessDB",
+  "url": "https://openchessdb.com/",
+  "description": "OpenChessDB is a free, open-source chess database for Windows, macOS and Linux: millions of games, instant position search, import of PGN and ChessBase databases (CBH, CBV), engines, automatic comments, printing, games from Lichess and Chess.com.",
+  "inLanguage": ["en", "cs"],
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "isAccessibleForFree": true,
+  "license": "https://opensource.org/licenses/MIT",
+  "downloadUrl": "https://github.com/masodj/openchessdb/releases/latest",
+  "image": "https://masodj.github.io/openchessdb/img/main.png",
+  "screenshot": "https://masodj.github.io/openchessdb/img/main.png",
+  "author": { "@type": "Person", "name": "Martin Sobek", "url": "https://github.com/masodj" }
+}
+</script>
 <link rel="icon" href="icon.png">
-<link rel="alternate" hreflang="cs" href="cs/">
+<link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
@@ -26,7 +59,7 @@
     </nav>
   </div>
   <div class="wrap">
-    <h1>A lightweight, super-fast chess database</h1>
+    <h1><span class="name">OpenChessDB</span> A free, lightweight, super-fast chess database</h1>
     <p class="lead">OpenChessDB keeps millions of games and finds every game that reached the position on your
       board in a blink. Browse, search, replay and annotate games, and let your engines kibitz along.</p>
     <div class="buttons">
@@ -70,10 +103,14 @@
           <p>The master games of the weekly magazine, issue by issue: the latest ten issues or all from the one you name. Later downloads bring the new issues.</p></li>
         <li><h3>Any file of games on the web</h3>
           <p>Give the address of a PGN file, a ChessBase database or archive, or a zip with those. When the file changes, the next download adds the new games.</p></li>
+        <li><h3>Sources that keep up by themselves</h3>
+          <p>Set a source to be downloaded at every start, once a day or once a week, and its new games arrive in the background while you work.</p></li>
         <li><h3>ChessBase databases and PGN</h3>
           <p>Import reads PGN files of any size and ChessBase databases in the classic format, <code>.cbh</code> files and packed <code>.cbv</code> archives alike, with their variations, comments and move symbols. Export goes to PGN.</p></li>
         <li><h3>Full game editing</h3>
           <p>Enter moves on the board, add variations, comments and move symbols, promote or delete lines, edit the game data. Replay a game with the arrow keys or the mouse wheel.</p></li>
+        <li><h3>Arrows and coloured squares</h3>
+          <p>Drag with the right mouse button for an arrow, click for a square, in four colours. They are saved with the move the way ChessBase, Lichess and Chess.com save them, so the arrows of games from there show up too.</p></li>
         <li><h3>Kibitzers</h3>
           <p>Run Stockfish or any other UCI engine on the current position, several at once if you like. A double click on a line adds it to the game, and Stockfish is one button away.</p></li>
         <li><h3>Duplicates and maintenance</h3>
