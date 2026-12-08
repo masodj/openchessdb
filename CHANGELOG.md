@@ -2,6 +2,19 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## 1.6.2 – 2026-12-08
+
+- **Arrows and coloured squares** on the board: drag with the right mouse button for an arrow,
+  click with it for a square; Ctrl, Shift and Alt choose red, green and blue. Drawing the same
+  again removes it. They are saved with the move as `[%cal …]` and `[%csl …]` in its comment, as
+  ChessBase, Lichess and Chess.com do, so the arrows of games from there are shown as well, and
+  those drawn here go out with an export. *Remove comments* removes them too.
+- **Sources downloaded by themselves**: in *Database → Sources* each source can be set to be
+  downloaded at every start of the application, once a day or once a week. The new games arrive
+  in the background, one source after the other, without a tab being opened; a database that is
+  open gets them in its list. The status bar says so when a download brought games. Nothing is
+  downloaded by itself until it is set for a source.
+
 ## 1.6.1 – 2026-12-07
 
 - **Earlier seasons of the federation's own leagues** on chess.cz: once a league is picked in

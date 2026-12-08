@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.List;
 
 /**
  * An editable game: PGN tags and a tree of moves with comments, annotation symbols and variations.
@@ -123,6 +124,18 @@ public final class GameTree {
             node.commentBefore = clean(node.commentBefore.replace(MoveNode.DIAGRAM, " "));
             setDiagram(node.parent(), true);
         }
+        // likewise arrows and coloured squares written before a move: they are drawn on the position it is played from
+        List<MoveNode.Mark> before = MoveNode.marksIn(node.commentBefore);
+        if (!before.isEmpty()) {
+            node.commentBefore = clean(MoveNode.MARKS.matcher(node.commentBefore).replaceAll(" "));
+            List<MoveNode.Mark> all = new java.util.ArrayList<>(node.parent().marks());
+            for (MoveNode.Mark mark : before) {
+                if (all.stream().noneMatch(mark::sameplace)) {
+                    all.add(mark);
+                }
+            }
+            setMarks(node.parent(), all);
+        }
     }
 
     private static MoveNode append(MoveNode parent, String san) {
@@ -216,13 +229,18 @@ public final class GameTree {
         }
     }
 
-    /** Sets or clears (null or blank) the comments around a move; a diagram asked for there stays. */
+    /**
+     * Sets or clears (null or blank) the comments around a move; a diagram asked for there stays,
+     * and so do the arrows and coloured squares drawn there.
+     */
     public void setComments(MoveNode node, String before, String after) {
-        // the mark may also be typed into the comment, as other programs write it
+        // the marks may also be in the comment itself, as other programs write them: those of a file that is read are
         boolean diagram = node.diagram() || (after != null && after.contains(MoveNode.DIAGRAM));
+        List<MoveNode.Mark> given = MoveNode.marksIn(after);
+        List<MoveNode.Mark> marks = given.isEmpty() ? node.marks() : given;
         node.commentBefore = clean(before);
         node.comment = clean(after);
-        setDiagram(node, diagram);
+        compose(node, diagram, marks);
         if (!node.isRoot()) {
             diagramBeforeToMoveBefore(node);
         }
@@ -230,9 +248,19 @@ public final class GameTree {
 
     /** Asks for a diagram of the position after the move when the game is printed, or takes the wish back. */
     public void setDiagram(MoveNode node, boolean on) {
+        compose(node, on, node.marks());
+    }
+
+    /** Draws these arrows and coloured squares on the position after the move, in place of those that are there. */
+    public void setMarks(MoveNode node, List<MoveNode.Mark> marks) {
+        compose(node, node.diagram(), marks);
+    }
+
+    /** The comment after the move put together anew: the diagram's mark, the arrows and squares, and the text it has. */
+    private static void compose(MoveNode node, boolean diagram, List<MoveNode.Mark> marks) {
         String text = node.commentText();
         node.nags.removeIf(n -> n == 220 || n == 221);
-        node.comment = !on ? text : text == null ? MoveNode.DIAGRAM : MoveNode.DIAGRAM + " " + text;
+        node.comment = clean((diagram ? MoveNode.DIAGRAM + " " : "") + MoveNode.write(marks) + (text == null ? "" : " " + text));
     }
 
     /** Sets the move-quality symbol: NAG 1..6 for ! ? !! ?? !? ?!, or 0 for none. Other NAGs are kept. */
@@ -268,13 +296,14 @@ public final class GameTree {
         }
     }
 
-    /** Takes out of the game all comments and symbols, in the variations too; the variations stay, and the diagrams asked for. */
+    /** Takes out of the game all comments, symbols, arrows and coloured squares, in the variations too; the variations stay, and the diagrams asked for. */
     public void clearComments() {
         clearComments(root);
     }
 
     private void clearComments(MoveNode node) {
         setComments(node, null, null);
+        setMarks(node, List.of());
         node.nags.removeIf(nag -> nag != 220 && nag != 221);
         for (MoveNode child : node.children) {
             clearComments(child);
@@ -297,6 +326,7 @@ public final class GameTree {
                 n.children.remove(1);
             }
             setComments(n, null, null);
+            setMarks(n, List.of());
             n.nags.removeIf(nag -> nag != 220 && nag != 221);
         }
     }

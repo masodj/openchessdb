@@ -333,6 +333,10 @@ public final class MainView extends JPanel {
         showNewer();
 
         board.setListener(this::movePlayed);
+        board.setMarkListener(marks -> {
+            tree.setMarks(current, marks);
+            changed();
+        });
         notation.setListener(new NotationPane.Listener() {
             @Override
             public void moveSelected(MoveNode node) {
@@ -618,6 +622,7 @@ public final class MainView extends JPanel {
 
     private void showPosition() {
         board.setPosition(current.board(), current.fromSquare(), current.toSquare());
+        board.setMarks(current.marks());
         kibitzers.setPosition(current.board());
         openingTree.setPosition(current.board());
         tablebase.setPosition(current.board());
@@ -1534,7 +1539,7 @@ public final class MainView extends JPanel {
             JOptionPane.showMessageDialog(window(), t("needDatabase"), t("compact.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        if (downloads.containsKey(tab)) {
+        if (downloads.containsKey(tab.db)) {
             JOptionPane.showMessageDialog(window(), t("compact.busy"), t("compact.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
@@ -1556,6 +1561,7 @@ public final class MainView extends JPanel {
         int editorsGame = tab == gameTab ? gameId : -1;
         Path path = tab.path();
         java.awt.Point window = tab.detached && tab.window != null ? tab.window.getLocation() : null;
+        compacting = true; // nothing may open the database meanwhile, see update()
         close(tab);
 
         JDialog progress = new JDialog(window(), t("compact.title"), Dialog.ModalityType.APPLICATION_MODAL);
@@ -1607,7 +1613,11 @@ public final class MainView extends JPanel {
                 } catch (Exception e) {
                     error(t("error.compact"), e.getCause() != null ? e.getCause() : e);
                 }
-                compacted(path, compacted, editorsGame);
+                try {
+                    compacted(path, compacted, editorsGame);
+                } finally {
+                    compacting = false;
+                }
                 DatabaseTab again = active();
                 if (window != null && again != null && again.isAt(path) && !again.detached) {
                     detach(again, window); // it had a window of its own: there it is again
@@ -2165,7 +2175,7 @@ public final class MainView extends JPanel {
             return;
         }
         try {
-            useDatabase(ChessDatabase.open(dir));
+            useDatabase(openOrAdopt(dir));
         } catch (IOException | RuntimeException e) {
             error(t("error.dbOpen"), e);
         }
@@ -2173,8 +2183,30 @@ public final class MainView extends JPanel {
 
     // --- sources: games of a player downloaded from a chess server ---
 
-    /** The downloads that are running, by the tab of the database they fill. */
-    private final Map<DatabaseTab, SourceDownload> downloads = new java.util.HashMap<>();
+    /**
+     * A download that is running.
+     *
+     * @param said  what it said last of how it is getting on, for a tab that comes to show it later
+     * @param quiet whether the application started it by itself
+     */
+    private record Running(GameSource source, SourceDownload download, String[] said, boolean quiet) {}
+
+    /** True while a database is being compacted: its files are being replaced, so none is opened for a download. */
+    private boolean compacting;
+    /** When a download the application started by itself last failed or was stopped, by the source's files; not tried again for a while. */
+    private final Map<String, Long> failed = new java.util.HashMap<>();
+    /** How long a source whose download failed is left alone. */
+    private static final long RETRY_MILLIS = 3 * 60 * 60 * 1000L;
+
+    /**
+     * The downloads that are running, by the database they fill. The database of one the user asked
+     * for is in a tab; that of one the application started by itself may be in none.
+     */
+    private final Map<ChessDatabase, Running> downloads = new java.util.IdentityHashMap<>();
+    /** The sources waiting to be downloaded by the application itself; they are taken one after the other. */
+    private final java.util.ArrayDeque<GameSource> due = new java.util.ArrayDeque<>();
+    /** True while a download the application started by itself is running. */
+    private boolean updating;
 
     private void manageSources() {
         SourcesDialog.show(window(), new SourcesDialog.Actions() {
@@ -2199,6 +2231,26 @@ public final class MainView extends JPanel {
         return !downloads.isEmpty();
     }
 
+    /** The tab that shows the database, or null if none does. */
+    private DatabaseTab tabOf(ChessDatabase db) {
+        for (DatabaseTab tab : open) {
+            if (tab.db == db) {
+                return tab;
+            }
+        }
+        return null;
+    }
+
+    /** Opens the database in the directory; one that is being downloaded into without a tab is open already. */
+    private ChessDatabase openOrAdopt(Path dir) throws IOException {
+        for (ChessDatabase db : downloads.keySet()) {
+            if (DatabaseTab.same(db.path(), dir)) {
+                return db;
+            }
+        }
+        return ChessDatabase.open(dir);
+    }
+
     /**
      * Shows the database of the source in a tab, creating it if this is the first time, and downloads
      * the games it does not have yet in the background. The list of the tab grows as they arrive.
@@ -2208,18 +2260,109 @@ public final class MainView extends JPanel {
         if (!select(dir)) {
             try {
                 Files.createDirectories(dir.getParent());
-                useDatabase(ChessDatabase.isDatabase(dir) ? ChessDatabase.open(dir) : ChessDatabase.create(dir));
+                useDatabase(ChessDatabase.isDatabase(dir) ? openOrAdopt(dir) : ChessDatabase.create(dir));
             } catch (IOException | RuntimeException e) {
                 error(t("error.dbOpen"), e);
                 return;
             }
         }
         DatabaseTab tab = active();
-        if (tab == null || !tab.isAt(dir) || downloads.containsKey(tab)) {
+        if (tab == null || !tab.isAt(dir) || downloads.containsKey(tab.db)) {
             return; // not open after all, or its download is running already
         }
+        start(source, tab.db, false);
+    }
+
+    /**
+     * Downloads the sources that are due to be downloaded without the user asking, one after the
+     * other and without showing their databases: a database that is not in a tab is opened for the
+     * download only.
+     *
+     * @param atStart true when the application has just started
+     */
+    public void updateSources(boolean atStart) {
+        long now = System.currentTimeMillis();
+        List<GameSource> wanted = new ArrayList<>();
+        for (GameSource s : cz.technecium.openchessdb.source.SourceUpdates.due(atStart)) {
+            Long last = failed.get(s.fileName());
+            if (atStart || last == null || now - last >= RETRY_MILLIS || last > now) {
+                wanted.add(s);
+            }
+        }
+        queueUpdates(wanted);
+    }
+
+    /** Puts the sources in the queue of those downloaded by the application itself, unless they are in it or being downloaded. */
+    public void queueUpdates(List<GameSource> sources) {
+        for (GameSource s : sources) {
+            if (due.stream().noneMatch(s::sameAs) && downloads.values().stream().noneMatch(r -> r.source().sameAs(s))) {
+                due.add(s);
+            }
+        }
+        if (!updating) {
+            nextUpdate();
+        }
+    }
+
+    /**
+     * The sources the application was about to download by itself or is downloading now: for a view
+     * that takes this one's place, so that a change of language does not make them wait for the next start.
+     */
+    public List<GameSource> pendingUpdates() {
+        List<GameSource> pending = new ArrayList<>();
+        for (Running r : downloads.values()) {
+            if (r.quiet()) {
+                pending.add(r.source());
+            }
+        }
+        pending.addAll(due);
+        return pending;
+    }
+
+    private void nextUpdate() {
+        updating = false;
+        GameSource source;
+        while (!updating && (source = due.poll()) != null) {
+            updating = update(source);
+        }
+    }
+
+    /** Downloads the new games of the source without showing its database; false if the download did not start. */
+    boolean update(GameSource source) {
+        if (compacting) {
+            return false; // it is still due at the next look
+        }
+        Path dir = SourceList.database(source);
+        ChessDatabase db = null;
+        for (DatabaseTab tab : open) {
+            if (tab.isAt(dir)) {
+                db = tab.db;
+            }
+        }
+        try {
+            if (db == null) {
+                Files.createDirectories(dir.getParent());
+                db = ChessDatabase.isDatabase(dir) ? openOrAdopt(dir) : ChessDatabase.create(dir);
+            }
+        } catch (IOException | RuntimeException e) {
+            LOG.info("Could not open the database of {} to download its games", source, e);
+            return false;
+        }
+        if (downloads.containsKey(db)) {
+            return false; // the user was faster
+        }
+        start(source, db, true);
+        return true;
+    }
+
+    /**
+     * Downloads the new games of the source into its database in the background.
+     *
+     * @param quiet true for a download the user did not ask for: it says little, and nothing in a dialog
+     */
+    private void start(GameSource source, ChessDatabase db, boolean quiet) {
         SourceDownload[] download = new SourceDownload[1];
-        download[0] = new SourceDownload(source, tab.db, AboutDialog.version(), new SourceDownload.Listener() {
+        download[0] = new SourceDownload(source, db, AboutDialog.version(), new SourceDownload.Listener() {
             @Override
             public void received(int games) {
                 activity(t("sources.progress", source.toString(), games));
@@ -2228,7 +2371,8 @@ public final class MainView extends JPanel {
             @Override
             public void stored() {
                 SwingUtilities.invokeLater(() -> {
-                    if (open.contains(tab)) {
+                    DatabaseTab tab = tabOf(db);
+                    if (tab != null) {
                         reloadList(tab, true);
                     }
                 });
@@ -2241,15 +2385,24 @@ public final class MainView extends JPanel {
 
             private void activity(String text) {
                 SwingUtilities.invokeLater(() -> {
-                    if (downloads.get(tab) == download[0]) {
-                        tab.games.setActivity(text, download[0]::cancel);
+                    Running running = downloads.get(db);
+                    if (running != null && running.download() == download[0]) {
+                        running.said()[0] = text;
+                        DatabaseTab tab = tabOf(db);
+                        if (tab != null) {
+                            tab.games.setActivity(text, download[0]::cancel);
+                        }
                     }
                 });
             }
         });
-        downloads.put(tab, download[0]);
-        tab.games.setActivity(t("sources.connecting", source.toString()), download[0]::cancel);
-        LOG.info("Downloading the games of {}", source);
+        Running running = new Running(source, download[0], new String[] {t("sources.connecting", source.toString())}, quiet);
+        downloads.put(db, running);
+        DatabaseTab shownIn = tabOf(db);
+        if (shownIn != null) {
+            shownIn.games.setActivity(running.said()[0], download[0]::cancel);
+        }
+        LOG.info("Downloading the games of {}{}", source, quiet ? ", by itself" : "");
         new SwingWorker<SourceDownload.Result, Void>() {
             @Override
             protected SourceDownload.Result doInBackground() throws IOException {
@@ -2258,17 +2411,20 @@ public final class MainView extends JPanel {
 
             @Override
             protected void done() {
-                downloads.remove(tab);
-                tab.games.setActivity(null, null);
-                boolean shown = open.contains(tab);
+                boolean ended = downloads.remove(db, running); // false: its database was closed meanwhile
+                DatabaseTab tab = tabOf(db);
+                boolean shown = tab != null;
+                if (shown) {
+                    tab.games.setActivity(null, null);
+                }
                 if (source.title().isEmpty() && !download[0].title().isEmpty()) {
                     // a competition given by its number: now it has a name
                     GameSource named = new GameSource(source.service(), source.user(), download[0].title(), source.encoding());
                     List<GameSource> sources = new ArrayList<>(SourceList.load());
                     sources.replaceAll(s -> s.sameAs(named) ? named : s);
                     SourceList.save(sources);
-                    tab.label = named.toString();
                     if (shown) {
+                        tab.label = named.toString();
                         if (tab.detached) {
                             if (tab.window != null) {
                                 tab.window.setTitle(tab.name() + " \u2013 OpenChessDB");
@@ -2280,18 +2436,37 @@ public final class MainView extends JPanel {
                 }
                 if (shown) {
                     reloadList(tab, true);
+                } else {
+                    try {
+                        db.close(); // it was open for the download only, or its tab was closed and it with it
+                    } catch (IOException | RuntimeException e) {
+                        LOG.info("Could not close the database of {}", source, e);
+                    }
                 }
                 try {
                     SourceDownload.Result r = get();
                     LOG.info("Downloaded the games of {}: {} added, {} of other variants, {} rejected{}", source,
                             r.added(), r.variants(), r.rejected(), r.cancelled() ? ", cancelled" : "");
-                    if (shown) {
+                    if (!r.cancelled()) {
+                        cz.technecium.openchessdb.source.SourceUpdates.downloaded(source);
+                        failed.remove(source.fileName());
+                    } else if (quiet && ended) {
+                        failed.put(source.fileName(), System.currentTimeMillis()); // the user stopped it: not started again at once
+                    }
+                    // a download nobody asked for speaks up only when it brought something
+                    if (quiet ? ended && r.added() > 0 : shown) {
                         status.setText(downloadSummary(source, r)
                                 + (download[0].missingFiles() > 0 ? " " + t("sources.done.missing", download[0].missingFiles()) : ""));
                     }
                 } catch (Exception e) {
                     Throwable cause = e.getCause() != null ? e.getCause() : e;
-                    if (!shown) {
+                    if (quiet) {
+                        failed.put(source.fileName(), System.currentTimeMillis());
+                        LOG.info("The download of {} failed", source, cause);
+                        if (ended) {
+                            status.setText(t("sources.auto.failed", source.toString()));
+                        }
+                    } else if (!shown) {
                         LOG.info("The download of {} ended with its database closed", source, cause);
                     } else if (cause instanceof SourceDownload.UnknownPlayerException) {
                         LOG.info("{} knows no {}", source.service().title(), source.user());
@@ -2304,6 +2479,9 @@ public final class MainView extends JPanel {
                     } else {
                         error(t("error.download", source.toString()), cause);
                     }
+                }
+                if (quiet) {
+                    nextUpdate();
                 }
             }
         }.execute();
@@ -2324,9 +2502,13 @@ public final class MainView extends JPanel {
     /** Closes the database of the source and deletes it; false if the user or a running download is in the way. */
     private boolean deleteSource(GameSource source) {
         Path dir = SourceList.database(source);
+        if (downloads.keySet().stream().anyMatch(db -> DatabaseTab.same(db.path(), dir))) {
+            JOptionPane.showMessageDialog(window(), t("sources.busy"), t("sources.title"), JOptionPane.INFORMATION_MESSAGE);
+            return false;
+        }
         for (DatabaseTab tab : List.copyOf(open)) {
             if (tab.isAt(dir)) {
-                if (downloads.containsKey(tab)) {
+                if (downloads.containsKey(tab.db)) {
                     JOptionPane.showMessageDialog(window(), t("sources.busy"), t("sources.title"), JOptionPane.INFORMATION_MESSAGE);
                     return false;
                 }
@@ -2337,6 +2519,8 @@ public final class MainView extends JPanel {
             }
         }
         try {
+            due.removeIf(source::sameAs);
+            cz.technecium.openchessdb.source.SourceUpdates.forget(source);
             SourceList.delete(source);
             LOG.info("Deleted the downloaded games of {}", source);
             return true;
@@ -2379,6 +2563,11 @@ public final class MainView extends JPanel {
         DatabaseTab tab = new DatabaseTab(opened);
         GameSource source = SourceList.ofDatabase(opened.path());
         tab.label = source == null ? null : source.toString();
+        Running running = downloads.get(opened);
+        if (running != null) {
+            // it was being downloaded into by itself: from now on the tab shows how that gets on
+            tab.games.setActivity(running.said()[0], running.download()::cancel);
+        }
         tab.games.onFilter(text -> reloadList(tab));
         tab.games.onPosition(this::searchPosition);
         tab.games.onSearch(this::searchGames);
@@ -2453,7 +2642,7 @@ public final class MainView extends JPanel {
         return gameTab == null ? null : gameTab.path();
     }
 
-    private void closeActiveDatabase() {
+    void closeActiveDatabase() {
         DatabaseTab tab = active();
         if (tab != null) {
             closeDatabase(tab);
@@ -2477,9 +2666,9 @@ public final class MainView extends JPanel {
             setGame(GameTree.newGame(), -1, null); // its game cannot be saved back any more
         }
         open.remove(index);
-        SourceDownload running = downloads.get(tab);
+        Running running = downloads.remove(tab.db); // at once: the database is no longer one to download into
         if (running != null) {
-            running.cancel(); // it finds the database closed and ends
+            running.download().cancel(); // it finds the database closed and ends
         }
         LOG.info("Closing database {}", tab.path());
         if (tab.detached) {
@@ -2506,6 +2695,17 @@ public final class MainView extends JPanel {
         while (!open.isEmpty()) {
             close(open.get(open.size() - 1));
         }
+        // what the application was downloading by itself, into databases that are in no tab
+        due.clear();
+        for (Map.Entry<ChessDatabase, Running> e : List.copyOf(downloads.entrySet())) {
+            e.getValue().download().cancel();
+            try {
+                e.getKey().close();
+            } catch (IOException | RuntimeException ex) {
+                LOG.info("Could not close the database of {}", e.getValue().source(), ex);
+            }
+        }
+        downloads.clear();
     }
 
     /** Called after the user chose another language: the window's content has to be built again. */

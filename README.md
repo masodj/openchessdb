@@ -169,7 +169,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.6.1.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.6.2.jar [database.tby]
 ```
 
 ## A short tour
@@ -188,9 +188,14 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.1.jar [database.tby]
    with its result, the moves to mate and DTZ (half-moves to the next capture or pawn move).
 5. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
+   Arrows and coloured squares are drawn on the board with the right mouse button: drag for an arrow
+   (orange; with Ctrl red, with Shift green, with Alt blue), click for a square (red, or the colour of
+   the key held). The same again takes one away. They are kept with the move, in the way ChessBase,
+   Lichess and Chess.com write them into PGN (`[%cal …]`, `[%csl …]`), so those of imported games show too.
 6. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com, of team
    competitions on www.chess.cz, of The Week in Chess and of files at addresses of your own. *Download* opens the games of a source in a tab and adds the new
-   ones while you go on working; *Copy to
+   ones while you go on working; *Download by itself* in the same dialog has the application fetch the new
+   games of a source in the background - at every start, once a day or once a week - without opening its database; *Copy to
    database* in the right-click menu of the list puts the selected games into another open database.
 7. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
    pages. *Annotate → Diagram* marks the moves after which a diagram is printed.
@@ -267,7 +272,7 @@ docs/        the website (GitHub Pages) and the images for this page
 
 When it starts, at most once a day, OpenChessDB asks GitHub (api.github.com) for the number of the
 latest release, to tell you about a newer version; it sends its own name and version and nothing
-else, and *Settings → Updates* switches it off. Apart from that it sends nothing, unless you download games under *Sources* or look at the *Opening tree* or the *Tablebase*. For a download it asks lichess.org or api.chess.com for
+else, and *Settings → Updates* switches it off. Apart from that it sends nothing, unless you download games under *Sources* (by hand, or by itself for the sources you set that for - none to begin with) or look at the *Opening tree* or the *Tablebase*. For a download it asks lichess.org or api.chess.com for
 the public games of the user name you entered, reads the pages and PGN files of the competition
 you chose from www.chess.cz, or the list of issues and the game files of The Week in Chess from
 theweekinchess.com, or the file at the address you gave, and tells the server its own name and version. While the *Opening tree* tab is showing - and

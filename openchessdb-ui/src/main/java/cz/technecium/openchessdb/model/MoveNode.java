@@ -14,6 +14,28 @@ import java.util.List;
 public final class MoveNode {
     /** The diagram mark in a comment. */
     static final String DIAGRAM = "[#]";
+    /** The arrows and coloured squares in a comment, as ChessBase and the chess servers write them into PGN. */
+    static final java.util.regex.Pattern MARKS = java.util.regex.Pattern.compile("\\[%(cal|csl)\\s+([^\\]]*)\\]");
+    private static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("([A-Za-z])([a-h][1-8])([a-h][1-8])?");
+
+    /**
+     * An arrow or a coloured square drawn on the board at a move.
+     *
+     * @param colour G for green, R for red, Y for yellow, B for blue
+     * @param from   the square, or the one the arrow starts on
+     * @param to     the square the arrow points at; -1 for a coloured square
+     */
+    public record Mark(char colour, int from, int to) {
+        public boolean arrow() {
+            return to >= 0;
+        }
+
+        /** Whether the other mark is at the same place: the same square, or an arrow between the same squares. */
+        public boolean sameplace(Mark other) {
+            return from == other.from && to == other.to;
+        }
+    }
+
     private static final String[] GLYPHS = {"!", "?", "!!", "??", "!?", "?!"};
 
     private final MoveNode parent;
@@ -98,12 +120,52 @@ public final class MoveNode {
         return (comment != null && comment.contains(DIAGRAM)) || nags.contains(220) || nags.contains(221);
     }
 
-    /** The comment after the move without the diagram mark, or null if nothing else is in it. */
+    /** The arrows and coloured squares drawn on the position after the move, in the order they were drawn. */
+    public List<Mark> marks() {
+        return marksIn(comment);
+    }
+
+    static List<Mark> marksIn(String comment) {
+        if (comment == null || comment.indexOf("[%c") < 0) {
+            return List.of();
+        }
+        List<Mark> marks = new ArrayList<>();
+        java.util.regex.Matcher tag = MARKS.matcher(comment);
+        while (tag.find()) {
+            boolean arrows = tag.group(1).equals("cal");
+            for (String item : tag.group(2).split("[,\\s]+")) {
+                java.util.regex.Matcher m = MARK.matcher(item);
+                if (m.matches() && (m.group(3) != null) == arrows) {
+                    Mark mark = new Mark(Character.toUpperCase(m.group(1).charAt(0)), square(m.group(2)), arrows ? square(m.group(3)) : -1);
+                    if (mark.from() != mark.to() && marks.stream().noneMatch(mark::sameplace)) {
+                        marks.add(mark);
+                    }
+                }
+            }
+        }
+        return marks;
+    }
+
+    private static int square(String name) {
+        return (name.charAt(1) - '1') * 8 + name.charAt(0) - 'a';
+    }
+
+    /** The marks as they are written into a comment: the squares, then the arrows; an empty text for none. */
+    static String write(List<Mark> marks) {
+        StringBuilder squares = new StringBuilder(), arrows = new StringBuilder();
+        for (Mark m : marks) {
+            StringBuilder sb = m.arrow() ? arrows : squares;
+            sb.append(sb.length() == 0 ? "" : ",").append(m.colour()).append(Move.square(m.from())).append(m.arrow() ? Move.square(m.to()) : "");
+        }
+        return (squares.length() == 0 ? "" : "[%csl " + squares + "]") + (arrows.length() == 0 ? "" : "[%cal " + arrows + "]");
+    }
+
+    /** The comment after the move without the marks of a diagram, of arrows and of squares, or null if nothing else is in it. */
     public String commentText() {
         if (comment == null) {
             return null;
         }
-        String text = comment.replace(DIAGRAM, " ").trim().replaceAll("\\s+", " ");
+        String text = MARKS.matcher(comment.replace(DIAGRAM, " ")).replaceAll(" ").trim().replaceAll("\\s+", " ");
         return text.isEmpty() ? null : text;
     }
 

@@ -33,7 +33,12 @@ final class DatabaseTab {
     }
 
     boolean isAt(Path dir) {
-        return real(db.path()).equals(real(dir));
+        return same(db.path(), dir);
+    }
+
+    /** Whether the two paths lead to one directory. */
+    static boolean same(Path a, Path b) {
+        return real(a).equals(real(b));
     }
 
     /** The path with links resolved and in the letter case of the file system, so that one directory has one spelling. */

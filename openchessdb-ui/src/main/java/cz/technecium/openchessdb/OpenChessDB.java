@@ -112,6 +112,9 @@ public final class OpenChessDB {
                 frame.setVisible(true);
                 view.focusBoard(); // otherwise the search field takes the focus and with it the arrow keys
                 view.checkForUpdate(false);
+                view.updateSources(true);
+                // and while the application runs: a source downloaded once a day becomes due in a long session too
+                new Timer(30 * 60 * 1000, tick -> view.updateSources(false)).start();
             });
             timer.setRepeats(false);
             timer.start();
@@ -199,6 +202,7 @@ public final class OpenChessDB {
         Path gameDatabase = view.gameDatabasePath();
         int gameId = view.openGameId();
         List<Path> inWindows = databases.stream().filter(view::isDetached).toList();
+        var updates = view.pendingUpdates(); // the downloads the application had started or planned by itself go on
         view.closeDatabase();
         view.shutdown();
         showView(databases, chosen, gameDatabase, gameId);
@@ -209,6 +213,7 @@ public final class OpenChessDB {
             view.select(chosen);
         }
         view.focusBoard();
+        view.queueUpdates(updates);
     }
 
     private static void quit() {

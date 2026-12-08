@@ -126,7 +126,7 @@ public final class NotationPane extends JTextPane {
         commentSpans.clear();
         building = new DefaultStyledDocument();
         MoveNode root = tree.root();
-        if (root.comment() != null) {
+        if (shown(root) != null) {
             comment(shown(root), "\n", root);
         }
         if (root.next() != null) {
@@ -180,7 +180,7 @@ public final class NotationPane extends JTextPane {
                 }
             }
             append(" ", style);
-            if (n.comment() != null || n.diagram()) {
+            if (shown(n) != null) { // arrows alone are seen on the board, not read
                 comment(shown(n), " ", n);
                 needNumber = true;
             }

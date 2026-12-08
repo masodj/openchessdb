@@ -4,6 +4,7 @@ import static cz.technecium.openchessdb.Texts.t;
 
 import cz.technecium.openchessdb.source.GameSource;
 import cz.technecium.openchessdb.source.SourceList;
+import cz.technecium.openchessdb.source.SourceUpdates;
 import java.awt.BorderLayout;
 import java.awt.Dialog;
 import java.awt.Dimension;
@@ -101,9 +102,54 @@ final class SourcesDialog {
         };
         list.addListSelectionListener(e -> showPlace.run());
         showPlace.run();
+        // how often the chosen source is downloaded without the user asking
+        JComboBox<String> automatic = new JComboBox<>();
+        for (SourceUpdates.Interval i : SourceUpdates.Interval.values()) {
+            automatic.addItem(intervalName(i));
+        }
+        automatic.setToolTipText(t("sources.auto.tip"));
+        // read once, and again after a change: the list asks for it at every repaint
+        java.util.Map<String, SourceUpdates.Interval> intervals = new java.util.HashMap<>(SourceUpdates.intervals());
+        boolean[] showing = new boolean[1];
+        Runnable showInterval = () -> {
+            GameSource source = list.getSelectedValue();
+            showing[0] = true;
+            automatic.setSelectedIndex(source == null ? 0
+                    : intervals.getOrDefault(source.fileName(), SourceUpdates.Interval.NEVER).ordinal());
+            showing[0] = false;
+            automatic.setEnabled(source != null);
+        };
+        list.addListSelectionListener(e -> showInterval.run());
+        showInterval.run();
+        automatic.addActionListener(e -> {
+            GameSource source = list.getSelectedValue();
+            if (!showing[0] && source != null) {
+                SourceUpdates.setInterval(source, SourceUpdates.Interval.values()[automatic.getSelectedIndex()]);
+                intervals.clear();
+                intervals.putAll(SourceUpdates.intervals());
+                list.repaint();
+            }
+        });
+        list.setCellRenderer(new javax.swing.DefaultListCellRenderer() {
+            @Override
+            public java.awt.Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean selected, boolean focus) {
+                super.getListCellRendererComponent(l, value, index, selected, focus);
+                SourceUpdates.Interval i = intervals.getOrDefault(((GameSource) value).fileName(), SourceUpdates.Interval.NEVER);
+                if (i != SourceUpdates.Interval.NEVER) {
+                    setText(value + "  \u2013 " + intervalName(i).toLowerCase(cz.technecium.openchessdb.Texts.language()));
+                }
+                return this;
+            }
+        });
+        JPanel automatically = new JPanel(new BorderLayout(8, 0));
+        automatically.add(new JLabel(t("sources.auto")), BorderLayout.WEST);
+        automatically.add(automatic, BorderLayout.CENTER);
+        JPanel below = new JPanel(new BorderLayout(0, 6));
+        below.add(automatically, BorderLayout.NORTH);
+        below.add(place, BorderLayout.SOUTH);
         JPanel middle = new JPanel(new BorderLayout(0, 6));
         middle.add(scroll, BorderLayout.CENTER);
-        middle.add(place, BorderLayout.SOUTH);
+        middle.add(below, BorderLayout.SOUTH);
         content.add(middle, BorderLayout.CENTER);
         content.add(side, BorderLayout.EAST);
         dialog.setContentPane(content);
@@ -115,6 +161,15 @@ final class SourcesDialog {
     /** Shows the dialog and returns when the user closes it or starts a download; changes are saved as they are made. */
     static void show(Window owner, Actions actions) {
         new SourcesDialog(owner, actions).dialog.setVisible(true);
+    }
+
+    static String intervalName(SourceUpdates.Interval interval) {
+        return switch (interval) {
+            case NEVER -> t("sources.auto.never");
+            case START -> t("sources.auto.start");
+            case DAILY -> t("sources.auto.daily");
+            case WEEKLY -> t("sources.auto.weekly");
+        };
     }
 
     private void save() {

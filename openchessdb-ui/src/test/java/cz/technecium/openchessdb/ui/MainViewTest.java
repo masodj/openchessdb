@@ -3,6 +3,7 @@ package cz.technecium.openchessdb.ui;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -384,6 +385,46 @@ class MainViewTest {
             assertEquals(2, view.databasePaths().size());
             assertEquals(2, view.games().table().getRowCount());
             assertEquals("Lichess: tester: 0 new games.", view.statusText());
+
+            // by itself: the tab that is open gets the new game, and nothing is chosen for the user
+            assertTrue(view.select(dir));
+            server.page("/api/games/user/tester",
+                    cz.technecium.openchessdb.source.SourceDownloadTest.lichessGame("dddddddd", "13:00:00", "Standard", "1. c4 c5"));
+            javax.swing.SwingUtilities.invokeAndWait(() -> assertTrue(view.update(source)));
+            awaitDownload();
+            assertEquals("games.tby", view.databasePath().getFileName().toString(), "the user's database stays in front");
+            assertEquals("Lichess: tester: 1 new games.", view.statusText());
+            assertTrue(view.select(cz.technecium.openchessdb.source.SourceList.database(source)));
+            assertEquals(3, view.games().table().getRowCount());
+
+            // by itself with the database of the source closed: it is opened for the download only
+            javax.swing.SwingUtilities.invokeAndWait(view::closeActiveDatabase);
+            assertEquals(1, view.databasePaths().size());
+            server.page("/api/games/user/tester",
+                    cz.technecium.openchessdb.source.SourceDownloadTest.lichessGame("eeeeeeee", "14:00:00", "Standard", "1. Nf3 d5"));
+            javax.swing.SwingUtilities.invokeAndWait(() -> assertTrue(view.update(source)));
+            awaitDownload();
+            assertEquals(1, view.databasePaths().size(), "no tab was opened");
+            assertEquals("Lichess: tester: 1 new games.", view.statusText());
+            javax.swing.SwingUtilities.invokeAndWait(() -> assertTrue(view.update(source)));
+            awaitDownload();
+            assertEquals("Lichess: tester: 1 new games.", view.statusText(), "one that brings nothing says nothing");
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.openDatabase(cz.technecium.openchessdb.source.SourceList.database(source)));
+            assertEquals(4, view.games().table().getRowCount(), "the games are there when the database is opened");
+
+            // the user opens the database while the application downloads into it: the tab takes the download over
+            javax.swing.SwingUtilities.invokeAndWait(view::closeActiveDatabase);
+            server.page("/api/games/user/tester",
+                    cz.technecium.openchessdb.source.SourceDownloadTest.lichessGame("ffffffff", "15:00:00", "Standard", "1. g3 d5"));
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                assertTrue(view.update(source));
+                view.openDatabase(cz.technecium.openchessdb.source.SourceList.database(source));
+                assertNotNull(view.games().activityText(), "the tab shows the download");
+            });
+            awaitDownload();
+            assertEquals(2, view.databasePaths().size());
+            assertNull(view.games().activityText());
+            assertEquals(5, view.games().table().getRowCount());
             javax.swing.SwingUtilities.invokeAndWait(view::closeDatabase);
         } finally {
             stop.invoke(server);

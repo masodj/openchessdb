@@ -33,6 +33,56 @@ class GameTreeTest {
     }
 
     @Test
+    void arrowsAndColouredSquaresAreKeptWithTheMove() {
+        GameTree t = GameTree.newGame();
+        MoveNode e4 = play(t, t.root(), "e4");
+        MoveNode e5 = play(t, e4, "e5");
+        assertEquals(java.util.List.of(), e4.marks());
+
+        // drawn on the board: an arrow e4-e5 in green, the square d4 in red
+        java.util.List<MoveNode.Mark> drawn = java.util.List.of(new MoveNode.Mark('R', 27, -1), new MoveNode.Mark('G', 28, 36));
+        t.setMarks(e4, drawn);
+        assertEquals(drawn, e4.marks());
+        assertNull(e4.commentText(), "they are no text");
+        assertEquals("1. e4 {[%csl Rd4][%cal Ge4e5]} 1... e5 *", movetext(t.toPgn()));
+
+        // a comment, a diagram and the marks get on with each other
+        t.setComments(e4, null, "The centre.");
+        t.setDiagram(e4, true);
+        assertEquals(drawn, e4.marks());
+        assertEquals("The centre.", e4.commentText());
+        assertTrue(e4.diagram());
+        assertEquals("1. e4 {[#] [%csl Rd4][%cal Ge4e5] The centre.} 1... e5 *", movetext(t.toPgn()));
+        t.setDiagram(e4, false);
+        t.setComments(e4, null, null);
+        assertEquals(drawn, e4.marks(), "a comment taken away leaves the marks");
+        t.setMarks(e4, java.util.List.of());
+        assertNull(e4.comment());
+
+        // as other programs write them: in any order, several tags, with spaces; what is not a mark is passed over
+        t.setComments(e5, null, "Good. [%cal Rd1h5, Yg1f3,Gd1h5,Xz9z9,Be4e4] [%csl Bf7] and [%csl Gh5,Bf7] [%eval 0.3]");
+        assertEquals(java.util.List.of(new MoveNode.Mark('B', 53, -1), new MoveNode.Mark('G', 39, -1), new MoveNode.Mark('R', 3, 39),
+                new MoveNode.Mark('Y', 6, 21)), e5.marks(), "the squares first, as they are written");
+        assertEquals("Good. and [%eval 0.3]", e5.commentText());
+        t.setMarks(t.root(), java.util.List.of(new MoveNode.Mark('Y', 12, 28)));
+        assertEquals("{[%cal Ye2e4]} 1. e4", movetext(t.toPgn()).substring(0, 20));
+
+        // those of the start position are written before the first move, and are read back from there
+        GameTree again = GameTree.newGame();
+        MoveNode d4 = play(again, again.root(), "d4");
+        again.setComments(d4, "Queen's pawn. [%cal Gd2d4] [%csl Rd4]", null);
+        assertEquals(java.util.List.of(new MoveNode.Mark('R', 27, -1), new MoveNode.Mark('G', 11, 27)), again.root().marks());
+        assertEquals("Queen's pawn.", d4.commentBefore());
+        assertEquals("{[%csl Rd4][%cal Gd2d4] Queen's pawn.} 1. d4 *", movetext(again.toPgn()));
+
+        // removing the comments of the game removes them too
+        t.clearComments();
+        assertEquals(java.util.List.of(), e5.marks());
+        assertEquals(java.util.List.of(), t.root().marks());
+        assertEquals("1. e4 e5 *", movetext(t.toPgn()));
+    }
+
+    @Test
     void movesVariationsAndComments() {
         GameTree t = GameTree.newGame();
         MoveNode e4 = play(t, t.root(), "e4");
