@@ -52,6 +52,9 @@ Remove-Item $work, $out -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force (Join-Path $work "input"), (Join-Path $work "icons"), $out | Out-Null
 Copy-Item $jar.FullName (Join-Path $work "input")
 Copy-Item (Join-Path $root "openchessdb-ui\target\lib\*.jar") (Join-Path $work "input")
+# the licenses, to be read without opening a jar; those of the Java runtime are in its folder "legal"
+Copy-Item (Join-Path $root "LICENSE"), (Join-Path $root "THIRD-PARTY.md") (Join-Path $work "input")
+Copy-Item (Join-Path $root "licenses") (Join-Path $work "input\licenses") -Recurse
 Invoke-Checked "${bin}java" @("-cp", (Join-Path $work "input\*"), "cz.technecium.openchessdb.ui.IconExport", (Join-Path $work "icons"))
 
 $common = @(

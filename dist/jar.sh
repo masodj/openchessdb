@@ -70,6 +70,8 @@ for jar in "${LIBRARIES[@]}" "$JAR"; do
 done
 cp "$ROOT/LICENSE" "$WORK/all/META-INF/LICENSE"
 cp "$ROOT/THIRD-PARTY.md" "$WORK/all/META-INF/THIRD-PARTY.md"
+mkdir -p "$WORK/all/META-INF/licenses"
+cp "$ROOT"/licenses/* "$WORK/all/META-INF/licenses/"
 
 # Multi-Release: a library has classes of its own for newer Java in META-INF/versions.
 cat > "$WORK/manifest" <<EOF

@@ -1,7 +1,10 @@
 # Third-party content
 
 OpenChessDB itself is under the MIT License (see [LICENSE](LICENSE)). It contains or is distributed
-with the following work of others.
+with the following work of others. This file and the full texts of the licenses named in it
+(folder [licenses](licenses)) are inside every package: in `META-INF` of the jars and beside the
+application's jars in the packaged application. The licenses of the Java runtime are in its folder
+`legal`.
 
 ## Chess pieces
 
@@ -53,11 +56,28 @@ there; cbvault credits [asdfjkl/cbh2pgn](https://github.com/asdfjkl/cbh2pgn) (MI
 unpacking of archives (`CbvArchive.java`) was written from cbvault's description of the container
 alone (`docs/format-spec-uncbv.md`, a statement of the format's facts that names the GPL program
 [uncbv](https://github.com/antoyo/uncbv) as where they were learnt); no code of uncbv was read or
-used. All three projects named first are under the MIT License:
+used.
+
+What was worked from, exactly:
+
+| Project | Revision | License of that revision |
+|---|---|---|
+| cbvault | version 0.4.0, commit `09326bbcd8232ac766ff0d5530d38267db956930`, as of 4 December 2026 | MIT |
+| oschess-cb-bridge, through cbvault | commits `ca9e8f8e4389edd6430f02a14b33ff53552bcadc` (v1.0.0) and `bffebfc498d52b4e4631aed32b2f8e8194d125ff` (v1.0.3), the ones cbvault names as its source | MIT |
+| asdfjkl/cbh2pgn, through both | the four tables of 256 bytes only | MIT |
+
+Later revisions of oschess-cb-bridge are under the AGPL; nothing of them was read or used. Neither
+was any code under the GPL or the AGPL: the programs of that kind that cbvault names (scidb, libcbh,
+uncbv, Source2Metal, FelixKling/cbh2pgn) it runs only to compare results with, and OpenChessDB does
+not use them at all. The archive in the tests (`sample.cbv`) was made for OpenChessDB by a generator
+of its own and holds invented games.
+
+The three projects are under the MIT License:
 
 ```
 Copyright (c) 2026 cbvault Contributors
 Copyright (c) 2026 the oschess-cb-bridge contributors
+Copyright (c) 2022 Dominik Klein
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -78,8 +98,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-OpenChessDB is not affiliated with ChessBase GmbH; "ChessBase" is their trademark and names the
-format here.
+OpenChessDB is an independent open-source application that reads ChessBase's database files for
+the sake of interoperability. "ChessBase" is a trademark of its owner and only names the format
+here. OpenChessDB is not affiliated with, endorsed by or sponsored by ChessBase GmbH.
 
 ## Names of the openings
 
@@ -90,16 +111,41 @@ its five files put together. Its authors have released it into the public domain
 
 ## FlatLaf
 
-The look and feel, [FlatLaf](https://www.formdev.com/flatlaf/) by FormDev Software GmbH, is used
-as a library under the Apache License 2.0.
+The look and feel, [FlatLaf](https://www.formdev.com/flatlaf/) 3.8 by FormDev Software GmbH, is
+used unchanged as a library under the Apache License 2.0
+([licenses/Apache-2.0.txt](licenses/Apache-2.0.txt)). Its source is at
+<https://github.com/JFormDesigner/FlatLaf>.
 
 ## Logback and SLF4J
 
-The log is written with [Logback](https://logback.qos.ch/) by QOS.ch, used as a library under
-the Eclipse Public License 1.0 (it is dual-licensed with the LGPL 2.1), through the API of
-[SLF4J](https://www.slf4j.org/), which is under the MIT License.
+The log is written with [Logback](https://logback.qos.ch/) 1.5.38 (`logback-classic` and
+`logback-core`) by QOS.ch. Logback is offered under the Eclipse Public License 1.0 or the LGPL 2.1;
+OpenChessDB uses it, unchanged, under the Eclipse Public License 1.0
+([licenses/EPL-1.0.txt](licenses/EPL-1.0.txt)). Its source code is available at
+<https://github.com/qos-ch/logback>. The license of OpenChessDB does not apply to Logback, and
+QOS.ch and Logback's other contributors give no warranty and take no liability for it.
+
+Logback is reached through the API of [SLF4J](https://www.slf4j.org/) 2.0.17, which is under the
+MIT License ([licenses/SLF4J-MIT.txt](licenses/SLF4J-MIT.txt)), Copyright (c) 2004-2022 QOS.ch Sarl
+(Switzerland).
+
+No other library is inside the application; the tests use JUnit, which is not distributed with it.
 
 ## Java runtime
 
-The packaged application contains a Java runtime (OpenJDK), licensed under the GNU General Public
-License, version 2, with the Classpath Exception.
+Every package but the `.jar` contains a Java runtime: a part of the
+[Eclipse Temurin](https://adoptium.net/temurin/) build of OpenJDK 25, cut down with the JDK's own
+tools `jlink` and `jpackage` to the modules the application uses, and otherwise unchanged. It is
+licensed under the GNU General Public License, version 2, with the Classpath Exception; that
+license, and the licenses of what OpenJDK itself contains, are in the folder `legal` of the runtime
+inside the package. The file `release` beside it names the exact version. The source code of that
+version is published by the Eclipse Adoptium project: <https://adoptium.net/temurin/releases/>
+(*Source code archives*) and <https://github.com/adoptium/jdk25u>.
+
+## What is downloaded, not distributed
+
+OpenChessDB comes with no games and no chess engine. What the user asks it to download comes from
+its publisher and stays under the publisher's terms: games from Lichess, Chess.com, The Week in
+Chess, www.chess.cz or an address the user gives, the answers of the opening explorer and the
+endgame tablebase of Lichess, and [Stockfish](https://stockfishchess.org/), which is under the
+GPL 3 and is fetched from its own releases.

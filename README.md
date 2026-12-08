@@ -308,6 +308,17 @@ you use it, consider [supporting it](https://lichess.org/patron).
 
 OpenChessDB is an independent project. It is not part of Lichess and Lichess does not endorse it.
 
+## ChessBase files and the games of others
+
+OpenChessDB is an independent open-source chess database application that reads ChessBase's
+database files. ChessBase is a trademark of its owner. OpenChessDB is not affiliated with, endorsed
+by or sponsored by ChessBase GmbH.
+
+OpenChessDB reads file formats and manages databases; it comes with no games and gives no rights
+to the databases of others or to what is in them. Whether you may open, import, download, copy,
+export or pass on a database, its comments and analyses included, is between you and whoever
+holds the rights to it.
+
 ## License
 
 OpenChessDB is open source under the [MIT License](LICENSE): use it, change it and pass it on freely,
@@ -316,6 +327,9 @@ as long as the copyright notice stays.
 The chess pieces are the set by Colin M.L. Burnett, used under the BSD 3-Clause License. The
 packaged application includes [FlatLaf](https://www.formdev.com/flatlaf/) (Apache License 2.0),
 [Logback](https://logback.qos.ch/) and SLF4J (EPL 1.0 / LGPL 2.1 and MIT) and
-a Java runtime (GPL 2 with the Classpath Exception). Details are in [THIRD-PARTY.md](THIRD-PARTY.md).
+a Java runtime, the Eclipse Temurin build of OpenJDK (GPL 2 with the Classpath Exception). Where each
+comes from, the code the reader of ChessBase files was written after, and where the source of the
+runtime is, is in [THIRD-PARTY.md](THIRD-PARTY.md); the full texts of the licenses are in
+[licenses](licenses) and inside every package.
 
 Copyright © 2026 Martin Sobek (masodj@centrum.cz)

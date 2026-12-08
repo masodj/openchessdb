@@ -136,6 +136,7 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; bac
 footer { margin-top: 72px; padding: 26px 0 34px; background: var(--green-deep); color: #c5d6cd; font-size: 0.92rem; }
 footer a { color: var(--cream); }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 8px 24px; justify-content: space-between; }
+footer .legal { order: 3; flex-basis: 100%; font-size: 0.85rem; }
 
 @media (max-width: 600px) {
   body { font-size: 16px; }

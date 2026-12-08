@@ -2,6 +2,14 @@
 
 All notable changes to OpenChessDB are listed here, newest first.
 
+## Unreleased
+
+- **Licenses in every package**: `LICENSE`, `THIRD-PARTY.md` and the full texts of the licenses of
+  the libraries are now beside the application's jars in the packaged application and in
+  `META-INF` of the jars. `THIRD-PARTY.md` names the exact revisions the reader of ChessBase files
+  was written after, with the copyright notice of the move tables, the build of the Java runtime
+  and where its source is.
+
 ## 1.6.2 – 2026-12-08
 
 - **Arrows and coloured squares** on the board: drag with the right mouse button for an arrow,

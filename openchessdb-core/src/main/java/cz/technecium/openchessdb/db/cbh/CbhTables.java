@@ -5,8 +5,9 @@ package cz.technecium.openchessdb.db.cbh;
  * move stream goes through the table of the game's encoding mode. Each is a permutation of 0-255.
  *
  * <p>The table data follows the published descriptions of the format; this copy was taken from the
- * MIT-licensed cbvault project (which credits oschess-cb-bridge and asdfjkl/cbh2pgn, both MIT),
- * see THIRD-PARTY.md.
+ * MIT-licensed cbvault project (which credits oschess-cb-bridge and asdfjkl/cbh2pgn, both MIT;
+ * Copyright (c) 2026 cbvault Contributors, Copyright (c) 2026 the oschess-cb-bridge contributors,
+ * Copyright (c) 2022 Dominik Klein), see THIRD-PARTY.md for the license.
  */
 final class CbhTables {
     private CbhTables() {}

@@ -34,6 +34,9 @@ rm -rf "$WORK" "$OUT"
 mkdir -p "$WORK/input" "$WORK/icons" "$OUT"
 cp "$JAR" "$WORK/input/"
 cp "$ROOT"/openchessdb-ui/target/lib/*.jar "$WORK/input/"
+# the licenses, to be read without opening a jar; those of the Java runtime are in its folder "legal"
+cp "$ROOT/LICENSE" "$ROOT/THIRD-PARTY.md" "$WORK/input/"
+cp -R "$ROOT/licenses" "$WORK/input/licenses"
 "${JAVA_BIN}java" -cp "$WORK/input/*" cz.technecium.openchessdb.ui.IconExport "$WORK/icons"
 
 # what goes into the packed Java runtime: only the modules the application uses
