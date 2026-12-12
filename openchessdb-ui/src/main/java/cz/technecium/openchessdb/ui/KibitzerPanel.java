@@ -48,6 +48,8 @@ public final class KibitzerPanel extends JPanel {
     private final JLabel info = new JLabel(t("kib.off"));
     private final JLabel title = new JLabel();
     private final JTextArea output = new JTextArea();
+    /** The font of the lines while moves are written with letters; with figurines it is the font that has them. */
+    private final Font lettersFont;
     private final Timer refresh = new Timer(120, e -> render());
 
     private Board position = Board.start();
@@ -107,7 +109,8 @@ public final class KibitzerPanel extends JPanel {
         output.setLineWrap(true);
         output.setWrapStyleWord(true);
         output.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
-        output.setFont(output.getFont().deriveFont(Font.PLAIN));
+        lettersFont = output.getFont().deriveFont(Font.PLAIN);
+        output.setFont(lettersFont);
         output.setToolTipText(t("kib.line.tip"));
         output.addMouseListener(new MouseAdapter() {
             @Override
@@ -277,6 +280,17 @@ public final class KibitzerPanel extends JPanel {
         changed = false;
     }
 
+    /** Writes the lines on show again, after the way moves are written changed. */
+    void rewrite() {
+        synchronized (lines) {
+            if (lines.isEmpty()) {
+                return; // a text that is no line of an engine stays
+            }
+        }
+        changed = true;
+        render();
+    }
+
     /** Puts the engine's newest lines on screen. Runs on a timer: engines report far faster than anyone reads. */
     private void render() {
         if (!changed || engine == null) {
@@ -297,6 +311,10 @@ public final class KibitzerPanel extends JPanel {
             }
         }
         shown = moves;
+        Font font = Figurines.forMoves(lettersFont);
+        if (!font.equals(output.getFont())) {
+            output.setFont(font);
+        }
         output.setText(sb.toString());
         output.setCaretPosition(0);
         if (best != null) {

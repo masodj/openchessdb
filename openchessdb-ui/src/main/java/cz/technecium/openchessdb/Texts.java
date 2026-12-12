@@ -108,13 +108,59 @@ public final class Texts {
     /** The letters of king, queen, rook, bishop and knight in PGN - and in English. */
     private static final String PGN_PIECES = "KQRBN";
 
+    /** The figurines of king, queen, rook, bishop and knight; the white ones, for both sides, as chess books print them. */
+    private static final String FIGURINES = "\u2654\u2655\u2656\u2657\u2658";
+    private static final String FIGURINES_PREFERENCE = "figurines";
+    private static volatile boolean figurines;
+
+    /** True if moves are shown with figurines in place of the letters of the pieces. */
+    public static boolean figurines() {
+        return figurines;
+    }
+
+    /** For moves shown from now on; what is on the screen already is to be shown again. */
+    public static void setFigurines(boolean on) {
+        figurines = on;
+    }
+
+    /** Like {@link #setFigurines} and remembered for the next start. */
+    public static void saveFigurines(boolean on) {
+        setFigurines(on);
+        try {
+            preferences().putBoolean(FIGURINES_PREFERENCE, on);
+        } catch (RuntimeException e) {
+            // the choice holds for this session only
+        }
+    }
+
+    /** The choice made earlier; letters without one. */
+    public static boolean loadFigurines() {
+        try {
+            return preferences().getBoolean(FIGURINES_PREFERENCE, false);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     /**
-     * A move as it is written in the language of the application: with that language's letters
-     * for the pieces, e.g. Czech "Jf3" and "Dxd8+" for "Nf3" and "Qxd8+". Only for showing moves -
-     * games are stored and exchanged in the English notation of PGN.
+     * A move as the application shows it: with figurines for the pieces if the user chose them, as in
+     * "\u2658f3", else with the letters of the application's language, see {@link #sanInLetters}.
+     * Only for showing moves - games are stored and exchanged in the English notation of PGN.
      */
     public static String san(String san) {
-        String pieces = t("notation.pieces");
+        return figurines ? withPieces(san, FIGURINES) : sanInLetters(san);
+    }
+
+    /**
+     * A move with the letters of the application's language for the pieces, e.g. Czech "Jf3" and
+     * "Dxd8+" for "Nf3" and "Qxd8+": for a text that is kept, like a comment, and may be read where
+     * figurines cannot be shown.
+     */
+    public static String sanInLetters(String san) {
+        return withPieces(san, t("notation.pieces"));
+    }
+
+    private static String withPieces(String san, String pieces) {
         if (pieces.equals(PGN_PIECES) || pieces.length() != PGN_PIECES.length()) {
             return san;
         }

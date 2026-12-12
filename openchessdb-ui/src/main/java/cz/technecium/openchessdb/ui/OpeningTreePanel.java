@@ -100,6 +100,17 @@ final class OpeningTreePanel extends JPanel {
             table.getTableHeader().setReorderingAllowed(false);
         }
         moveTable.setRowHeight(moveTable.getRowHeight() + 4);
+        // the moves: in the font of the figurines while those are on
+        DefaultTableCellRenderer move = new DefaultTableCellRenderer() {
+            @Override
+            public java.awt.Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
+                java.awt.Component c = super.getTableCellRendererComponent(table, value, selected, focus, row, column);
+                c.setFont(Figurines.forMoves(table.getFont()));
+                return c;
+            }
+        };
+        moveTable.getColumnModel().getColumn(0).setCellRenderer(move);
+        endTable.getColumnModel().getColumn(0).setCellRenderer(move);
         moveTable.getColumnModel().getColumn(2).setCellRenderer(new ResultBar());
         DefaultTableCellRenderer right = new DefaultTableCellRenderer();
         right.setHorizontalAlignment(JLabel.RIGHT);

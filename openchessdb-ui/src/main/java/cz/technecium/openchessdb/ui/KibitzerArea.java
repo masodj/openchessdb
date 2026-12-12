@@ -75,6 +75,13 @@ public final class KibitzerArea extends JPanel {
         return kibitzers.isEmpty() ? EMPTY_HEIGHT : kibitzers.size() * KIBITZER_HEIGHT;
     }
 
+    /** Writes the lines of all kibitzers again, after the way moves are written changed. */
+    void rewrite() {
+        for (KibitzerPanel k : kibitzers) {
+            k.rewrite();
+        }
+    }
+
     /** The position all kibitzers analyse from now on. */
     public void setPosition(Board board) {
         position = board;

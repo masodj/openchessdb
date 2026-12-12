@@ -4,8 +4,8 @@ import java.util.Locale;
 
 /**
  * A place on the internet games are downloaded from: a player on a chess server, a competition
- * of the Czech chess federation, the weekly issues of The Week in Chess, or a file of games at an
- * address of the user's own.
+ * of the Czech chess federation, a tournament on chess-results.com, the weekly issues of The Week
+ * in Chess, or a file of games at an address of the user's own.
  *
  * @param service the server
  * @param user    the player's user name there; for a competition its number; for The Week in Chess
@@ -21,6 +21,7 @@ public record GameSource(Service service, String user, String title, String enco
     /** The servers games can be downloaded from. */
     public enum Service {
         LICHESS("Lichess", "lichess"), CHESS_COM("Chess.com", "chesscom"), CHESS_CZ("Chess.cz", "chesscz"),
+        CHESS_RESULTS("Chess-Results", "chessresults"),
         TWIC("The Week in Chess", "twic"), URL("URL", "url");
 
         private final String title;
@@ -90,7 +91,7 @@ public record GameSource(Service service, String user, String title, String enco
     public static boolean isValid(Service service, String user) {
         return service != null && switch (service) {
             case LICHESS, CHESS_COM -> isUserName(user);
-            case CHESS_CZ -> isCompetition(user);
+            case CHESS_CZ, CHESS_RESULTS -> isCompetition(user);
             case TWIC -> isIssue(user);
             case URL -> isAddress(user);
         };

@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, FIGURINES, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT
     }
 
     Ribbon() {
@@ -326,6 +326,11 @@ final class Ribbon extends JTabbedPane {
                     g.draw(new Ellipse2D.Double(4, 4, 16, 16));
                     g.draw(new Ellipse2D.Double(8.5, 4, 7, 16));
                     g.draw(new Line2D.Double(4, 12, 20, 12));
+                }
+                case FIGURINES -> { // a pawn
+                    g.draw(new Ellipse2D.Double(9, 3.5, 6, 6));
+                    g.draw(path(10.3, 9.6, 7.5, 17.5, 16.5, 17.5, 13.7, 9.6));
+                    g.draw(new Line2D.Double(5.5, 20.5, 18.5, 20.5));
                 }
                 case DATABASE_CLOSE -> {
                     cylinder(g);

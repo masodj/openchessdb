@@ -198,11 +198,13 @@ final class SourcesDialog {
             what.setText(switch (s) {
                 case LICHESS, CHESS_COM -> t("sources.user");
                 case CHESS_CZ -> t("sources.competition");
+                case CHESS_RESULTS -> t("sources.tournament");
                 case TWIC -> t("sources.issue");
                 case URL -> t("sources.address");
             });
             user.setToolTipText(s == GameSource.Service.TWIC ? t("sources.issue.tip", GameSource.FIRST_ISSUE)
-                    : s == GameSource.Service.URL ? t("sources.address.tip") : null);
+                    : s == GameSource.Service.URL ? t("sources.address.tip")
+                    : s == GameSource.Service.CHESS_RESULTS ? t("sources.tournament.tip") : null);
             title.setEnabled(s == GameSource.Service.URL); // the others have names of their own
             encoding.setEnabled(s == GameSource.Service.URL);
             choose.setVisible(s == GameSource.Service.CHESS_CZ);
@@ -237,12 +239,14 @@ final class SourcesDialog {
             String name = switch (chosen) {
                 case LICHESS, CHESS_COM, URL -> user.getText().trim();
                 case CHESS_CZ -> competitionNumber(user.getText());
+                case CHESS_RESULTS -> cz.technecium.openchessdb.source.ChessResults.number(user.getText());
                 case TWIC -> issueNumber(user.getText());
             };
             if (!GameSource.isValid(chosen, name)) {
                 JOptionPane.showMessageDialog(dialog, switch (chosen) {
                     case LICHESS, CHESS_COM -> t("sources.problem.user");
                     case CHESS_CZ -> t("sources.problem.competition");
+                    case CHESS_RESULTS -> t("sources.problem.tournament");
                     case TWIC -> t("sources.problem.issue", GameSource.FIRST_ISSUE);
                     case URL -> t("sources.problem.address");
                 },

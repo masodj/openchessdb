@@ -90,6 +90,7 @@ public final class OpenChessDB {
         FontSize.apply(FontSize.load());
         Theme.apply(Theme.load());
         Texts.setLanguage(Texts.language()); // again, now that the look and feel is in place: dialog button texts
+        Texts.setFigurines(Texts.loadFigurines());
         Log.logStart(AboutDialog.version());
         // the databases of the last session again, and the one named on the command line in front
         List<Path> databases = new ArrayList<>(rememberedDatabases());

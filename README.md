@@ -46,6 +46,10 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
   keep into your own database.
 - **Czech team competitions.** Pick a league or a regional competition from www.chess.cz and get
   the games its organisers publish, whether they attach a file per round or one that grows.
+- **Tournaments on chess-results.com.** Give the address of a tournament's or league's page there
+  (or its number) and get the games its organisers published, round by round; a later download
+  brings the rounds played since. The games are for your own database: the site's terms do not
+  allow publishing them elsewhere.
 - **The Week in Chess.** The games of the weekly magazine come issue by issue into a database of
   their own: the latest ten issues, or every issue from the one you name; later downloads bring
   the issues that came out since.
@@ -80,7 +84,8 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
 - **Open source.** MIT licensed, the database library included.
 - **Small and self-contained.** Two small libraries (look and feel, logging), no database server, no
   installation of Java needed for the packaged application. English and Czech user interface, light and dark mode, five font sizes. In Czech the moves are
-  written in Czech notation (Jf3, Dxd8+).
+  written in Czech notation (Jf3, Dxd8+). *Settings → Figurines* writes the pieces as figurines
+  (♘f3, ♕xd8+) in either language.
 
 ## Speed
 
@@ -169,7 +174,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.6.2.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.6.3.jar [database.tby]
 ```
 
 ## A short tour
@@ -193,7 +198,7 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.2.jar [database.tby]
    the key held). The same again takes one away. They are kept with the move, in the way ChessBase,
    Lichess and Chess.com write them into PGN (`[%cal …]`, `[%csl …]`), so those of imported games show too.
 6. **Download**: *Database → Sources* keeps a list of players on Lichess and Chess.com, of team
-   competitions on www.chess.cz, of The Week in Chess and of files at addresses of your own. *Download* opens the games of a source in a tab and adds the new
+   competitions on www.chess.cz, of tournaments on chess-results.com, of The Week in Chess and of files at addresses of your own. *Download* opens the games of a source in a tab and adds the new
    ones while you go on working; *Download by itself* in the same dialog has the application fetch the new
    games of a source in the background - at every start, once a day or once a week - without opening its database; *Copy to
    database* in the right-click menu of the list puts the selected games into another open database.
@@ -274,7 +279,8 @@ When it starts, at most once a day, OpenChessDB asks GitHub (api.github.com) for
 latest release, to tell you about a newer version; it sends its own name and version and nothing
 else, and *Settings → Updates* switches it off. Apart from that it sends nothing, unless you download games under *Sources* (by hand, or by itself for the sources you set that for - none to begin with) or look at the *Opening tree* or the *Tablebase*. For a download it asks lichess.org or api.chess.com for
 the public games of the user name you entered, reads the pages and PGN files of the competition
-you chose from www.chess.cz, or the list of issues and the game files of The Week in Chess from
+you chose from www.chess.cz, or the page of the tournament you named on chess-results.com and its
+page of games, whose form it sends for the rounds that have new games, or the list of issues and the game files of The Week in Chess from
 theweekinchess.com, or the file at the address you gave, and tells the server its own name and version. While the *Opening tree* tab is showing - and
 only then - the position on the board is sent to the opening explorer of Lichess; likewise to its endgame tablebase while the *Tablebase* tab is showing. The
 downloaded games are kept in the data folder of the application (`%LOCALAPPDATA%\OpenChessDB\sources`,
@@ -296,7 +302,7 @@ four files of 2 MB.
 
 ## What is new
 
-See the [changelog](CHANGELOG.md).
+See the [changelog](CHANGELOG.md) ([česky](CHANGELOG.cs.md)).
 
 ## Thanks
 
@@ -324,7 +330,8 @@ holds the rights to it.
 OpenChessDB is open source under the [MIT License](LICENSE): use it, change it and pass it on freely,
 as long as the copyright notice stays.
 
-The chess pieces are the set by Colin M.L. Burnett, used under the BSD 3-Clause License. The
+The chess pieces are the set by Colin M.L. Burnett, used under the BSD 3-Clause License; the
+figurines in moves are drawn with the font DejaVu Sans (its own free license). The
 packaged application includes [FlatLaf](https://www.formdev.com/flatlaf/) (Apache License 2.0),
 [Logback](https://logback.qos.ch/) and SLF4J (EPL 1.0 / LGPL 2.1 and MIT) and
 a Java runtime, the Eclipse Temurin build of OpenJDK (GPL 2 with the Classpath Exception). Where each

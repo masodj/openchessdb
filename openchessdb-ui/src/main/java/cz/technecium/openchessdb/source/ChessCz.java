@@ -210,7 +210,7 @@ public final class ChessCz {
         return unescape(html.replaceAll("<[^>]*>", " ")).replace(' ', ' ').replaceAll("\\s+", " ").strip();
     }
 
-    private static String unescape(String s) {
+    static String unescape(String s) {
         Matcher m = ENTITY.matcher(s);
         StringBuilder sb = new StringBuilder();
         while (m.find()) {

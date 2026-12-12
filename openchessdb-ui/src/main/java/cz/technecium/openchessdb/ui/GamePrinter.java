@@ -81,7 +81,18 @@ final class GamePrinter implements Pageable, Printable {
 
         Diagram(Board board, String caption, float columnWidth) {
             this.board = board;
-            this.caption = caption == null ? null : new TextLayout(caption, smallFont, CONTEXT);
+            if (caption == null) {
+                this.caption = null;
+            } else {
+                AttributedString styled = new AttributedString(caption);
+                styled.addAttribute(TextAttribute.FONT, smallFont);
+                for (int at = 0; at < caption.length(); at++) {
+                    if (Figurines.is(caption.charAt(at))) {
+                        styled.addAttribute(TextAttribute.FONT, Figurines.beside(smallFont), at, at + 1);
+                    }
+                }
+                this.caption = new TextLayout(styled.getIterator(), CONTEXT);
+            }
             this.side = Math.min(columnWidth * 0.66f, 170);
         }
 
@@ -338,7 +349,13 @@ final class GamePrinter implements Pageable, Printable {
                 int start = (Integer) fonts.get(i)[0];
                 int end = Math.min(text.length(), i + 1 < fonts.size() ? (Integer) fonts.get(i + 1)[0] : text.length());
                 if (start < end) {
-                    styled.addAttribute(TextAttribute.FONT, fonts.get(i)[1], start, end);
+                    Font font = (Font) fonts.get(i)[1];
+                    styled.addAttribute(TextAttribute.FONT, font, start, end);
+                    for (int at = start; at < end; at++) {
+                        if (Figurines.is(text.charAt(at))) {
+                            styled.addAttribute(TextAttribute.FONT, Figurines.beside(font), at, at + 1);
+                        }
+                    }
                 }
             }
             wrap(styled, text, leading, options.justified()).forEach(this::place);

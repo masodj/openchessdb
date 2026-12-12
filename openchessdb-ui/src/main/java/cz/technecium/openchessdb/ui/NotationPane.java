@@ -209,10 +209,29 @@ public final class NotationPane extends JTextPane {
 
     private void append(String text, SimpleAttributeSet style) {
         try {
-            building.insertString(building.getLength(), text, style);
+            int from = 0;
+            for (int i = 0; i < text.length(); i++) {
+                if (Figurines.is(text.charAt(i))) {
+                    building.insertString(building.getLength(), text.substring(from, i), style);
+                    building.insertString(building.getLength(), text.substring(i, i + 1), larger(style));
+                    from = i + 1;
+                }
+            }
+            building.insertString(building.getLength(), text.substring(from), style);
         } catch (BadLocationException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** The style of a figurine: in the font that comes with the application, larger than the letters and never bold, see {@link Figurines}. */
+    private SimpleAttributeSet larger(SimpleAttributeSet style) {
+        SimpleAttributeSet larger = new SimpleAttributeSet(style);
+        if (Figurines.family() != null) {
+            StyleConstants.setFontFamily(larger, Figurines.family());
+        }
+        StyleConstants.setFontSize(larger, Math.round(getFont().getSize() * Figurines.SCALE));
+        StyleConstants.setBold(larger, false);
+        return larger;
     }
 
     /** Adds a comment and remembers where it is and which move it belongs to. */

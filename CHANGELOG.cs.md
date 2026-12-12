@@ -1,0 +1,330 @@
+# Přehled změn
+
+Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
+
+## 1.6.3 – 2026-12-12
+
+- **Turnaje na chess-results.com jako zdroj partií**: v *Databáze → Zdroje* zvolte
+  *Chess-Results* a zadejte adresu stránky turnaje, nebo jeho číslo. Partie, které pořadatelé
+  zveřejnili, se stahují kolo po kole a příští stažení se ptá jen na kola, u kterých se změnil
+  počet partií. Funguje to pro jakýkoli turnaj nebo ligu na tomto webu, třeba pro slovenské ligy.
+- **Figurky v notaci**: *Nastavení → Figurky v notaci* píše figury v tazích figurkami
+  (♘f3, ♕xd8+) místo písmen: v notaci, ve stromu zahájení, v řádcích kibiců a při tisku. Kreslí
+  se písmem DejaVu Sans, které je součástí aplikace, takže vypadají na každém systému stejně.
+  Partie se ukládají a exportují s písmeny jako dosud, stejně jako komentáře, které píše motor.
+- **Licence v každém balíčku**: `LICENSE`, `THIRD-PARTY.md` a úplné texty licencí knihoven jsou
+  nově vedle souborů jar v zabalené aplikaci a v `META-INF` uvnitř nich. `THIRD-PARTY.md` uvádí
+  přesné revize, podle kterých vznikl čtenář souborů ChessBase, s copyrightem tabulek tahů,
+  sestavení Java runtime a místo, kde je jeho zdrojový kód.
+
+## 1.6.2 – 2026-12-08
+
+- **Šipky a barevná pole** na šachovnici: tažením pravým tlačítkem myši nakreslíte šipku,
+  kliknutím označíte pole; Ctrl, Shift a Alt volí červenou, zelenou a modrou. Nakreslením téhož
+  znovu se značka odstraní. Ukládají se s tahem jako `[%cal …]` a `[%csl …]` v jeho komentáři,
+  stejně jako v ChessBase, na Lichess a Chess.com, takže se zobrazí i šipky z partií odtamtud a
+  ty nakreslené zde odejdou s exportem. *Smazat komentáře* odstraní i je.
+- **Zdroje, které se stahují samy**: v *Databáze → Zdroje* lze u každého zdroje nastavit, že se
+  má stahovat při každém spuštění programu, jednou denně nebo jednou týdně. Nové partie přibývají
+  na pozadí, zdroj po zdroji, bez otevření záložky; otevřená databáze je dostane do svého
+  seznamu. Když stažení přineslo partie, řekne to stavový řádek. Dokud to u zdroje nenastavíte,
+  nic se samo nestahuje.
+
+## 1.6.1 – 2026-12-07
+
+- **Starší ročníky soutěží svazu** na chess.cz: jakmile ve výběru soutěží zvolíte ligu
+  (Extraliga, 1. liga, 2. liga, ligy mládeže), pole *Ročník* nabídne všechny roky, kdy se hrála.
+  Dosud šel ročník volit jen u krajů.
+- **Spustitelný jar** je od tohoto vydání součástí každého vydání: `OpenChessDB-….jar`, aplikace
+  s knihovnami v jednom souboru, pro každý systém s Javou 25 nebo novější
+  (`java -jar OpenChessDB-….jar`). Sestavuje ho `dist/jar.sh`.
+
+## 1.6.0 – 2026-12-06
+
+- **Záložka Analýza** v pásu karet obsahuje vše, co se dělá s motory: kibice a seznam motorů
+  (ze záložky *Domů*), automatický komentář a profil hráče (ze záložky *Komentování*). Na záložce
+  *Domů* zůstalo jedno tlačítko, které kibice spouští a zastavuje, a když žádný není, otevře ho.
+- **Dvojníci**: *Údržba → Dvojníci* hledá partie, které jsou v databázi víckrát: stejní hráči
+  (podle příjmení a iniciály, bez diakritiky, takže „Novák, Jan“ je „Novak,J“), stejné tahy,
+  stejný výsledek a data, která si neodporují. Na přání se za kopii považuje i partie, která
+  končí dřív a je začátkem jiné. Kopie lze ukázat v seznamu nebo smazat; z každé partie zůstane
+  ta kopie, která říká nejvíc – nejdelší, s komentáři, s výsledkem, s více údaji – a partie
+  s komentáři nebo s výsledkem se nikdy nesmaže kvůli partii bez nich.
+- **Smazané partie lze vrátit**: *Údržba → Smazané partie* vypíše smazané partie databáze a
+  *Obnovit smazané* v nabídce pravého tlačítka nad seznamem vrátí vybrané pod jejich původními
+  čísly. Smazaná partie byla vždy jen označená; teď lze označení zrušit.
+- **Zhutnění**: *Údržba → Zhutnit* zapíše databázi znovu bez smazaných partií. Ty jsou pak pryč
+  natrvalo – program upozorní, že to nejde vrátit – a místo po nich se uvolní, stejně jako místo
+  po dřívějších verzích upravených partií. Partie se přečíslují. Nová databáze nahradí starou,
+  až když je celá.
+- **Záložka Údržba** v pásu karet obsahuje všechny tři: Dvojníci, Smazané partie, Zhutnit.
+- **Co automatický komentář zapíše, si zvolíte**: značky tahů a značky hodnocení pozice,
+  komentáře slovy, hodnocení motoru číslem za každým tahem („+0.35“, z pohledu bílého) a varianty
+  motoru – nikde, u chyb a nepřesností, nebo u každého tahu, který by motor zahrál jinak. Volba
+  se pamatuje. Dříve se vždy zapsaly značky, slova a varianty u chyb.
+- **Co zapíše export do PGN**, také: dialog pro uložení se ptá, zda mají s tahy jít komentáře a
+  značky a zda varianty – tedy holá partie, partie jen s komentáři, jen s variantami, nebo vše.
+- Mazání mnoha partií najednou je mnohem rychlejší.
+- Při velkém písmu nešel zvolit ročník při výběru soutěže z chess.cz jako zdroje: pole bylo
+  vytlačené z dialogu. Kraj a ročník teď zůstávají v jednom řádku.
+
+## 1.5.1 – 2026-12-05
+
+- **Varianta kibice jde do partie dvojklikem**: její tahy se přidají od tahu na šachovnici –
+  na konci varianty jako pokračování, jinde jako varianta. Šachovnice zůstane, kde je, a Ctrl+Z
+  variantu zase odebere.
+- **Stáhnout Stockfish**: tlačítko v *Motor → Motory* stáhne nejnovější Stockfish pro váš
+  počítač z projektu Stockfish na GitHubu, ověří stažený soubor podle kontrolního součtu, který
+  je tam uveden, a přidá motor do seznamu – není třeba ho hledat, rozbalovat a ukazovat na něj.
+- Dialog zdrojů říká, kde jsou partie na počítači uložené: databáze zdroje vybraného v seznamu,
+  s cestou, kterou lze označit a zkopírovat.
+
+## 1.5.0 – 2026-12-05
+
+- **Profil hráče**: *Komentování → Profil hráče*, nebo nabídka pravého tlačítka nad seznamem
+  partií, sestaví zprávu o hráči z partií otevřené databáze – ze všech, nebo z těch v seznamu,
+  za obě barvy, nebo za jednu. Ukáže výsledky podle barvy, roku a síly soupeře, přibližný výkon,
+  délku partií, nejčastější soupeře a varianty zahájení, které hráč volí, s jejich názvy a
+  úspěšností. Na přání se motor podívá na poslední partie a zpráva přidá časté chyby: přesnost,
+  chyby podle fáze partie a podle stavu pozice, nevyhrané vyhrané pozice, druhy chyb, slabé tahy
+  opakované ve stejné pozici s lepším tahem a zahájení, která stojí nejvíc. Počet partií ve
+  zprávě je odkaz, který ty partie vypíše; zprávu lze uložit jako HTML nebo vytisknout.
+- **Značky hodnocení pozice** při komentování: tlačítko *Pozice* na záložce *Komentování* a
+  nabídka pravého tlačítka v notaci nabízejí `=`, `∞`, `+=`, `=+`, `±`, `∓`, `+-` a `-+` pro
+  pozici po tahu, vedle značek pro tah samotný.
+- **Zpět a znovu** pro upravovanou partii: Ctrl+Z a Ctrl+Y, nebo dvě šipky pod šachovnicí, vrátí
+  a zopakují jakoukoli změnu – zadaný tah, komentář nebo značku, povýšenou nebo smazanou
+  variantu, automatický komentář, údaje o partii. Vrátit lze i uloženou partii.
+- Názvy zahájení pocházejí z tabulky projektu Lichess (volné dílo, viz THIRD-PARTY.md).
+  V češtině mají hlavní zahájení a jejich nejznámější varianty české názvy („Sicilská obrana,
+  Najdorfova varianta“); český název může říkat méně než anglický a vzácné zahájení si nechává
+  anglický název.
+- **Kopírování partie ze šachovnice**: tlačítko *Kopírovat* se nově ptá, co kopírovat – partii
+  na šachovnici tak, jak je, uloženou i neuloženou, s právě přidanými komentáři, nebo partie
+  vybrané v seznamu. Ctrl+C mimo seznam a nabídka pravého tlačítka v notaci kopírují také partii
+  na šachovnici.
+- Motor se po skončení práce řádně ukončí: ten, který na požádání neskončí, je ukončen, ten,
+  který pracuje dál, je zabit, a s ním i vše, co spustil – motor za spouštěcím skriptem mohl
+  po analýze dál zatěžovat procesor.
+
+## 1.4.1 – 2026-12-05
+
+- **The Week in Chess** jako zdroj partií: *Databáze → Zdroje → Přidat* ho nabízí vedle Lichess,
+  Chess.com a chess.cz. Partie týdenních čísel se stahují do vlastní databáze – posledních deset
+  čísel, nebo všechna od čísla, které zadáte (web je má od čísla 920) – a příští stažení přinese
+  jen čísla, která vyšla mezitím.
+
+- **Soubor na webu** jako zdroj partií: zadejte adresu souboru PGN, databáze ChessBase (`.cbh`,
+  její ostatní soubory se vezmou z téhož místa), archivu ChessBase (`.cbv`) nebo souboru ZIP
+  s čímkoli z toho, název a kódování textů, které nejsou v UTF-8 (západoevropské nebo české).
+  Pozdější stažení čte soubor, jen když server řekne, že se změnil, a přidá jen partie, které
+  v databázi ještě nejsou.
+
+## 1.4.0 – 2026-12-04
+
+- **Automatický komentář**: *Komentování → Automatický komentář* nechá motor projít každý tah
+  partie a zapíše, co našel, do notace v jazyce aplikace: `?!`, `?` a `??` u tahů, které něco
+  pouštějí, s větou o tom, co ztrácejí („Ztrácí kvalitu po 29.Jd4.“, „Propásnutý mat 3. tahem.“,
+  „Pouští výhru z rukou, pozice je vyrovnaná.“), a lepší tah s jeho variantou; `!` u jediných tahů a
+  obětí; a na konci poznámku, jak přesně která strana hrála. Volíte motor, čas na tah a čí tahy
+  komentovat.
+- **Smazat komentáře**: *Komentování → Smazat komentáře* (ve skupině *Text*) odstraní z partie
+  všechny komentáře a značky, a když si to přejete, i varianty.
+- **Seznam partií ve vlastním okně**: vytáhněte záložku databáze ze záložek, nebo na ni klikněte
+  pravým tlačítkem a zvolte *Otevřít ve vlastním okně*, a její seznam partií se stane samostatným
+  oknem – abyste viděli dvě databáze najednou, nebo dali seznam na druhou obrazovku. Šachovnice
+  zůstává ta v hlavním okně: partie otevřená ze seznamu se ukáže tam. Zavřením okna se seznam
+  vrátí mezi záložky.
+- **Velikost písma**: *Nastavení → Velikost písma* nabízí pět velikostí písma, od malého po
+  jedenapůlkrát větší než běžné; seznamy, tlačítka a mezery rostou s ním.
+- **Kolečko myši**: otáčením kolečka nad šachovnicí se partie přehrává – k sobě o tah vpřed
+  po hlavní variantě, od sebe o tah zpět.
+
+## 1.3.0 – 2026-12-04
+
+- **Import databází ChessBase**: *Import* nově přijme i databázi v klasickém formátu ChessBase –
+  její soubor `.cbh`, nebo archiv `.cbv`, do kterého byla zabalena – a načte její partie s údaji,
+  variantami, textovými komentáři a značkami tahů. *Kódování* v dialogu importu říká, jak číst
+  jména a komentáře, které nejsou v UTF-8 (windows-1250 pro české databáze). Zatím se nečte:
+  novější formát `.2cbh`, archivy s heslem (`.cbz`), barevné šipky a pole, časy na hodinách a
+  hodnocení motorů a texty mezi partiemi; partie, kterou nelze přečíst, se ohlásí a vynechá.
+- **Tablebáze koncovek**: jakmile na šachovnici zbude nejvýš sedm kamenů a nikdo nemůže rošovat,
+  objeví se vedle notace a stromu zahájení záložka *Tablebáze*. Ukazuje z tablebáze Syzygy na
+  Lichess každý tah, který lze zahrát, kdo po něm při nejlepší hře vyhraje (včetně pravidla
+  padesáti tahů), počet tahů do matu, kde ho tabulky znají, a DTZ. Dvojklikem tah zahrajete.
+  Stejně jako strom zahájení se ptá Lichess, jen když je záložka vidět.
+- **Aktualizace**: jednou denně se OpenChessDB při spuštění zeptá GitHubu na poslední vydání a
+  ve stavovém řádku řekne, že je k dispozici novější verze; kliknutí otevře její stránku. Nic se
+  samo nestahuje ani neinstaluje. *Nastavení → Aktualizace* se podívá hned a má přepínač pro
+  kontrolu při spuštění.
+- **Stavění pozice**: kliknutí pravým tlačítkem na pole tam postaví vybranou figuru v opačné
+  barvě, takže obě strany lze postavit bez návratu k paletě. (Dříve figuru odstranilo; k tomu
+  klikněte na figuru, když je sama vybraná, odtáhněte ji ze šachovnice, nebo použijte *Guma*.)
+
+## 1.2.1 – 2026-12-04
+
+- **Strom zahájení**: druhá záložka vedle notace ukazuje pro pozici na šachovnici tahy, které
+  hráli mistři, jejich výsledky a nejznámější partie, z průzkumníka zahájení Lichess. Dvojklik
+  zahraje tah nebo otevře partii. Průzkumník se ptá, jen když je záložka vidět. Partie vybrané
+  mezi nejznámějšími se kopírují pomocí Ctrl+C nebo se z nabídky pravého tlačítka vloží do
+  otevřené databáze.
+- Projekt má web, v angličtině a češtině (`docs/`, zobrazuje ho GitHub Pages).
+
+## 1.2.0 – 2026-12-04
+
+- **Zdroje**: partie hráče na Lichess nebo Chess.com se stahují do vlastní databáze
+  (*Databáze → Zdroje*). Stahování běží na pozadí, lze ho zastavit a naváže tam, kde skončilo;
+  příští stáhne jen nové partie. Partie jiných šachových variant než Chess960 se vynechají.
+- Zdrojem jsou i soutěže družstev Šachového svazu ČR: zvolte ligu nebo krajskou soutěž
+  libovolného ročníku z www.chess.cz, nebo vložte adresu její stránky. Soubory PGN k ní
+  připojené se čtou znovu, jen když se změní, a partie, která je ve více souborech, se vezme
+  jednou.
+- **Kopírovat do databáze** v nabídce pravého tlačítka nad seznamem partií zkopíruje vybrané
+  partie rovnou do jiné otevřené databáze.
+- Tlačítka *Import PGN* a *Export PGN* se nově jmenují *Import* a *Export*, aby bylo místo.
+- **Sledovat desku**: políčko nad seznamem partií. Dokud je zaškrtnuté, seznam ukazuje partie
+  s pozicí na hlavní šachovnici a mění se s každým tahem, který tam zahrajete nebo přehrajete.
+- Vydání mají kontrolní součty (`SHA256SUMS`) podepsané klíčem v `KEYS` a každý balíček
+  potvrzení, že ho GitHub sestavil z tohoto repozitáře; viz *Checking a download* v README.
+
+## 1.1.1 – 2026-12-03
+
+### Přidáno
+- **Chess960 (Fischerovy šachy).** Partie Chess960 se importují z PGN – poznají se podle značky
+  `Variant` nebo podle práv na rošádu, která běžný šach nemá –, ukládají, přehrávají, hledají
+  podle pozice a zase exportují. *Nová partie* nově otevře malou nabídku: běžná partie, partie
+  Chess960 z jedné z 960 výchozích pozic (podle čísla nebo náhodně vylosované), nebo partie
+  z libovolné pozice postavené na šachovnici. Rošádu zahrajete tahem krále na věž nebo na pole,
+  kde skončí. Motorům se řekne, že jde o Chess960; motor, který variantu nezná, to oznámí, místo
+  aby analyzoval nesmysly. V seznamu partií ukazuje sloupec ECO u těchto partií *960* a dialog
+  hledání umí ukázat jen je. Databáze běžných partií se čtou a zapisují přesně jako dosud.
+  (Knihovna: `Chess960`, `Board.fromFen(fen, chess960)`, `Board.isChess960()`, `isCastling(move)`,
+  `GameFilter.chess960()`, `GameInfo.chess960()`; výchozí pozice Chess960 se ukládá s právy
+  na rošádu podle sloupců věží a rošáda v ní je tah krále na věž.)
+- **Nová partie z pozice.** *Nová partie → Partie z pozice…* začne partii z pozice postavené
+  v editoru pozice.
+
+## 1.1.0 – 2026-12-03
+
+### Změněno
+- **Nový název: OpenChessDB.** Aplikace se jmenovala Tabiya; to jméno už nese jiný šachový
+  program. Formát databáze a přípona `.tby` se nemění, takže stávající databáze se otevřou jako
+  dosud, a nastavení (jazyk, vzhled, motory, otevřené databáze) se při prvním spuštění převezme.
+  Log je nově ve složce pojmenované podle nového názvu a linuxový balíček se jmenuje
+  `openchessdb` – starý balíček `tabiya` odstraňte ručně.
+  (Knihovna: artefakt Maven je nově `cz.technecium:openchessdb-core` a balíčky jsou pod
+  `cz.technecium.openchessdb`.)
+
+## 1.0.5 – 2026-12-03
+
+### Přidáno
+- **Tisk.** *Databáze → Tisk* (Ctrl+P) a *Tisk…* v nabídce pravého tlačítka nad seznamem partií
+  vytisknou partii na šachovnici nebo partie vybrané v seznamu – bez výběru všechny vypsané.
+  Stránky jsou sázené jako šachová kniha: dva sloupce, hráči a turnaj jako nadpis, hlavní
+  varianta tučně, varianty v závorkách, komentáře kurzívou, v notaci zvoleného jazyka. Náhled
+  ukáže stránky, než půjdou na tiskárnu; každá partie může začínat na nové stránce a text může
+  být zarovnaný do bloku, nebo jen vlevo, v jedné ze tří velikostí písma. Žádná knihovna
+  nepřibyla: tiskne tiskový dialog systému, a kde to systém nabízí, uloží i do PDF.
+- **Diagramy.** *Komentování → Diagram* (také v nabídce pravého tlačítka nad tahem) si vyžádá
+  diagram pozice po tomto tahu při tisku partie; notace ho ukazuje jako *[diagram]*. Ukládá se
+  stejně jako v ChessBase, jako `[#]` v komentáři, takže přežije export do PGN a import. Tiskový
+  dialog navíc umí dát diagram po každých několika tazích.
+
+## 1.0.4 – 2026-12-03
+
+### Opraveno
+- Pozastavený kibic začal znovu analyzovat, jakmile se ukázal jiný tah.
+- Zavření kibice, jehož motor se teprve spouštěl, nechalo motor běžet na pozadí.
+- Po přetažení sloupců seznamu partií do jiného pořadí řadilo kliknutí na záhlaví podle
+  špatného sloupce.
+- Databázi dosaženou přes odkaz, nebo zapsanou jinou velikostí písmen, šlo otevřít v druhé
+  záložce vedle sebe samé.
+- *Údaje o partii* nahradily neobvyklý výsledek (cokoli jiného než `1-0`, `0-1`, `1/2-1/2`, `*`)
+  znakem `*`.
+- Přidání programu, který není šachový motor, mohlo okno zmrazit až na 15 sekund.
+- Drobnosti: v kibici mohl probliknout řádek předchozí pozice, motor, který hned skončil, se
+  hlásil jako „zastavený“ místo „nepodařilo se spustit“, nabídka pravého tlačítka nad seznamem
+  partií si nechávala barvy předchozího vzhledu a popisek uloženého stavu psal číslo partie
+  s oddělovačem tisíců.
+
+## 1.0.3 – 2026-12-02
+
+### Přidáno
+- **Uloženo, nebo ne?** Záhlaví partie ukazuje, zda je partie v editoru uložená: šedě prázdná
+  nová partie, červeně partie, která nebyla nikdy uložena nebo má neuložené změny, zeleně
+  s databází a číslem partie, jakmile je uložená.
+- **Dialog hledání partií.** *Hledání → Partie* (Ctrl+G) a tlačítko *Filtr…* pod seznamem partií
+  otevřou dialog se všemi podmínkami hledání na jednom místě: bílý a černý (i bez ohledu
+  na barvy), turnaj, místo, rozsah dat, rozsah Elo (oba hráči, aspoň jeden, nebo průměr), kolo,
+  rozsah ECO, počet tahů, výsledky, partie s komentáři nebo variantami a pozice. Pole hráče pod
+  seznamem zůstává jako rychlý filtr a výsledek dál zužuje.
+  (Knihovna: `GameFilter` získal `site`, `dates`, `elo`, `rounds`, `moves`, `results`,
+  `commented`, `withVariations`, `ignoreColours` a `and`; příkazová řádka `--site`, `--date`,
+  `--elo`, `--round` a `--moves`.)
+- **Sloupec Kolo.** Seznam partií ukazuje kolo a řadí podle něj: nejdřív podle kola a pak podle
+  čísla za tečkou (1.1, 1.2, 2.1, 2.2, … 10.1). Databáze z dřívějších verzí fungují beze změny.
+  (Knihovna: `SortBy.ROUND`; hlavička drží podkolo ve dvou svých rezervovaných bajtech.)
+- **Mazání ze seznamu partií.** *Smazat* nově maže partie vybrané v seznamu – klidně několik
+  najednou – také klávesou Delete a z nabídky pravého tlačítka.
+
+### Opraveno
+- Po smazání partie nedělalo *Smazat* nic, dokud se neotevřela jiná partie: mazalo vždy jen
+  partii na šachovnici.
+
+### Změněno
+- **Partie si při úpravě tahů nechává své číslo.** Dosud uložení partie, jejíž hlavní varianta
+  se změnila, partii smazalo a přidalo ji znovu na konec databáze. (Knihovna:
+  `ChessDatabase.replaceGame` nově vždy vrací id, které dostala.)
+
+## 1.0.2 – 2026-12-02
+
+### Přidáno
+- **Export do PGN.** *Databáze → Export PGN* a nabídka pravého tlačítka nad seznamem partií
+  zapíšou vybrané partie – bez výběru všechny vypsané – do souboru PGN.
+- **Nové šachové figury.** Šachovnice nově ukazuje klasickou sadu figur Colina M. L. Burnetta.
+  Figury jsou součástí aplikace, takže vypadají na každém systému stejně.
+- **Česká notace.** V českém rozhraní se tahy píšou s K, D, V, S, J (Jf3, Dxd8+) v notaci
+  i v kibicích. Partie se dál ukládají a exportují v anglické notaci PGN.
+- **Kliknutím na komentář ho upravíte.** Kliknutí na komentář v notaci ho otevře k úpravě a
+  přejde na jeho tah.
+- **Soubor s logem.** OpenChessDB zapisuje log toho, co dělá: spuštění, otevřené a zavřené
+  databáze, importy a exporty, motory a každou chybu. *Nastavení → Log* otevře složku se soubory
+  logu, aby je šlo přiložit k hlášení problému.
+- **Nečekané chyby se ohlásí.** Když se stane něco, co aplikace nečekala, řekne to dialog a
+  uvede soubor s logem, místo aby chyba prošla bez povšimnutí.
+
+### Opraveno
+- Balíček `.deb` nešel nainstalovat na systémech, kde má zvuková knihovna ALSA jiný název
+  balíčku než na počítači, kde se sestavoval. OpenChessDB nevydává žádný zvuk, takže ji balíček
+  už nevyžaduje.
+
+### Změněno
+- README vysvětluje, který soubor stáhnout pro který systém, a odkazuje přímo na poslední vydání.
+
+## 1.0.1 – 2026-12-02
+
+### Přidáno
+- **Tmavý režim.** *Nastavení → Tmavý režim* přepne vzhled na místě; partie, otevřené databáze
+  a běžící kibicové zůstanou, jak jsou. Při prvním spuštění se OpenChessDB řídí vzhledem
+  nastaveným v macOS nebo Windows.
+
+### Změněno
+- Jazyk, tmavý režim a *O aplikaci* se přesunuly ze záložky Domů v pásu karet na vlastní záložku
+  *Nastavení* – do okna běžné šířky se už nevešly.
+
+## 1.0.0 – 2026-12-02
+
+První vydání.
+
+- **Formát databáze** `.tby` pro miliony partií: hledání podle přesné pozice (včetně strany
+  na tahu, práv na rošádu a braní mimochodem), podle hráče, barvy, turnaje, roku, výsledku a
+  kódu ECO; komentáře a varianty; import z PGN.
+- **Aplikace pro počítač** pro Windows, macOS a Linux:
+  - více databází otevřených v záložkách, partie se mezi nimi kopírují pomocí Ctrl+C / Ctrl+V;
+  - partie se přehrávají šipkami, zadávají a upravují na šachovnici, s variantami, komentáři a
+    značkami tahů;
+  - hledání pozice ze šachovnice nebo z pozice postavené v dialogu;
+  - hledání hráče, které nedbá na pořadí slov, velikost písmen a diakritiku;
+  - kibicové: jeden nebo více motorů UCI analyzuje pozici na šachovnici, se správou motorů;
+  - anglické a české rozhraní.
+- **Balíčky** s vlastním Java runtime, sestavované přes GitHub Actions.

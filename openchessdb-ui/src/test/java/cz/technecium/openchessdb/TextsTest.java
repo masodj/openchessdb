@@ -127,4 +127,29 @@ class TextsTest {
         assertEquals("Čeština", Texts.nameOf(Locale.forLanguageTag("cs")));
         assertEquals("English", Texts.nameOf(Locale.ENGLISH));
     }
+
+    @Test
+    void movesWithFigurinesOrTheLettersOfTheLanguage() {
+        Locale before = Texts.language();
+        try {
+            Texts.setLanguage(Locale.forLanguageTag("cs"));
+            assertEquals("Jf3", Texts.san("Nf3"));
+            assertEquals("Dxd8+", Texts.san("Qxd8+"));
+            Texts.setFigurines(true);
+            assertEquals("\u2658f3", Texts.san("Nf3"));
+            assertEquals("\u2655xd8+", Texts.san("Qxd8+"));
+            assertEquals("e8=\u2655#", Texts.san("e8=Q#"), "the piece a pawn becomes");
+            assertEquals("O-O-O", Texts.san("O-O-O"), "castling has no piece");
+            assertEquals("\u2656ad1", Texts.san("Rad1"));
+            assertEquals("\u2654e2", Texts.san("Ke2"));
+            assertEquals("\u2657xb5", Texts.san("Bxb5"));
+            assertEquals("Jf3", Texts.sanInLetters("Nf3"), "what goes into a comment keeps the letters");
+            Texts.setLanguage(Locale.ENGLISH);
+            assertEquals("\u2658f3", Texts.san("Nf3"), "the same in every language");
+            assertEquals("Nf3", Texts.sanInLetters("Nf3"));
+        } finally {
+            Texts.setFigurines(false);
+            Texts.setLanguage(before);
+        }
+    }
 }

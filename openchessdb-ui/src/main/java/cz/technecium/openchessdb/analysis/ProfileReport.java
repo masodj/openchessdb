@@ -208,7 +208,7 @@ public final class ProfileReport {
                 String symbol = r.grade() == 2 ? "??" : r.grade() == 1 ? "?" : "?!";
                 h.append("<tr><td>").append(from > 0 ? "&hellip; " : "").append(esc(moves(r.sans().subList(0, last), from)))
                         .append(" <b>").append(esc(moves(r.sans(), last) + symbol)).append("</b></td><td>")
-                        .append(esc(t("profile.repeated.better", Texts.san(r.best())))).append("</td><td>")
+                        .append(esc(t("profile.repeated.better", Texts.sanInLetters(r.best())))).append("</td><td>")
                         .append(link(r.ids(), t("profile.repeated.times", r.ids().length))).append("</td></tr>");
             }
             h.append("</table>");
@@ -279,7 +279,7 @@ public final class ProfileReport {
             } else if (ply == from) {
                 text.append(ply / 2 + 1).append("... ");
             }
-            text.append(Texts.san(sans.get(ply))).append(ply + 1 < sans.size() ? " " : "");
+            text.append(Texts.sanInLetters(sans.get(ply))).append(ply + 1 < sans.size() ? " " : "");
         }
         return text.toString();
     }

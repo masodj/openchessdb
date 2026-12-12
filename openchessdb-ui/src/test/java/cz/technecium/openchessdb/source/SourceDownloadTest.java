@@ -37,6 +37,8 @@ public class SourceDownloadTest {
     /** Files the server has, by path, byte for byte. */
     private final Map<String, byte[]> files = new ConcurrentHashMap<>();
     private final List<String> requests = java.util.Collections.synchronizedList(new ArrayList<>());
+    /** The forms sent, as they came. */
+    private final List<String> forms = java.util.Collections.synchronizedList(new ArrayList<>());
     private final List<String> agents = java.util.Collections.synchronizedList(new ArrayList<>());
     /** So many of the next requests are answered with 429. */
     private final AtomicInteger busy = new AtomicInteger();
@@ -60,6 +62,15 @@ public class SourceDownloadTest {
             requests.add(uri);
             agents.add(String.valueOf(exchange.getRequestHeaders().getFirst("User-Agent")));
             String path = exchange.getRequestURI().getPath();
+            boolean form = exchange.getRequestMethod().equals("POST");
+            if (form) {
+                // a form: what it asks for is in what it sends, and the answer is a file to save
+                String sent = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                forms.add(sent);
+                java.util.regex.Matcher round = java.util.regex.Pattern.compile("txt_rdvon=(\\d+)").matcher(sent);
+                path += "?round=" + (round.find() ? round.group(1) : "");
+                exchange.getResponseHeaders().add("Content-Disposition", "attachment; filename= \"games.pgn\"");
+            }
             byte[] page = files.containsKey(path) ? files.get(path)
                     : pages.containsKey(path) ? pages.get(path).getBytes(StandardCharsets.UTF_8) : null;
             int status = busy.getAndUpdate(n -> Math.max(0, n - 1)) > 0 ? 429 : page == null ? 404 : 200;
@@ -89,6 +100,7 @@ public class SourceDownloadTest {
         SourceDownload.chessCom = address;
         SourceDownload.twic = address;
         ChessCz.site = address;
+        ChessResults.site = address;
         OpeningExplorer.site = address;
         Tablebase.site = address;
         UpdateCheck.site = address;
@@ -187,6 +199,101 @@ public class SourceDownloadTest {
     private static String leagueGame(String round, String white, String moves) {
         return "[Event \"Krajský přebor\"]\r\n[Site \"https://www.chess.cz\"]\r\n[Date \"2026.10.31\"]\r\n[Round \"" + round + "\"]\r\n"
                 + "[White \"" + white + "\"]\r\n[Black \"Dvořák, Jiří\"]\r\n[Result \"1-0\"]\r\n\r\n" + moves + " 1-0\r\n\r\n";
+    }
+
+    /** The page of a tournament's games on chess-results.com: the form and the table of the rounds with games. */
+    private static String gamesPage(int... gamesOfRounds) {
+        StringBuilder sb = new StringBuilder("<html><form method=\"post\" action=\"./PartieSuche.aspx?lan=1&amp;tnr=1452291\">"
+                + "<input type=\"hidden\" name=\"__VIEWSTATE\" id=\"__VIEWSTATE\" value=\"abc+/=\" />"
+                + "<input type=\"submit\" name=\"ctl00$P1$cb_SuchenPartie\" value=\"Search\" />"
+                + "<input type=\"submit\" name=\"ctl00$P1$cb_DownLoadPGN\" value=\"Download as PGN-File\" id=\"P1_cb_DownLoadPGN\" />"
+                + "<input name=\"ctl00$P1$txt_rdbis\" type=\"text\" /><input name=\"ctl00$P1$txt_rdvon\" type=\"text\" />"
+                + "<input name=\"ctl00$P1$txt_dbkey\" type=\"text\" value=\"1452291\" />"
+                + "<select name=\"ctl00$P1$combo_ergebnis\"><option selected=\"selected\" value=\"-\">-</option><option value=\"1\">White wins</option></select>"
+                + "<table><tr class=\"CRg1b\"><td class=\"CR\">dbkey</td><td class=\"CR\">Turniername</td><td class=\"CRc\">Rd</td><td class=\"CRc\">Partien</td></tr>");
+        for (int round = 1; round <= gamesOfRounds.length; round++) {
+            sb.append("<tr class=\"CRg2\"> <td class=\"CRc\">1452291</td><td class=\"CR\"><a href=\"partiesuche.aspx?lan=1&amp;art=4&amp;tnr=1452291&amp;rd=")
+                    .append(round).append("\">Extraliga 2026/2027</a></td><td class=\"CRc\">").append(round)
+                    .append("</td><td class=\"CRc\">").append(gamesOfRounds[round - 1]).append("</td></tr>\n");
+        }
+        return sb.append("</table></form></html>").toString();
+    }
+
+    @Test
+    void tournamentOnChessResultsRoundByRound() throws IOException {
+        assertEquals("1452291", ChessResults.number("https://s2.chess-results.com/tnr1452291.aspx?lan=4&SNode=S0"));
+        assertEquals("1452291", ChessResults.number("https://chess-results.com/PartieSuche.aspx?lan=1&id=50023&tnr=1452291&art=3"));
+        assertEquals("1452291", ChessResults.number(" 1452291 "));
+        assertTrue(GameSource.isValid(GameSource.Service.CHESS_RESULTS, "1452291"));
+        assertFalse(GameSource.isValid(GameSource.Service.CHESS_RESULTS, "extraliga"));
+
+        GameSource source = new GameSource(GameSource.Service.CHESS_RESULTS, "1452291", "");
+        page("/tnr1452291.aspx", "<html><h2>Slovensk&#225; &#353;achov&#225; extraliga 2026/2027 </h2><h2>Ranking crosstable</h2></html>");
+        page("/PartieSuche.aspx", gamesPage(2));
+        files.put("/PartieSuche.aspx?round=1", (leagueGame("1.1", "Šťastný, Petr", "1. e4 e5 2. Nf3 Nc6") + leagueGame("1.2", "Novák, Jan", "1. d4 d5"))
+                .getBytes(StandardCharsets.UTF_8));
+        Files.createDirectories(SourceList.directory());
+        try (ChessDatabase db = ChessDatabase.create(SourceList.database(source))) {
+            SourceDownload download = new SourceDownload(source, db, "1.2.3", QUIET);
+            assertEquals(new SourceDownload.Result(2, 0, 0, false), download.run());
+            assertEquals("Slovenská šachová extraliga 2026/2027", download.title());
+        }
+        assertEquals(1, forms.size());
+        String sent = forms.get(0);
+        assertTrue(sent.contains("__VIEWSTATE=abc%2B%2F%3D"), "the hidden fields of the page go back as they came: " + sent);
+        assertTrue(sent.contains("ctl00%24P1%24cb_DownLoadPGN=Download+as+PGN-File"), "the button, with its text");
+        assertFalse(sent.contains("cb_SuchenPartie"), "and no other button");
+        assertTrue(sent.contains("ctl00%24P1%24txt_rdvon=1") && sent.contains("ctl00%24P1%24txt_rdbis=1"), "one round");
+        assertTrue(sent.contains("ctl00%24P1%24combo_ergebnis=-") && sent.contains("ctl00%24P1%24txt_dbkey=1452291"));
+
+        // nothing new: the rounds have as many games as they had, and no file is asked for
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(source));
+        assertEquals(1, forms.size());
+
+        // the second round was played: only that one is asked for
+        page("/PartieSuche.aspx", gamesPage(2, 1));
+        files.put("/PartieSuche.aspx?round=2", leagueGame("2.1", "Novák, Jan", "1. c4 e5").getBytes(StandardCharsets.UTF_8));
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+        assertEquals(2, forms.size());
+        assertTrue(forms.get(1).contains("ctl00%24P1%24txt_rdvon=2"));
+
+        // a game of the first round was added later: the round comes again, and only the new game is kept
+        page("/PartieSuche.aspx", gamesPage(3, 1));
+        files.put("/PartieSuche.aspx?round=1", (leagueGame("1.1", "Šťastný, Petr", "1. e4 e5 2. Nf3 Nc6") + leagueGame("1.2", "Novák, Jan", "1. d4 d5")
+                + leagueGame("1.3", "Malý, Karel", "1. Nf3 d5")).getBytes(StandardCharsets.UTF_8));
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+        assertEquals(4, games(source));
+
+        // a file short of the games the page lists: what came is kept, and the round is asked for again
+        page("/PartieSuche.aspx", gamesPage(3, 1, 2));
+        files.put("/PartieSuche.aspx?round=3", leagueGame("3.1", "Novák, Jan", "1. b3 e5").getBytes(StandardCharsets.UTF_8));
+        assertEquals(new SourceDownload.Result(1, 0, 0, false), download(source));
+        int asked = forms.size();
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(source));
+        assertEquals(asked + 1, forms.size(), "the third round again, and only that one");
+        assertFalse(GameSource.isValid(GameSource.Service.CHESS_RESULTS, ChessResults.number("https://chess-results.com/tnr12345678901.aspx")),
+                "too long a number is not cut to another tournament's");
+    }
+
+    @Test
+    void tournamentOnChessResultsWithoutGamesOrNotThereAtAll() throws IOException {
+        // its games were not published: nothing comes, and that is no error
+        GameSource quiet = new GameSource(GameSource.Service.CHESS_RESULTS, "700000", "");
+        page("/tnr700000.aspx", "<html><h2>Club championship</h2></html>");
+        page("/PartieSuche.aspx", "<html><form><input type=\"submit\" name=\"ctl00$P1$cb_DownLoadPGN\" value=\"Download as PGN-File\" /></form></html>");
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(quiet));
+        assertTrue(forms.isEmpty());
+
+        // a page of games that is not what it used to be is an error, not a tournament without games
+        page("/PartieSuche.aspx", "<html><p>Something else</p></html>");
+        assertThrows(IOException.class, () -> download(quiet));
+        page("/PartieSuche.aspx", "<html><form><input type=submit name=ctl00$P1$cb_DownLoadPGN value=Download /></form></html>");
+        assertEquals(new SourceDownload.Result(0, 0, 0, false), download(quiet), "attributes without quotes are read too");
+
+        // a number no tournament has: a page without a name and without games
+        GameSource none = new GameSource(GameSource.Service.CHESS_RESULTS, "999999999", "");
+        page("/tnr999999999.aspx", "<html><p>The tournament was not found</p></html>");
+        assertThrows(SourceDownload.UnknownPlayerException.class, () -> download(none));
     }
 
     @Test

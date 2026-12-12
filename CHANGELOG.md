@@ -1,9 +1,19 @@
 # Changelog
 
-All notable changes to OpenChessDB are listed here, newest first.
+All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
-## Unreleased
+## 1.6.3 – 2026-12-12
 
+- **Tournaments on chess-results.com as a source of games**: in *Database → Sources* choose
+  *Chess-Results* and give the address of the tournament's page, or its number. The games the
+  organisers published come round by round, and a later download asks only for the rounds whose
+  number of games changed. It works for any tournament or league there - the Slovak leagues, for
+  one.
+- **Figurines in the notation**: *Settings → Figurines* writes the pieces in moves as figurines
+  (♘f3, ♕xd8+) in place of letters: in the notation, the opening tree, the lines of the kibitzers
+  and on paper. They are drawn with the font DejaVu Sans, which comes with the application, so
+  they look the same on every system. Games are stored and exported with letters as before, and
+  so are the comments an engine writes.
 - **Licenses in every package**: `LICENSE`, `THIRD-PARTY.md` and the full texts of the licenses of
   the libraries are now beside the application's jars in the packaged application and in
   `META-INF` of the jars. `THIRD-PARTY.md` names the exact revisions the reader of ChessBase files

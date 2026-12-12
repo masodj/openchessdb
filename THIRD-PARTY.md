@@ -109,6 +109,15 @@ is that of the [chess-openings](https://github.com/lichess-org/chess-openings) p
 its five files put together. Its authors have released it into the public domain under the
 [CC0 Public Domain Dedication](https://creativecommons.org/publicdomain/zero/1.0/).
 
+## DejaVu Sans
+
+The figurines of the pieces in moves are drawn with the font
+[DejaVu Sans](https://dejavu-fonts.github.io/), version 2.37
+(`openchessdb-ui/src/main/resources/cz/technecium/openchessdb/ui/DejaVuSans.ttf`, the file of its
+release, unchanged). The fonts are Copyright (c) 2003 by Bitstream, Inc. (Bitstream Vera), with
+glyphs Copyright (c) 2006 by Tavmjong Bah (Arev); the changes of the DejaVu project are in the
+public domain. Its license is in [licenses/DejaVu-Fonts.txt](licenses/DejaVu-Fonts.txt).
+
 ## FlatLaf
 
 The look and feel, [FlatLaf](https://www.formdev.com/flatlaf/) 3.8 by FormDev Software GmbH, is
@@ -146,6 +155,6 @@ version is published by the Eclipse Adoptium project: <https://adoptium.net/temu
 
 OpenChessDB comes with no games and no chess engine. What the user asks it to download comes from
 its publisher and stays under the publisher's terms: games from Lichess, Chess.com, The Week in
-Chess, www.chess.cz or an address the user gives, the answers of the opening explorer and the
+Chess, www.chess.cz, chess-results.com or an address the user gives, the answers of the opening explorer and the
 endgame tablebase of Lichess, and [Stockfish](https://stockfishchess.org/), which is under the
 GPL 3 and is fetched from its own releases.

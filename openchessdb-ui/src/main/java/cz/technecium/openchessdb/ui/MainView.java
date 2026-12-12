@@ -546,7 +546,8 @@ public final class MainView extends JPanel {
         settings.group(t("group.appearance"))
                 .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
                 .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme)
-                .button(t("action.font"), Ribbon.Glyph.FONT, t("action.font.tip"), this::chooseFontSize);
+                .button(t("action.font"), Ribbon.Glyph.FONT, t("action.font.tip"), this::chooseFontSize)
+                .button(t("action.figurines"), Ribbon.Glyph.FIGURINES, t("action.figurines.tip"), this::toggleFigurines);
         settings.group(t("group.application"))
                 .button(t("action.update"), Ribbon.Glyph.UPDATE, t("action.update.tip"), () -> checkForUpdate(true))
                 .button(t("action.log"), Ribbon.Glyph.LOG, t("action.log.tip"), () -> CrashDialog.showLogFolder(window()))
@@ -1878,7 +1879,7 @@ public final class MainView extends JPanel {
         }
         JPanel p = new JPanel(new BorderLayout(0, 6));
         String heading = node.isRoot() ? t("comment.afterStart")
-                : t("comment.after", node.moveNumber() + (node.white() ? ". " : "... ") + Texts.san(node.san()));
+                : t("comment.after", node.moveNumber() + (node.white() ? ". " : "... ") + Texts.sanInLetters(node.san()));
         JPanel top = new JPanel(new BorderLayout(0, 3));
         top.add(new JLabel(heading), BorderLayout.NORTH);
         top.add(new JScrollPane(after), BorderLayout.CENTER);
@@ -2847,6 +2848,14 @@ public final class MainView extends JPanel {
         }
         notation.themeChanged();
         notation.showGame(tree, current);
+        repaint();
+    }
+
+    /** Figurines in place of the letters of the pieces, or back: in the notation, the opening tree, the kibitzers' lines and on paper. */
+    void toggleFigurines() {
+        Texts.saveFigurines(!Texts.figurines());
+        notation.showGame(tree, current);
+        kibitzers.rewrite();
         repaint();
     }
 

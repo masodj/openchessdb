@@ -562,11 +562,11 @@ public final class Annotator {
         return moves;
     }
 
-    /** A move with its number, as in "24...Nxe4", in the notation of the application's language. */
+    /** A move with its number, as in "24...Nxe4", in the letters of the application's language: it goes into a comment of the game. */
     private static String numbered(Board b, int move) {
         int[] legal = new int[Board.MAX_MOVES];
         int n = b.legalMoves(legal);
-        return b.fullmove() + (b.whiteToMove() ? "." : "...") + Texts.san(San.format(b, move, legal, n));
+        return b.fullmove() + (b.whiteToMove() ? "." : "...") + Texts.sanInLetters(San.format(b, move, legal, n));
     }
 
     private static int pieces(Board b) {

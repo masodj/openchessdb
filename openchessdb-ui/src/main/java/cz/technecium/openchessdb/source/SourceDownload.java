@@ -175,6 +175,7 @@ public final class SourceDownload {
                 case LICHESS -> lichess();
                 case CHESS_COM -> chessCom();
                 case CHESS_CZ -> chessCz();
+                case CHESS_RESULTS -> chessResults();
                 case TWIC -> twic();
                 case URL -> address();
             }
@@ -304,6 +305,70 @@ public final class SourceDownload {
             String etag = response.headers().firstValue("ETag").orElse(null);
             if (etag != null) {
                 state.setProperty("etag." + file, etag);
+                saveState();
+            }
+        }
+    }
+
+    /**
+     * The games of a tournament on chess-results.com, round by round: its page of games lists the
+     * rounds that have games, and its form sends those of the rounds asked for as a PGN file. A
+     * round is asked for again only when the number of its games changed.
+     */
+    private void chessResults() throws IOException {
+        String number = source.user();
+        try (InputStream in = request(ChessResults.tournamentPage(number), "text/html", null).body()) {
+            title = ChessResults.title(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        // the site passes the visitor on to one of its servers: the form is sent to where the page came from
+        HttpResponse<InputStream> response = request(ChessResults.gamesPage(number), "text/html", null);
+        String address = response.uri().toString();
+        String page;
+        try (InputStream in = response.body()) {
+            page = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        }
+        java.util.Map<Integer, Integer> rounds = ChessResults.rounds(page, number);
+        java.util.Map<String, String> form = ChessResults.form(page);
+        if (title.isEmpty() && rounds.isEmpty()) {
+            throw new UnknownPlayerException(number); // neither a name nor games: no such tournament
+        }
+        if (form == null) {
+            // not the page it used to be: better said than taken for a tournament without games
+            throw new IOException(source.service().title() + ": the page of games has no form for the PGN file");
+        }
+        if (rounds.isEmpty()) {
+            return; // a tournament whose games nobody published, or not yet
+        }
+        for (java.util.Map.Entry<Integer, Integer> round : rounds.entrySet()) {
+            if (cancelled) {
+                return;
+            }
+            String key = "round." + round.getKey(), games = round.getValue().toString();
+            if (games.equals(state.getProperty(key))) {
+                continue; // as many games as last time
+            }
+            form.put(ChessResults.FROM, round.getKey().toString());
+            form.put(ChessResults.TO, round.getKey().toString());
+            HttpResponse<InputStream> file = request(address, "*/*", null, null, ChessResults.encode(form));
+            String pgn;
+            try (InputStream in = file.body()) {
+                pgn = ChessCz.decode(in.readAllBytes());
+            }
+            int inFile = 0;
+            for (Matcher m = Pattern.compile("(?m)^\\[Event ").matcher(pgn); m.find();) {
+                inFile++;
+            }
+            if (file.headers().firstValue("Content-Disposition").isEmpty() || inFile == 0) {
+                missing++; // the page again in place of the file, or a file without games: the form was not taken
+                continue;
+            }
+            read(new BufferedReader(new StringReader(pgn)));
+            if (cancelled) {
+                return;
+            }
+            store();
+            if (inFile >= round.getValue()) { // a file that is short of games is asked for again next time
+                state.setProperty(key, games);
                 saveState();
             }
         }
@@ -582,6 +647,11 @@ public final class SourceDownload {
 
     /** @param modified when the server said the content changed last, as it said it, or null */
     private HttpResponse<InputStream> request(String url, String accept, String etag, String modified) throws IOException {
+        return request(url, accept, etag, modified, null);
+    }
+
+    /** @param form the fields of a form to send to the address, encoded; null to ask for what is at the address */
+    private HttpResponse<InputStream> request(String url, String accept, String etag, String modified, byte[] form) throws IOException {
         for (int pauses = 0;; pauses++) {
             if (cancelled) {
                 throw new IOException("cancelled");
@@ -594,7 +664,8 @@ public final class SourceDownload {
             if (modified != null) {
                 builder.header("If-Modified-Since", modified);
             }
-            HttpRequest request = builder.GET().build();
+            HttpRequest request = form == null ? builder.GET().build()
+                    : builder.header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofByteArray(form)).build();
             HttpResponse<InputStream> response;
             try {
                 response = CLIENT.send(request, HttpResponse.BodyHandlers.ofInputStream());
@@ -689,7 +760,7 @@ public final class SourceDownload {
         name = switch (source.service()) {
             case LICHESS -> name != null ? name : site != null && site.startsWith("http") ? site : null;
             case CHESS_COM -> link;
-            case CHESS_CZ, TWIC, URL -> null;
+            case CHESS_CZ, CHESS_RESULTS, TWIC, URL -> null;
         };
         if (name == null) {
             name = nameByContent(white, black, day, pgn);
