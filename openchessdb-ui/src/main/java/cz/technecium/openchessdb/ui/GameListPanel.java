@@ -39,7 +39,7 @@ public final class GameListPanel extends JPanel {
 
     private static final SortBy[] SORT = {SortBy.ID, SortBy.WHITE, SortBy.WHITE_ELO, SortBy.BLACK, SortBy.BLACK_ELO,
             SortBy.RESULT, SortBy.DATE, SortBy.EVENT, SortBy.ROUND, SortBy.ECO, SortBy.PLY_COUNT, null};
-    private static final int[] WIDTHS = {60, 190, 50, 190, 50, 60, 90, 250, 50, 45, 50, 40};
+    private static final int[] WIDTHS = {60, 190, 50, 190, 50, 60, 90, 250, 50, 45, 50, 46};
 
     private final Model model = new Model();
     private final JTable table = new JTable(model);
@@ -429,6 +429,51 @@ public final class GameListPanel extends JPanel {
         }
     }
 
+    /**
+     * The game listed so many rows below the given one (above, if negative), or -1 if the list ends
+     * there. From a game that is not listed it goes on from the selected row, and with no row
+     * selected a step down leads to the first game.
+     */
+    public int neighbour(int id, int step) {
+        if (model.list == null) {
+            return -1;
+        }
+        int row = id < 0 ? -1 : rowOf(id);
+        if (row < 0) {
+            row = table.getSelectedRow();
+        }
+        int target = row < 0 ? (step > 0 ? 0 : -1) : row + step;
+        return target >= 0 && target < model.list.size() ? model.list.id(target) : -1;
+    }
+
+    /** Selects the row of the game and scrolls to it, if the game is listed. */
+    public void select(int id) {
+        int row = model.list == null ? -1 : rowOf(id);
+        if (row >= 0) {
+            table.setRowSelectionInterval(row, row);
+            table.scrollRectToVisible(table.getCellRect(row, 0, true));
+        }
+    }
+
+    /** The selected game if it is the only one selected, or -1. */
+    public int selectedGame() {
+        int[] selected = selectedGames();
+        return selected.length == 1 ? selected[0] : -1;
+    }
+
+    private int rowOf(int id) {
+        int lead = table.getSelectedRow(); // mostly the game sought is the one selected
+        if (lead >= 0 && lead < model.list.size() && model.list.id(lead) == id) {
+            return lead;
+        }
+        for (int row = 0, n = model.list.size(); row < n; row++) {
+            if (model.list.id(row) == id) {
+                return row;
+            }
+        }
+        return -1;
+    }
+
     /** The ids of all games in the list, in its order. */
     public int[] listedGames() {
         if (model.list == null) {
@@ -510,7 +555,8 @@ public final class GameListPanel extends JPanel {
                 case 8 -> g.round().equals("?") ? "" : g.round();
                 case 9 -> g.eco() != null ? g.eco() : g.chess960() ? "960" : ""; // openings have no codes in Chess960
                 case 10 -> g.moveCount();
-                default -> (g.hasComments() ? "C" : "") + (g.hasVariations() ? "V" : "");
+                // C for comments, V for variations, P for a game from a position of its own
+                default -> (g.hasComments() ? "C" : "") + (g.hasVariations() ? "V" : "") + (g.fromPosition() ? "P" : "");
             };
         }
     }

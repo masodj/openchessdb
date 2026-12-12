@@ -270,6 +270,8 @@ class CbhDatabaseTest {
             assertEquals(1, result.rejected());
             assertEquals(1, result.gamesWithTruncatedVariations(), "the game with the null move");
             assertEquals(java.util.List.of("game 5: move 3: illegal move e4e6"), result.errors());
+            assertEquals(java.util.Map.of("move N: illegal move …", 1L), result.reasons());
+            assertEquals("deleted 1, texts 1", "deleted " + result.deleted() + ", texts " + result.texts(), "what is left out without being an error is counted too");
             assertEquals(3, db.gameCount());
             String pgn = db.game(0).pgn();
             assertTrue(pgn.contains("2. Nf3 ({King's gambit} 2. f4 exf4) 2... Nc6") && pgn.contains("Bb5! $14 {Ruy Lopez}"), pgn);

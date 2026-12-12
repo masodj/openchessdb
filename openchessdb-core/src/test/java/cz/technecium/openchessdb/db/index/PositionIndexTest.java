@@ -96,6 +96,13 @@ class PositionIndexTest {
             assertEquals(0, index.segmentCount());
 
             for (int i = 0; i < 400; i++) addRandomGame(store);
+            // a large addition tells how far it is: ever more, up to all of it
+            List<Integer> told = new ArrayList<>();
+            index.refresh(told::add);
+            assertTrue(told.size() > 2 && told.get(told.size() - 1) == 100, told.toString());
+            for (int i = 1; i < told.size(); i++) {
+                assertTrue(told.get(i) > told.get(i - 1), told.toString());
+            }
             assertMatchesTruth(index); // one bulk-built segment (several buckets)
             assertEquals(1, index.segmentCount());
             assertTrue(truth.get(Board.start().hash()).size() > 300, "the start position is a long posting list");

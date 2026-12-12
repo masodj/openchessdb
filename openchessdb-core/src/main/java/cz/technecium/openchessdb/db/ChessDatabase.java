@@ -174,8 +174,9 @@ public final class ChessDatabase implements AutoCloseable {
         if (listener != null) {
             listener.indexingPositions();
         }
-        index().refresh();
-        return new ImportResult(s.imported, s.rejected, s.truncatedVariations, List.copyOf(s.errors));
+        index().refresh(listener == null ? null : listener::indexingProgress);
+        return new ImportResult(s.imported, s.rejected, s.truncatedVariations, List.copyOf(s.errors), 0, 0,
+                ImportResult.sorted(s.reasons, java.util.Map.of()));
     }
 
     /**
@@ -227,7 +228,7 @@ public final class ChessDatabase implements AutoCloseable {
             errors.addAll(r.errors());
             // a line that ended at a null move was cut short as well
             return new ImportResult(r.imported(), r.rejected() + progress.failed(), r.gamesWithTruncatedVariations() + progress.withNullMoves(),
-                    List.copyOf(errors));
+                    List.copyOf(errors), progress.deleted(), progress.texts(), ImportResult.sorted(progress.reasons(), r.reasons()));
         }
     }
 
@@ -646,7 +647,29 @@ public final class ChessDatabase implements AutoCloseable {
                 Result.values()[h.result() & 3], GameHeader.formatEco(h.eco()),
                 h.whiteElo(), h.blackElo(), h.plyCount(),
                 (h.flags() & GameHeader.FLAG_HAS_COMMENTS) != 0, (h.flags() & GameHeader.FLAG_HAS_VARIATIONS) != 0,
-                (h.flags() & GameHeader.FLAG_CHESS960) != 0);
+                (h.flags() & GameHeader.FLAG_CHESS960) != 0, fromPosition(h));
+    }
+
+    /** Whether the game starts from a position that is no start position, of chess or of Chess960. */
+    private boolean fromPosition(GameHeader h) throws IOException {
+        if ((h.flags() & GameHeader.FLAG_CUSTOM_START) == 0) {
+            return false;
+        }
+        // a FEN tag may also give the start position itself, and a Chess960 game has one always
+        try {
+            boolean chess960 = (h.flags() & GameHeader.FLAG_CHESS960) != 0;
+            Board board = Board.fromStoredFen(GameCodec.startFen(store.movesRecord(h), h.plyCount()), chess960);
+            return chess960 ? cz.technecium.openchessdb.db.chess.Chess960.numberOf(board) < 0
+                    : !placementAndRights(board.toFen()).equals(placementAndRights(Board.start().toFen()));
+        } catch (RuntimeException e) {
+            return true; // not readable as any start position
+        }
+    }
+
+    /** A FEN without its counters of moves. */
+    private static String placementAndRights(String fen) {
+        String[] p = fen.split(" ");
+        return String.join(" ", java.util.Arrays.copyOf(p, Math.min(4, p.length)));
     }
 
     /** The complete game: tags, moves with comments and variations, and the positions around every move. */

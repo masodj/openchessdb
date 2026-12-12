@@ -14,10 +14,12 @@ package cz.technecium.openchessdb.db;
  * @param hasComments    the game has at least one comment
  * @param hasVariations  the game has at least one variation
  * @param chess960       the game is Chess960 (Fischer random chess)
+ * @param fromPosition   the game starts from a position of its own - a fragment of a game, a study, a
+ *                       problem -, not from the start position of chess or of Chess960
  */
 public record GameInfo(int id, String white, String black, String event, String site, String date, int year,
         String round, Result result, String eco, int whiteElo, int blackElo, int plyCount,
-        boolean hasComments, boolean hasVariations, boolean chess960) {
+        boolean hasComments, boolean hasVariations, boolean chess960, boolean fromPosition) {
 
     /** Number of full moves, rounded up. */
     public int moveCount() {

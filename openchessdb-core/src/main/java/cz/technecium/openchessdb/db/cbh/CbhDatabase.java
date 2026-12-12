@@ -47,6 +47,7 @@ public final class CbhDatabase implements Closeable {
     public static final class Progress {
         private long games, texts, deleted, failed, withNullMoves;
         private final List<String> errors = new ArrayList<>();
+        private final java.util.Map<String, Long> reasons = new java.util.HashMap<>();
 
         /** Games handed out as PGN. */
         public long games() {
@@ -71,6 +72,11 @@ public final class CbhDatabase implements Closeable {
         /** Games handed out without their null moves and what followed those. */
         public long withNullMoves() {
             return withNullMoves;
+        }
+
+        /** How many games could not be read for which reason, see {@link cz.technecium.openchessdb.db.ImportResult#reason}. */
+        public java.util.Map<String, Long> reasons() {
+            return reasons;
         }
 
         /** Why the first of the failed games could not be read. */
@@ -667,6 +673,7 @@ public final class CbhDatabase implements Closeable {
                         }
                     } catch (CbhException e) {
                         progress.failed++;
+                        cz.technecium.openchessdb.db.ImportResult.count(progress.reasons, e.getMessage());
                         if (progress.errors.size() < 20) {
                             progress.errors.add("game " + id + ": " + e.getMessage());
                         }

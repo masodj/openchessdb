@@ -174,7 +174,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.6.3.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 ```
 
 ## A short tour
@@ -214,7 +214,9 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.3.jar [database.tby]
 |---|---|
 | ← / → | Previous / next move |
 | Home / End | Start / end of the game |
-| ↑ / ↓ | Switch between variations |
+| ↑ / ↓ | Switch between variations (the alternatives to the current move) |
+| Ctrl+↓ / Ctrl+↑ | Next / previous game of the list (also F10 / Ctrl+F10) |
+| Enter in the game list | Open the selected game |
 | Ctrl+N / Ctrl+S | New game / save game |
 | Ctrl+D | Game data |
 | Ctrl+K | Comment on the current move |

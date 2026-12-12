@@ -2,6 +2,24 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.6.4 – 2026-12-12
+
+- **An import says what it left out**: after the import of a ChessBase database the result names
+  the records that were deleted in the source and the texts that are not games - both were
+  always left out, but without a word, so that the numbers did not add up. The games that could
+  not be read are counted by reason ("12× start position: more than eight pawns"), with the first
+  of them as examples as before.
+- **Progress while positions are indexed**: after a large import the bar shows how much of the
+  indexing is done, in percent, in place of running to and fro.
+- **Games from a position are marked in the list**: a game that starts from a position of its
+  own - a fragment, a study - has a **P** in the last column, beside C for comments and V for
+  variations.
+
+- **Keys for the next and the previous game**: Ctrl+↓ and Ctrl+↑ (also F10 and Ctrl+F10) open
+  the game listed below and above the one on the board, wherever the keyboard focus is, and
+  Enter opens the game selected in the list. With the arrows for moves and variations, a list
+  of games can now be played through without the mouse.
+
 ## 1.6.3 – 2026-12-12
 
 - **Tournaments on chess-results.com as a source of games**: in *Database → Sources* choose

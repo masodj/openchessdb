@@ -7,4 +7,7 @@ public interface ImportListener {
 
     /** Called once all games are stored and the position index is being updated. */
     default void indexingPositions() {}
+
+    /** Called while the position index is being updated, with how much of that is done, from 0 to 100. */
+    default void indexingProgress(int percent) {}
 }

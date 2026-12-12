@@ -2,6 +2,23 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.6.4 – 2026-12-12
+
+- **Import řekne, co vynechal**: po importu databáze ChessBase výsledek uvádí záznamy, které
+  byly ve zdroji smazané, a texty, které nejsou partie – obojí se vynechávalo vždy, ale beze
+  slova, takže čísla neseděla. Partie, které nešlo přečíst, se počítají podle důvodu
+  („12× start position: more than eight pawns“) a první z nich jsou jako dosud vypsané
+  jako příklady.
+- **Průběh při indexování pozic**: po velkém importu ukazuje pruh, kolik procent indexování je
+  hotovo, místo aby jen běhal sem a tam.
+- **Partie z pozice jsou v seznamu označené**: partie, která začíná z vlastní pozice – fragment,
+  studie – má v posledním sloupci **P**, vedle C pro komentáře a V pro varianty.
+
+- **Klávesy pro další a předchozí partii**: Ctrl+↓ a Ctrl+↑ (také F10 a Ctrl+F10) otevřou
+  partii, která je v seznamu pod a nad partií na šachovnici, ať je fokus kdekoli, a Enter otevře
+  partii vybranou v seznamu. Spolu se šipkami pro tahy a varianty tak jde seznam partií přehrát
+  bez myši.
+
 ## 1.6.3 – 2026-12-12
 
 - **Turnaje na chess-results.com jako zdroj partií**: v *Databáze → Zdroje* zvolte

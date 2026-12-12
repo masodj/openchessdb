@@ -400,6 +400,10 @@ public final class MainView extends JPanel {
                 case KeyEvent.VK_Y -> target instanceof JTextComponent text && text.isEditable() ? null : this::redo;
                 case KeyEvent.VK_E -> this::toggleKibitzers;
                 case KeyEvent.VK_B -> this::flipBoard;
+                // not from a field one types into: there the keys move the caret, and the board would take the focus
+                case KeyEvent.VK_DOWN -> target instanceof JTextComponent || target instanceof JComboBox ? null : this::nextGame;
+                case KeyEvent.VK_UP, KeyEvent.VK_F10 -> target instanceof JTextComponent || target instanceof JComboBox
+                        ? null : this::previousGame; // Ctrl+F10 as in ChessBase
                 default -> null;
             };
             if (command != null) {
@@ -419,6 +423,10 @@ public final class MainView extends JPanel {
             case KeyEvent.VK_END -> this::goToEnd;
             case KeyEvent.VK_UP -> list ? null : this::previousVariation;
             case KeyEvent.VK_DOWN -> list ? null : this::nextVariation;
+            case KeyEvent.VK_F10 -> () -> SwingUtilities.invokeLater(this::nextGame); // may ask about unsaved changes
+            // Enter in the game list opens the game selected there
+            case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGame() >= 0
+                    ? () -> SwingUtilities.invokeLater(this::openSelectedGame) : null;
             default -> null;
         };
         if (action == null) {
@@ -1270,6 +1278,39 @@ public final class MainView extends JPanel {
             n = n.next();
         }
         select(n);
+    }
+
+    /** Opens the game listed below the one on the board. */
+    void nextGame() {
+        stepGame(1);
+    }
+
+    /** Opens the game listed above the one on the board. */
+    void previousGame() {
+        stepGame(-1);
+    }
+
+    private void stepGame(int step) {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            return;
+        }
+        int id = tab.games.neighbour(gameTab == tab ? gameId : -1, step);
+        if (id < 0) {
+            return;
+        }
+        openGame(id);
+        if (gameTab == tab && gameId == id) { // not if the user chose to stay with an unsaved game
+            tab.games.select(id);
+        }
+    }
+
+    private void openSelectedGame() {
+        DatabaseTab tab = active();
+        int id = tab == null ? -1 : tab.games.selectedGame();
+        if (id >= 0) {
+            openGame(id);
+        }
     }
 
     /** Switches to the alternative listed before the current move (towards the main move). */
@@ -3358,12 +3399,25 @@ public final class MainView extends JPanel {
                     public void indexingPositions() {
                         publish(t("import.indexing"));
                     }
+
+                    @Override
+                    public void indexingProgress(int percent) {
+                        publish("%" + percent);
+                    }
                 });
             }
 
             @Override
             protected void process(List<String> messages) {
-                label.setText(messages.get(messages.size() - 1));
+                String last = messages.get(messages.size() - 1);
+                if (last.startsWith("%")) { // how far the indexing is: the bar shows it from here on
+                    int percent = Integer.parseInt(last.substring(1));
+                    bar.setIndeterminate(false);
+                    bar.setValue(percent);
+                    label.setText(t("import.indexing.percent", percent));
+                } else {
+                    label.setText(last);
+                }
             }
 
             @Override
@@ -3371,7 +3425,8 @@ public final class MainView extends JPanel {
                 progress.dispose();
                 try {
                     ImportResult result = get();
-                    LOG.info("Imported {} into {}: {} games, {} rejected", file, target.path(), result.imported(), result.rejected());
+                    LOG.info("Imported {} into {}: {} games, {} rejected, {} deleted and {} texts left out; {}", file, target.path(),
+                            result.imported(), result.rejected(), result.deleted(), result.texts(), result.reasons());
                     showImportResult(file.getFileName().toString(), t("import.title"), result);
                 } catch (Exception e) {
                     error(t("error.import"), e.getCause() != null ? e.getCause() : e);
@@ -3388,8 +3443,18 @@ public final class MainView extends JPanel {
         if (r.gamesWithTruncatedVariations() > 0) {
             sb.append(t("import.result.truncated", r.gamesWithTruncatedVariations())).append('\n');
         }
+        if (r.deleted() > 0) {
+            sb.append(t("import.result.deleted", r.deleted())).append('\n');
+        }
+        if (r.texts() > 0) {
+            sb.append(t("import.result.texts", r.texts())).append('\n');
+        }
         if (r.rejected() > 0) {
             sb.append('\n').append(t("import.result.rejected", r.rejected())).append('\n');
+            r.reasons().forEach((reason, games) -> sb.append("  ").append(t("import.result.reason", games, reason)).append('\n'));
+            if (!r.reasons().isEmpty() && !r.errors().isEmpty()) {
+                sb.append('\n').append(t("import.result.examples")).append('\n');
+            }
             for (String e : r.errors()) {
                 sb.append("  ").append(e).append('\n');
             }
@@ -3397,7 +3462,7 @@ public final class MainView extends JPanel {
                 sb.append("  …\n");
             }
         }
-        JTextArea text = new JTextArea(sb.toString(), Math.min(18, 6 + r.errors().size()), 60);
+        JTextArea text = new JTextArea(sb.toString(), Math.min(18, 8 + r.errors().size() + r.reasons().size()), 60);
         text.setEditable(false);
         JOptionPane.showMessageDialog(window(), new JScrollPane(text), title,
                 r.rejected() > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);

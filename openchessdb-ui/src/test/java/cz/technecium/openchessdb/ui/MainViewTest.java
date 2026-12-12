@@ -254,6 +254,44 @@ class MainViewTest {
     }
 
     @Test
+    void keysGoThroughTheGamesOfTheList() throws Exception {
+        final int ctrl = java.awt.event.KeyEvent.CTRL_DOWN_MASK, down = java.awt.event.KeyEvent.VK_DOWN, up = java.awt.event.KeyEvent.VK_UP;
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.addGame("[White \"Morphy, Paul\"]\n[Black \"Anderssen, Adolf\"]\n\n1. e4 e5 2. Nf3 Nc6 *");
+        }
+        view.openDatabase(dir);
+        javax.swing.JTable table = view.games().table();
+        int first = view.games().listedGames()[0], second = view.games().listedGames()[1];
+        // with no game open, the next game is the first of the list
+        assertTrue(press(board, down, ctrl));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(first, view.gameId());
+        assertEquals(0, table.getSelectedRow());
+        assertTrue(press(table, down, ctrl), "also with the focus in the list");
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(second, view.gameId());
+        assertEquals(1, table.getSelectedRow());
+        assertTrue(press(board, java.awt.event.KeyEvent.VK_F10, ctrl));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(first, view.gameId());
+        assertTrue(press(board, up, ctrl), "taken, though there is no game before the first");
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(first, view.gameId());
+        assertTrue(press(board, java.awt.event.KeyEvent.VK_F10, 0));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(second, view.gameId());
+
+        assertFalse(press(view.games().filterField(), up, ctrl), "not while typing in the search field");
+        // Enter opens the game selected in the list, and only there
+        table.setRowSelectionInterval(0, 0);
+        assertFalse(press(board, java.awt.event.KeyEvent.VK_ENTER, 0));
+        assertTrue(press(table, java.awt.event.KeyEvent.VK_ENTER, 0));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(first, view.gameId());
+    }
+
+    @Test
     void positionSearchListsTheGamesAndOpensThemAtThePosition() throws Exception {
         view.closeDatabase();
         try (ChessDatabase db = ChessDatabase.open(dir)) {

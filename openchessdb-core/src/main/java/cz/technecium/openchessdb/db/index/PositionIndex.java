@@ -252,6 +252,11 @@ public final class PositionIndex implements AutoCloseable {
      * it directly to pay the cost of a large import at a chosen moment.
      */
     public void refresh() throws IOException {
+        refresh(null);
+    }
+
+    /** @param percent told how much of the work is done, from 0 to 100, while a large addition is indexed; or null */
+    public void refresh(java.util.function.IntConsumer percent) throws IOException {
         int count = store.count();
         if (covered == count) {
             return;
@@ -259,13 +264,17 @@ public final class PositionIndex implements AutoCloseable {
         HeaderTable t = store.headers();
         long pending = memLen + pairs(t, covered, count);
         if (pending > config.memtablePairs) {
-            addSegment(buildSegment(indexed, count));
+            // the last percent is for what follows the segment: merging the segments, if they are too many
+            addSegment(buildSegment(indexed, count, percent == null ? null : p -> percent.accept(Math.min(99, p))));
             memLen = 0;
             indexed = covered = count;
             saveState();
             addReplacedToMemtable(); // they are in no segment
             if (segments.size() > config.maxSegments) {
                 compact();
+            }
+            if (percent != null) {
+                percent.accept(100);
             }
         } else {
             append(hashGames(t, store.moves(), covered, count));
@@ -286,7 +295,7 @@ public final class PositionIndex implements AutoCloseable {
             Files.deleteIfExists(dir.resolve(name));
         }
         int count = store.count();
-        addSegment(buildSegment(0, count));
+        addSegment(buildSegment(0, count, null));
         indexed = covered = count;
         saveState();
     }
@@ -446,7 +455,11 @@ public final class PositionIndex implements AutoCloseable {
 
     // --- bulk build: partition by the top hash bits into temp files, sort each bucket, write in bucket order ---
 
-    private String buildSegment(int from, int to) throws IOException {
+    /** Hashing the games is so much of building a segment, in percent; sorting the buckets is the rest. */
+    private static final int HASHING_PERCENT = 60;
+
+    private String buildSegment(int from, int to, java.util.function.IntConsumer percent) throws IOException {
+        long[] done = new long[2]; // pairs hashed, and the percentage told last
         HeaderTable t = store.headers();
         MemorySegment moves = store.moves();
         long total = pairs(t, from, to);
@@ -494,6 +507,8 @@ public final class PositionIndex implements AutoCloseable {
                     }
                     buf.putLong(key).putInt(p.ids[i]);
                 }
+                done[0] += p.n;
+                tell(percent, done, (int) (done[0] * HASHING_PERCENT / Math.max(1, total)));
             });
             for (int b = 0; b < buckets; b++) {
                 drain(buffers[b], channels[b]);
@@ -515,10 +530,12 @@ public final class PositionIndex implements AutoCloseable {
                 }
             };
             try (SegmentWriter w = new SegmentWriter(dir.resolve(name))) {
+                int[] sorted = new int[1];
                 Ordered.run(sortTasks, 3, p -> {
                     for (int i = 0; i < p.n; i++) {
                         w.add(p.keys[i], p.ids[i]);
                     }
+                    tell(percent, done, HASHING_PERCENT + ++sorted[0] * (100 - HASHING_PERCENT) / buckets);
                 });
                 w.finish();
             }
@@ -531,6 +548,15 @@ public final class PositionIndex implements AutoCloseable {
             }
         }
         return name;
+    }
+
+    /** Passes the percentage on if it is another one than the last. */
+    private static void tell(java.util.function.IntConsumer percent, long[] done, int now) {
+        now = Math.min(99, now);
+        if (percent != null && now != done[1]) {
+            done[1] = now;
+            percent.accept(now);
+        }
     }
 
     private static void drain(ByteBuffer buf, FileChannel ch) throws IOException {

@@ -128,6 +128,8 @@ class ChessDatabaseTest {
             assertEquals(1, r.rejected());
             assertEquals(0, r.gamesWithTruncatedVariations());
             assertTrue(r.errors().get(0).contains("'Ke3' at ply 3"), r.errors().toString());
+            assertEquals(java.util.Map.of("Illegal or ambiguous move", 1L), r.reasons(), "the reason without the move and the ply");
+            assertEquals(0, r.deleted() + r.texts());
             assertTrue(indexing[0]);
             assertEquals(4, db.gameCount());
         }
@@ -678,7 +680,20 @@ class ChessDatabaseTest {
             }
             assertFalse(db.info(standard).chess960());
             assertTrue(db.info(position518).chess960());
-            assertEquals(4, db.find(GameFilter.all().chess960()).size());
+            // a game from a position of its own is told from one from a start position, of chess or of Chess960
+            int fragment = db.addGame("[White \"G\"]\n[Black \"H\"]\n[SetUp \"1\"]\n[FEN \"8/P7/8/8/8/8/k7/7K w - - 0 1\"]\n\n1. a8=Q+ *");
+            assertTrue(db.info(fragment).fromPosition());
+            assertFalse(db.info(standard).fromPosition());
+            assertFalse(db.info(position518).fromPosition(), "a start position of Chess960 is no fragment");
+            assertFalse(db.info(tagged).fromPosition());
+            int fromStart = db.addGame("[White \"I\"]\n[Black \"J\"]\n[SetUp \"1\"]\n[FEN \"rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1\"]\n\n1. e4 *");
+            assertFalse(db.info(fromStart).fromPosition(), "a FEN tag with the start position makes no fragment");
+            int fragment960 = db.addGame("[White \"K\"]\n[Black \"L\"]\n[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"8/P7/8/8/8/8/k7/7K w - - 0 1\"]\n\n1. a8=Q+ *");
+            assertTrue(db.info(fragment960).fromPosition(), "a fragment of a Chess960 game");
+            assertEquals("FEN needs at least placement and side to move", ImportResult.reason("FEN needs at least placement and side to move: xyz"));
+            assertEquals("Chess960 game without a start position", ImportResult.reason("Chess960 game without a start position"));
+            assertEquals("move N: a move from … to itself", ImportResult.reason("move 12: a move from e4 to itself"));
+            assertEquals(5, db.find(GameFilter.all().chess960()).size(), "with the fragment");
 
             // the position after both sides have castled is found in the three games, by either notation of no rights left
             assertEquals(3, db.find(GameFilter.all().position(castled)).size());

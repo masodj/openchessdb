@@ -30,6 +30,8 @@ public final class PgnImporter {
         public long truncatedVariations;
         /** The first few rejection reasons, each prefixed with the source line of the game. */
         public final List<String> errors = new ArrayList<>();
+        /** How many games were rejected for which reason, see {@link cz.technecium.openchessdb.db.ImportResult#reason}. */
+        public final java.util.Map<String, Long> reasons = new java.util.HashMap<>();
     }
 
     /** Per game: a {@link GameCodec.Prepared}, or the rejection message. */
@@ -84,6 +86,7 @@ public final class PgnImporter {
                         if (p.truncatedVariations()) stats.truncatedVariations++;
                     } else {
                         stats.rejected++;
+                        cz.technecium.openchessdb.db.ImportResult.count(stats.reasons, String.valueOf(batch.results[i]));
                         if (stats.errors.size() < MAX_ERRORS_KEPT) {
                             stats.errors.add("line " + g.line + ": " + batch.results[i]);
                         }
