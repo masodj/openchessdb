@@ -139,6 +139,8 @@ final class MultiBoard extends JPanel {
             focused = pane;
         }
         frame();
+        grid.revalidate(); // a game may join boards that are on the screen already
+        grid.repaint();
     }
 
     /**
@@ -257,9 +259,42 @@ final class MultiBoard extends JPanel {
         }
     }
 
+    /** What the user called the multiboard, or null: then it goes by "Multiboard" and its number. */
+    private String givenName;
+    /** Tells a multiboard without a name from the others that are open: 1 for the first. */
+    private int number = 1;
+
+    void setNumber(int number) {
+        this.number = number;
+    }
+
+    int number() {
+        return number;
+    }
+
+    /** Gives the multiboard a name of the user's; an empty one takes it back. */
+    void rename(String name) {
+        givenName = name == null || name.isBlank() ? null : name.strip();
+    }
+
+    /** The name the user gave, or null. */
+    String givenName() {
+        return givenName;
+    }
+
+    /** What the multiboard is called: as the user said, or "Multiboard", from the second one on with its number. */
+    String name() {
+        return givenName != null ? givenName : number == 1 ? t("multiboard.name") : t("multiboard.name.numbered", number);
+    }
+
+    /** The name and how many games there are: what a menu offers it by. */
+    String label() {
+        return t("multiboard.title", name(), members.size());
+    }
+
     /** What the tab is called; a star says that a game of it has changes that are not saved. */
     String title() {
-        return t("multiboard.title", members.size()) + (members.stream().anyMatch(g -> g.dirty) ? " *" : "");
+        return label() + (members.stream().anyMatch(g -> g.dirty) ? " *" : "");
     }
 
     /** Tells the tab whether it can be seen: out of sight its kibitzers stop thinking, back in sight they go on. */

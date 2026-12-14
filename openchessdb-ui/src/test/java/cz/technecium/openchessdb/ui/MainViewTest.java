@@ -286,7 +286,7 @@ class MainViewTest {
         view.openGame(0);
         GamePane first = view.game();
         assertEquals(1, view.gameTabs().getTabCount());
-        assertEquals("Karpov \u2013 Kasparov", view.gameTabs().getTitleAt(0));
+        assertEquals("Karpov,A \u2013 Kasparov,G", view.gameTabs().getTitleAt(0));
 
         // a new tab: another game with a board of its own, and the first one as it was
         GamePane second = view.newGameTab();
@@ -319,7 +319,7 @@ class MainViewTest {
         assertEquals(3, view.gamePanes().size());
         GamePane third = view.game();
         assertEquals(1, third.gameId);
-        assertEquals("Morphy \u2013 Anderssen", view.gameTabs().getTitleAt(2));
+        assertEquals("Morphy,P \u2013 Anderssen,A", view.gameTabs().getTitleAt(2));
         view.openGameInTab(0);
         assertEquals(3, view.gamePanes().size());
         assertSame(first, view.game());
@@ -413,7 +413,7 @@ class MainViewTest {
         // what a window built anew needs to open the games again
         view.detachGame(first, null);
         List<MainView.OpenGame> saved = view.openGames();
-        assertEquals(List.of(new MainView.OpenGame(dir, 0, true, true, -1), new MainView.OpenGame(dir, 1, false, false, -1)), saved);
+        assertEquals(List.of(new MainView.OpenGame(dir, 0, true, true, -1, null), new MainView.OpenGame(dir, 1, false, false, -1, null)), saved);
         MainView fresh = new MainView();
         view.closeDatabase();
         fresh.openDatabase(dir);
@@ -423,6 +423,22 @@ class MainViewTest {
         assertTrue(fresh.isDetached(fresh.game()));
         assertEquals(1, fresh.gamePanes().get(1).gameId);
         fresh.closeDatabase();
+
+        // at the next start a game may be gone - its database smaller or not open: it is passed over; a deleted one can be looked at
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.deleteGame(0);
+        }
+        MainView later = new MainView();
+        later.openDatabase(dir);
+        later.reopen(List.of(new MainView.OpenGame(dir, 0, false, false, -1, null), new MainView.OpenGame(dir, 99, false, false, 0, "Gone"),
+                new MainView.OpenGame(dir.resolveSibling("other.tby"), 0, false, false, -1, null),
+                new MainView.OpenGame(dir, 1, false, true, 1, "Kept")));
+        assertEquals(List.of(0, 1), later.gamePanes().stream().map(g -> g.gameId).toList(), "the games that are there, in the order they had");
+        assertEquals(2, later.gameTabs().getTabCount());
+        assertEquals("Kept (1)", later.gameTabs().getTitleAt(1));
+        assertSame(later.gamePanes().get(1), later.game());
+        later.closeDatabase();
+        later.shutdown();
     }
 
     @Test
@@ -478,7 +494,7 @@ class MainViewTest {
             assertEquals("Multiboard (2)", view.gameTabs().getTitleAt(1));
             assertSame(several, view.gameTabs().getSelectedComponent());
             GamePane first = several.members().get(0), second = several.members().get(1);
-            assertEquals("Karpov \u2013 Kasparov", first.title());
+            assertEquals("Karpov,A \u2013 Kasparov,G", first.title());
             assertTrue(first.caption().startsWith("Karpov,A \u2013 Kasparov,G"), first.caption());
             assertEquals("Sobek,M", GamePane.surname("Sobek, Martin", true));
             assertEquals("Šebek,Š", GamePane.surname(" Šebek ,  Štěpán", true));
@@ -538,14 +554,16 @@ class MainViewTest {
             assertEquals(1, second.gameId);
 
             // the tab is closed with all its games, and a view built anew has them side by side again
+            view.renameMultiboard(several, "Karpov");
             List<MainView.OpenGame> saved = view.openGames();
-            assertEquals(List.of(new MainView.OpenGame(dir, 0, false, false, 0), new MainView.OpenGame(dir, 1, false, true, 0)), saved);
+            assertEquals(List.of(new MainView.OpenGame(dir, 0, false, false, 0, "Karpov"), new MainView.OpenGame(dir, 1, false, true, 0, "Karpov")), saved);
             view.closeGame(view.game());
             assertEquals(1, view.gameTabs().getTabCount());
             assertEquals(1, view.gamePanes().size());
             view.reopen(saved);
-            assertEquals(2, view.gameTabs().getTabCount());
+            assertEquals(1, view.gameTabs().getTabCount(), "the empty game the view began with is not what was open");
             MultiBoard again = (MultiBoard) view.gameTabs().getSelectedComponent();
+            assertEquals("Karpov (2)", view.gameTabs().getTitleAt(0), "under the name it was given");
             assertEquals(2, again.members().size());
             assertSame(again.members().get(1), view.game(), "the game that had the focus has it again");
             assertEquals(1, view.game().gameId);
@@ -579,6 +597,411 @@ class MainViewTest {
     }
 
     @Test
+    void gamesOfTheListJoinAMultiboardPickedByItsName() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            for (int i = 1; i <= 21; i++) {
+                db.addGame("[White \"White " + i + "\"]\n[Black \"Black " + i + "\"]\n\n1. d4 d5 *");
+            }
+        }
+        view.openDatabase(dir);
+        javax.swing.JTable table = view.games().table();
+        javax.swing.JPopupMenu menu = view.games().menu();
+        javax.swing.JMenu add = (javax.swing.JMenu) menu.getComponent(3);
+        Runnable menuOpens = () -> {
+            for (javax.swing.event.PopupMenuListener l : menu.getPopupMenuListeners()) {
+                l.popupMenuWillBecomeVisible(new javax.swing.event.PopupMenuEvent(menu));
+            }
+        };
+        java.util.function.Supplier<List<String>> offered = () -> java.util.stream.IntStream.range(0, add.getItemCount())
+                .mapToObj(i -> add.getItem(i).getText()).toList();
+        assertEquals("Add to a multiboard", add.getText());
+        table.setRowSelectionInterval(3, 3);
+        menuOpens.run();
+        assertFalse(add.isVisible(), "there is no multiboard to add to");
+
+        // two multiboards: the first is called by the user, the second goes by its number
+        MultiBoard sicilian = view.openMultiboard(new int[] {0, 1});
+        assertEquals("Multiboard (2)", view.gameTabs().getTitleAt(1));
+        view.renameMultiboard(sicilian, "  Sicilian ");
+        assertEquals("Sicilian (2)", view.gameTabs().getTitleAt(1));
+        MultiBoard second = view.openMultiboard(new int[] {2, 3});
+        assertEquals("Multiboard 2 (2)", view.gameTabs().getTitleAt(2));
+        assertEquals("Sicilian", view.openGames().get(0).multiboardName(), "a view built anew calls it the same");
+        assertNull(view.openGames().get(2).multiboardName());
+
+        // the menu of the list offers both by name; the games go where the user says, not to the one in front
+        table.setRowSelectionInterval(1, 5);
+        menuOpens.run();
+        assertTrue(add.isVisible());
+        assertTrue(add.isEnabled());
+        assertEquals(List.of("Sicilian (2)", "Multiboard 2 (2)"), offered.get());
+        add.getItem(0).doClick();
+        // a game that is open already is not there twice; the first of the new ones has the focus
+        assertEquals(List.of(0, 1, 4, 5), sicilian.members().stream().map(g -> g.gameId).toList());
+        assertEquals(2, second.members().size());
+        assertSame(sicilian, view.gameTabs().getSelectedComponent(), "the multiboard comes to the front");
+        assertEquals(4, sicilian.focused().gameId);
+        assertSame(sicilian.focused(), view.game());
+        assertEquals("Sicilian (4)", view.gameTabs().getTitleAt(1));
+        assertEquals("Sicilian: 2 games added; 3 left out \u2013 open already, not readable, or beyond the 16 a multiboard takes",
+                view.statusText());
+
+        // one game, as well; and no more than a multiboard takes
+        view.addToMultiboard(second, new int[] {6});
+        assertEquals("Multiboard 2: 1 games added", view.statusText());
+        assertEquals("Multiboard 2 (3)", view.gameTabs().getTitleAt(2));
+        view.addToMultiboard(sicilian, java.util.stream.IntStream.range(7, 22).toArray());
+        assertEquals(MultiBoard.MOST, sicilian.members().size());
+        assertEquals("Sicilian: 12 games added; 3 left out \u2013 open already, not readable, or beyond the 16 a multiboard takes",
+                view.statusText());
+        menuOpens.run();
+        assertEquals(List.of("Sicilian (16)", "Multiboard 2 (3)"), offered.get());
+        assertEquals(List.of(false, true), List.of(add.getItem(0).isEnabled(), add.getItem(1).isEnabled()), "a full multiboard takes no more");
+
+        // a game added is a game of the multiboard like the others: it goes out of it again
+        view.removeFromMultiboard(sicilian.members().get(15));
+        assertEquals("Sicilian (15)", view.gameTabs().getTitleAt(1));
+        // an empty name takes the name back; the number of a multiboard that was closed is free again
+        view.renameMultiboard(sicilian, " ");
+        assertEquals("Multiboard (15)", view.gameTabs().getTitleAt(1));
+        view.closeGame(second.focused());
+        assertEquals(2, view.gameTabs().getTabCount());
+        view.openMultiboard(new int[] {2, 3});
+        assertEquals("Multiboard 2 (2)", view.gameTabs().getTitleAt(2));
+    }
+
+    @Test
+    void aGameGoesFromItsTabIntoAMultiboard() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            for (int i = 1; i <= 4; i++) {
+                db.addGame("[White \"White " + i + "\"]\n[Black \"Black " + i + "\"]\n\n1. d4 d5 *");
+            }
+        }
+        view.openDatabase(dir);
+        view.openGame(0);
+        GamePane own = view.game();
+        board = view.board();
+        drag("d2", "d4"); // a change that is not saved goes with the game
+        String moves = movetext();
+        java.util.function.Function<java.awt.Component, List<String>> offered = tab -> java.util.Arrays
+                .stream(view.tabMenu(tab).getComponents()).map(c -> c instanceof javax.swing.JMenuItem item ? item.getText() : "-")
+                .takeWhile(text -> !text.equals("-")).toList(); // up to the commands that close several tabs
+        // the key that closes a tab is named as the platform has it: Ctrl+W, on a Mac Command-W
+        String w = (System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+") + "W";
+        assertEquals(List.of("Open in a window of its own", "Close this game (" + w + ")"), offered.apply(own), "no multiboard to add to");
+
+        MultiBoard first = view.openMultiboard(new int[] {1, 2});
+        MultiBoard second = view.openMultiboard(new int[] {3, 4});
+        view.renameMultiboard(second, "Queen's Gambit");
+        assertEquals(List.of("Open in a window of its own", "Add to a multiboard", "Close this game (" + w + ")"), offered.apply(own));
+        assertEquals(List.of("Rename\u2026", "Close the multiboard with all its games (" + w + ")"), offered.apply(second));
+        javax.swing.JMenu into = (javax.swing.JMenu) view.tabMenu(own).getComponent(1);
+        assertEquals(List.of("Multiboard (2)", "Queen's Gambit (2)"), List.of(into.getItem(0).getText(), into.getItem(1).getText()));
+        into.getItem(1).doClick();
+
+        // the tab of the game is gone; the game is a board of the multiboard, as it was
+        assertEquals(2, view.gameTabs().getTabCount());
+        assertEquals("Queen's Gambit (3) *", view.gameTabs().getTitleAt(1));
+        assertSame(second, view.gameTabs().getSelectedComponent());
+        GamePane member = second.members().get(2);
+        assertSame(member, view.game());
+        assertSame(member, second.focused());
+        assertEquals(0, member.gameId);
+        assertTrue(member.dirty);
+        assertEquals(moves, movetext());
+        assertEquals("d4", member.current.san());
+        assertFalse(view.gamePanes().contains(own));
+        assertEquals(2, first.members().size());
+        assertEquals("Queen's Gambit: 1 games added", view.statusText());
+        view.undo();
+        assertFalse(member.dirty, "what was done in the tab is taken back in the multiboard");
+
+        // and back into a tab of its own; a full multiboard takes no more
+        GamePane back = view.toOwnTab(member);
+        assertEquals(0, back.gameId);
+        assertEquals("Queen's Gambit (2)", view.gameTabs().getTitleAt(1));
+
+        // the tab of the game dragged onto the tab of a multiboard and dropped there does the same
+        view.validate();
+        javax.swing.JTabbedPane tabs = view.gameTabs();
+        assertSame(back, tabs.getComponentAt(2));
+        java.awt.Rectangle from = tabs.getBoundsAt(2), to = tabs.getBoundsAt(0);
+        java.util.function.BiConsumer<Integer, java.awt.Rectangle> mouseAt = (id, tab) -> tabs.dispatchEvent(new MouseEvent(tabs, id,
+                System.currentTimeMillis(), id == MouseEvent.MOUSE_RELEASED ? 0 : MouseEvent.BUTTON1_DOWN_MASK,
+                (int) tab.getCenterX(), (int) tab.getCenterY(), (int) tab.getCenterX(), (int) tab.getCenterY(), 1, false, MouseEvent.BUTTON1));
+        mouseAt.accept(MouseEvent.MOUSE_PRESSED, from);
+        mouseAt.accept(MouseEvent.MOUSE_DRAGGED, to);
+        assertEquals(java.awt.Cursor.MOVE_CURSOR, tabs.getCursor().getType(), "the pointer says the game can be dropped here");
+        mouseAt.accept(MouseEvent.MOUSE_RELEASED, to);
+        assertEquals(java.awt.Cursor.DEFAULT_CURSOR, tabs.getCursor().getType());
+        assertEquals(List.of("Multiboard (3)", "Queen's Gambit (2)"), List.of(tabs.getTitleAt(0), tabs.getTitleAt(1)));
+        assertEquals(2, tabs.getTabCount());
+        assertEquals(0, first.members().get(2).gameId);
+        assertSame(first.members().get(2), view.game());
+        assertFalse(view.isDetached(view.game()));
+        assertNull(view.toMultiboard(second.members().get(0), first), "a game of a multiboard is not what this moves");
+    }
+
+    @Test
+    void tabsOfGamesAreJoinedIntoAMultiboard() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            for (int i = 1; i <= 3; i++) {
+                db.addGame("[White \"White " + i + "\"]\n[Black \"Black " + i + "\"]\n\n1. d4 d5 *");
+            }
+        }
+        view.openDatabase(dir);
+        view.openGamesInTabs(new int[] {0, 1, 2, 3});
+        GamePane fresh = view.newGameTab(); // an empty new game, at the end
+        List<GamePane> tabs = view.gamePanes();
+        assertEquals(5, view.gameTabs().getTabCount());
+        java.util.function.Function<javax.swing.JMenu, List<String>> items = menu -> java.util.Arrays.stream(menu.getMenuComponents())
+                .map(c -> c instanceof javax.swing.JMenuItem item ? item.getText() : "-").toList();
+
+        // the menu of a tab: this game with one of the others, or with all - but not with a board nothing is on
+        javax.swing.JMenu with = (javax.swing.JMenu) view.tabMenu(tabs.get(1)).getComponent(1);
+        assertEquals("New multiboard with", with.getText());
+        assertEquals(List.of("Karpov,A \u2013 Kasparov,G", "White 2 \u2013 Black 2", "White 3 \u2013 Black 3", "new game", "-", "all games in tabs"),
+                items.apply(with));
+        view.choose(tabs.get(1));
+        view.validate();
+        board = view.board();
+        drag("e2", "e4");
+        assertTrue(view.game().dirty);
+        with.getItem(2).doClick(); // with "White 3 - Black 3"
+        // the multiboard is where the tab of the first game was; the games are as they were
+        assertEquals(List.of("Karpov,A \u2013 Kasparov,G", "Multiboard (2) *", "White 2 \u2013 Black 2", "new game"),
+                java.util.stream.IntStream.range(0, 4).mapToObj(view.gameTabs()::getTitleAt).toList());
+        MultiBoard several = (MultiBoard) view.gameTabs().getComponentAt(1);
+        assertSame(several, view.gameTabs().getSelectedComponent());
+        assertEquals(List.of(1, 3), several.members().stream().map(g -> g.gameId).toList());
+        assertSame(several.members().get(0), view.game());
+        assertEquals("e4", view.game().current.san());
+        assertTrue(view.game().dirty);
+        assertEquals("Multiboard: 2 games", view.statusText());
+
+        // all that are left, from the tab of the last one: a second multiboard, without the empty board
+        javax.swing.JMenu rest = (javax.swing.JMenu) view.tabMenu(view.gameTabs().getComponentAt(2)).getComponent(2);
+        assertEquals("New multiboard with", rest.getText());
+        rest.getItem(rest.getItemCount() - 1).doClick();
+        assertEquals(List.of("Multiboard (2) *", "Multiboard 2 (2)", "new game"),
+                java.util.stream.IntStream.range(0, view.gameTabs().getTabCount()).mapToObj(view.gameTabs()::getTitleAt).toList());
+        MultiBoard second = (MultiBoard) view.gameTabs().getComponentAt(1);
+        assertEquals(List.of(2, 0), second.members().stream().map(g -> g.gameId).toList(), "the game of the tab first, then the others");
+        assertSame(second.members().get(0), view.game());
+        assertSame(fresh, view.gameTabs().getComponentAt(2));
+        assertEquals(5, view.gamePanes().size());
+
+        // one game alone is not joined with anything
+        assertNull(view.joinTabs(List.of(fresh)));
+        assertNull(view.joinTabs(List.of(fresh, second.members().get(0))), "a game of a multiboard is not a tab to join");
+    }
+
+    @Test
+    void tabsAreMovedAmongTheTabsAndClosedSeveralAtOnce() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            for (int i = 1; i <= 5; i++) {
+                db.addGame("[White \"White " + i + "\"]\n[Black \"Black " + i + "\"]\n\n1. d4 d5 *");
+            }
+        }
+        view.openDatabase(dir);
+        view.openGamesInTabs(new int[] {0, 1, 2, 3});
+        view.openMultiboard(new int[] {4, 5});
+        view.validate();
+        javax.swing.JTabbedPane tabs = view.gameTabs();
+        java.util.function.Supplier<List<String>> order = () -> java.util.stream.IntStream.range(0, tabs.getTabCount())
+                .mapToObj(i -> tabs.getComponentAt(i) instanceof GamePane g ? String.valueOf(g.gameId) : "M").toList();
+        assertEquals(List.of("0", "1", "2", "3", "M"), order.get());
+        GamePane front = view.gamePanes().get(1);
+        view.choose(front);
+
+        // a tab takes the place it is moved to; the tab in front stays in front, and the games are in the order of their tabs
+        view.moveTab(tabs.getComponentAt(0), 2);
+        assertEquals(List.of("1", "2", "0", "3", "M"), order.get());
+        assertSame(front, tabs.getSelectedComponent());
+        assertSame(front, view.game());
+        assertEquals(List.of(1, 2, 0, 3, 4, 5), view.gamePanes().stream().map(g -> g.gameId).toList());
+        assertEquals(List.of(1, 2, 0, 3, 4, 5), view.openGames().stream().map(MainView.OpenGame::id).toList(), "as they come back at the next start");
+
+        // with the mouse: dropped on another tab, on the end of the tab of a multiboard, and after the last tab
+        java.util.function.BiConsumer<Integer, java.awt.Point> mouseAt = (id, at) -> tabs.dispatchEvent(new MouseEvent(tabs, id,
+                System.currentTimeMillis(), id == MouseEvent.MOUSE_RELEASED ? 0 : MouseEvent.BUTTON1_DOWN_MASK,
+                at.x, at.y, at.x, at.y, 1, false, MouseEvent.BUTTON1));
+        java.util.function.IntFunction<java.awt.Point> middle = i -> new java.awt.Point((int) tabs.getBoundsAt(i).getCenterX(), (int) tabs.getBoundsAt(i).getCenterY());
+        mouseAt.accept(MouseEvent.MOUSE_PRESSED, middle.apply(3));
+        assertNull(view.tabDrag());
+        // on its way the tab is seen: its outline under the pointer, and a line where it would go - or the multiboard that would take it
+        java.awt.Rectangle moved = tabs.getBoundsAt(3), target = tabs.getBoundsAt(0), board = tabs.getBoundsAt(4);
+        mouseAt.accept(MouseEvent.MOUSE_DRAGGED, middle.apply(0));
+        MainView.TabDrag drag = view.tabDrag();
+        assertEquals("White 3 \u2013 Black 3", drag.title());
+        assertEquals(moved.getSize(), drag.ghost().getSize());
+        assertEquals((int) target.getCenterX(), (int) drag.ghost().getCenterX(), "taken in its middle, it is under the pointer with its middle");
+        assertEquals(target.x - 2, drag.marker().x, "to the left: before the tab it is dropped on");
+        assertEquals(target.y, drag.ghost().y, "among the tabs");
+        assertNull(drag.into());
+        mouseAt.accept(MouseEvent.MOUSE_DRAGGED, middle.apply(4));
+        assertEquals(board, view.tabDrag().into());
+        assertNull(view.tabDrag().marker());
+        assertTrue(view.tabDrag().ghost().y >= board.y + board.height, "under the tab of the multiboard, whose name stays in sight");
+        mouseAt.accept(MouseEvent.MOUSE_DRAGGED, new java.awt.Point(board.x + board.width - 3, (int) board.getCenterY()));
+        assertNull(view.tabDrag().into());
+        assertEquals(board.x + board.width - 2, view.tabDrag().marker().x, "to the right: after it");
+        mouseAt.accept(MouseEvent.MOUSE_DRAGGED, new java.awt.Point(300, 400)); // out of the tabs: a window of its own is what it would get
+        assertNull(view.tabDrag().marker());
+        assertEquals(400 - (int) (moved.getCenterY() - moved.y), view.tabDrag().ghost().y, "there the outline follows the pointer");
+        BufferedImage picture = new BufferedImage(tabs.getWidth(), tabs.getHeight(), BufferedImage.TYPE_INT_RGB);
+        tabs.paint(picture.getGraphics()); // painted without a complaint
+        mouseAt.accept(MouseEvent.MOUSE_DRAGGED, middle.apply(0));
+        mouseAt.accept(MouseEvent.MOUSE_RELEASED, middle.apply(0));
+        assertNull(view.tabDrag(), "dropped: nothing more to show");
+        view.validate();
+        assertEquals(List.of("3", "1", "2", "0", "M"), order.get());
+        java.awt.Rectangle multi = tabs.getBoundsAt(4);
+        mouseAt.accept(MouseEvent.MOUSE_PRESSED, middle.apply(0));
+        mouseAt.accept(MouseEvent.MOUSE_RELEASED, new java.awt.Point(multi.x + multi.width - 3, (int) multi.getCenterY()));
+        view.validate();
+        assertEquals(List.of("1", "2", "0", "M", "3"), order.get(), "the end of its tab is a place, not the multiboard");
+        mouseAt.accept(MouseEvent.MOUSE_PRESSED, middle.apply(3)); // the multiboard is moved like a game
+        mouseAt.accept(MouseEvent.MOUSE_RELEASED, middle.apply(1));
+        view.validate();
+        assertEquals(List.of("1", "M", "2", "0", "3"), order.get());
+        java.awt.Rectangle last = tabs.getBoundsAt(4);
+        mouseAt.accept(MouseEvent.MOUSE_PRESSED, middle.apply(0));
+        mouseAt.accept(MouseEvent.MOUSE_RELEASED, new java.awt.Point(last.x + last.width + 60, (int) last.getCenterY()));
+        view.validate();
+        assertEquals(List.of("M", "2", "0", "3", "1"), order.get());
+        mouseAt.accept(MouseEvent.MOUSE_PRESSED, middle.apply(2)); // a click moves nothing
+        mouseAt.accept(MouseEvent.MOUSE_RELEASED, middle.apply(2));
+        assertEquals(List.of("M", "2", "0", "3", "1"), order.get());
+        assertEquals(6, view.gamePanes().size());
+
+        // what is open comes back as it is: the tabs in their order - a multiboard before the games as well - and
+        // the boards of a multiboard in theirs, also the one that joined them from a tab to the left of it
+        view.moveTab(tabs.getComponentAt(0), 1);
+        view.toMultiboard((GamePane) tabs.getComponentAt(0), (MultiBoard) tabs.getComponentAt(1));
+        assertEquals(List.of("M", "0", "3", "1"), order.get());
+        List<MainView.OpenGame> saved = view.openGames();
+        assertEquals(List.of(4, 5, 2, 0, 3, 1), saved.stream().map(MainView.OpenGame::id).toList());
+
+        // the menu of a tab closes the tabs on one side of it, or all of them
+        java.util.function.Function<Integer, List<javax.swing.JMenuItem>> closing = i -> {
+            java.awt.Component[] all = view.tabMenu(tabs.getComponentAt(i)).getComponents();
+            return java.util.Arrays.stream(all, all.length - 3, all.length).map(c -> (javax.swing.JMenuItem) c).toList();
+        };
+        assertEquals(List.of("Close all tabs", "Close all to the left", "Close all to the right"),
+                closing.apply(2).stream().map(javax.swing.JMenuItem::getText).toList());
+        assertEquals(List.of(true, false, true), closing.apply(0).stream().map(javax.swing.JMenuItem::isEnabled).toList());
+        assertEquals(List.of(true, true, false), closing.apply(3).stream().map(javax.swing.JMenuItem::isEnabled).toList());
+        closing.apply(2).get(2).doClick();
+        assertEquals(List.of("M", "0", "3"), order.get());
+        closing.apply(2).get(1).doClick();
+        assertEquals(List.of("3"), order.get());
+        assertEquals(1, view.gamePanes().size());
+        view.openGamesInTabs(new int[] {1, 2});
+        closing.apply(1).get(0).doClick();
+        assertEquals(List.of("-1"), order.get(), "with the last tab closed there is a new game");
+
+        view.closeDatabase();
+        MainView fresh = new MainView();
+        fresh.openDatabase(dir);
+        fresh.reopen(saved);
+        javax.swing.JTabbedPane again = fresh.gameTabs();
+        assertEquals(List.of("M", "0", "3", "1"), java.util.stream.IntStream.range(0, again.getTabCount())
+                .mapToObj(i -> again.getComponentAt(i) instanceof GamePane g ? String.valueOf(g.gameId) : "M").toList());
+        assertEquals(List.of(4, 5, 2), ((MultiBoard) again.getComponentAt(0)).members().stream().map(g -> g.gameId).toList());
+        assertEquals(saved, fresh.openGames());
+        // only multiboards: the empty game the view begins with does not stay in front of them
+        MainView boardsOnly = new MainView();
+        fresh.closeDatabase();
+        fresh.shutdown();
+        boardsOnly.openDatabase(dir);
+        boardsOnly.reopen(saved.subList(0, 3));
+        assertEquals(1, boardsOnly.gameTabs().getTabCount());
+        assertEquals(3, boardsOnly.gamePanes().size());
+        boardsOnly.closeDatabase();
+        boardsOnly.shutdown();
+    }
+
+    @Test
+    void severalSelectedGamesOpenInATabEach() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            for (int i = 1; i <= 23; i++) {
+                db.addGame("[White \"White " + i + "\"]\n[Black \"Black " + i + "\"]\n\n1. d4 d5 *");
+            }
+        }
+        view.openDatabase(dir);
+        assertEquals(1, view.gamePanes().size());
+
+        // the list's menu: one game "in a new tab", several "in new tabs" - and then it opens them all
+        javax.swing.JTable table = view.games().table();
+        javax.swing.JPopupMenu menu = view.games().menu();
+        javax.swing.JMenuItem inTabs = (javax.swing.JMenuItem) menu.getComponent(1);
+        Runnable menuOpens = () -> {
+            for (javax.swing.event.PopupMenuListener l : menu.getPopupMenuListeners()) {
+                l.popupMenuWillBecomeVisible(new javax.swing.event.PopupMenuEvent(menu));
+            }
+        };
+        table.setRowSelectionInterval(1, 1);
+        menuOpens.run();
+        assertEquals("Open in a new tab", inTabs.getText());
+        table.setRowSelectionInterval(1, 3);
+        menuOpens.run();
+        assertEquals("Open in new tabs", inTabs.getText());
+        assertTrue(inTabs.isEnabled());
+        inTabs.doClick();
+        // the empty game the view began with is as good as a new tab; the first of the games is in front
+        assertEquals(List.of(1, 2, 3), view.gamePanes().stream().map(g -> g.gameId).toList());
+        assertEquals(1, view.game().gameId);
+        assertEquals("White 1 \u2013 Black 1", view.gameTabs().getTitleAt(0));
+        assertEquals("In tabs: 3 games", view.statusText());
+
+        // what is open already - in a tab or in a multiboard - is not offered to be opened once more
+        javax.swing.JMenuItem open = (javax.swing.JMenuItem) menu.getComponent(0), sideBySide = (javax.swing.JMenuItem) menu.getComponent(2);
+        javax.swing.JMenuItem add = (javax.swing.JMenuItem) menu.getComponent(3);
+        MultiBoard several = view.openMultiboard(new int[] {20, 21});
+        for (int[] rows : new int[][] {{1, 3}, {2, 2}, {20, 21}, {3, 20}}) {
+            table.setRowSelectionInterval(rows[0], rows[0]);
+            table.addRowSelectionInterval(rows[1], rows[1]);
+            menuOpens.run();
+            assertFalse(inTabs.isEnabled(), rows[0] + " and " + rows[1]);
+            assertEquals("Open already \u2013 Enter or a double click brings the game to the front", inTabs.getToolTipText());
+            assertEquals("Open in the current tab", open.getText());
+            assertFalse(sideBySide.isEnabled());
+            assertFalse(add.isEnabled());
+            assertEquals(rows[0] == rows[1], open.isEnabled(), "one game is opened: that brings it to the front");
+        }
+        table.setRowSelectionInterval(3, 4); // one of them is open, the other is not
+        menuOpens.run();
+        assertTrue(inTabs.isEnabled());
+        assertNull(inTabs.getToolTipText());
+        assertFalse(sideBySide.isEnabled(), "one game is not several");
+        assertTrue(add.isEnabled());
+        table.setRowSelectionInterval(3, 5);
+        menuOpens.run();
+        assertTrue(sideBySide.isEnabled());
+        view.openGame(21);
+        assertSame(several.members().get(1), view.game(), "the game of the multiboard comes to the front");
+        view.closeGame(view.game());
+
+        // a game that is open already keeps its tab, the others get theirs
+        view.openGamesInTabs(new int[] {3, 4, 2});
+        assertEquals(List.of(1, 2, 3, 4), view.gamePanes().stream().map(g -> g.gameId).toList());
+        assertEquals(3, view.game().gameId, "the first of those asked for comes to the front");
+        assertEquals("In tabs: 3 games", view.statusText());
+
+        // no more than sixteen new tabs at once
+        view.openGamesInTabs(java.util.stream.IntStream.range(0, 24).toArray());
+        assertEquals(4 + MainView.TABS_AT_ONCE, view.gamePanes().size());
+        assertEquals(0, view.game().gameId);
+        assertEquals("In tabs: 20 games; 4 left out \u2013 not readable, or beyond the 16 tabs opened at once", view.statusText());
+    }
+
+    @Test
     void aGameOfAMultiboardGoesIntoATabOfItsOwnOrOutOfIt() throws Exception {
         addSecondGame();
         try (ChessDatabase db = ChessDatabase.open(dir)) {
@@ -599,7 +1022,7 @@ class MainViewTest {
         assertEquals(3, view.gameTabs().getTabCount());
         assertSame(own, view.game());
         assertSame(own, view.gameTabs().getSelectedComponent());
-        assertEquals("Morphy \u2013 Anderssen *", view.gameTabs().getTitleAt(2));
+        assertEquals("Morphy,P \u2013 Anderssen,A *", view.gameTabs().getTitleAt(2));
         assertEquals(1, own.gameId);
         assertEquals("e4", own.current.san());
         assertTrue(own.dirty);
@@ -622,6 +1045,16 @@ class MainViewTest {
         assertEquals(List.of(view.gamePanes().get(0), own), view.gamePanes());
         view.openGameInTab(0); // it is free to be opened again
         assertEquals(0, view.game().gameId);
+    }
+
+    @Test
+    void aCompactionThatMadeTheDatabaseLargerSaysWhy() {
+        ChessDatabase.Compacted smaller = new ChessDatabase.Compacted(100, 5, 30 * 1048576L, 20 * 1048576L, new int[0]);
+        assertEquals("Database compacted: 5 deleted games removed, 30.0 MB \u2192 20.0 MB.", MainView.compactedText(smaller));
+        // few games taken out, and the positions of the newest games written to the disk for the first time
+        ChessDatabase.Compacted larger = new ChessDatabase.Compacted(100, 5, 3400131379L, 3406317158L, new int[0]);
+        assertEquals("Database compacted: 5 deleted games removed, 3242.6 MB \u2192 3248.5 MB. It is larger because the index of positions"
+                + " of the games added last, kept in memory until now, was written to the disk.", MainView.compactedText(larger));
     }
 
     @Test
@@ -698,12 +1131,36 @@ class MainViewTest {
         assertEquals(second, view.gameId());
 
         assertFalse(press(view.games().filterField(), up, ctrl), "not while typing in the search field");
-        // Enter opens the game selected in the list, and only there
+        // Enter opens the game selected in the list, and only there - in a tab of its own, beside the game that was open
         table.setRowSelectionInterval(0, 0);
+        int tabs = view.gamePanes().size();
+        assertEquals(second, view.gameId());
         assertFalse(press(board, java.awt.event.KeyEvent.VK_ENTER, 0));
         assertTrue(press(table, java.awt.event.KeyEvent.VK_ENTER, 0));
         javax.swing.SwingUtilities.invokeAndWait(() -> { });
         assertEquals(first, view.gameId());
+        assertEquals(tabs + 1, view.gamePanes().size());
+        assertEquals(List.of(second, first), view.gamePanes().stream().map(g -> g.gameId).toList().subList(tabs - 1, tabs + 1));
+        // once more: the game is open already and only comes to the front; several selected games get a tab each
+        view.choose(view.gamePanes().get(tabs - 1));
+        assertTrue(press(table, java.awt.event.KeyEvent.VK_ENTER, 0));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(first, view.gameId());
+        assertEquals(tabs + 1, view.gamePanes().size());
+        table.setRowSelectionInterval(0, table.getRowCount() - 1);
+        assertTrue(press(table, java.awt.event.KeyEvent.VK_ENTER, 0));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(table.getRowCount(), view.gamePanes().stream().filter(g -> g.gameId >= 0).count());
+
+        // a double click does what Enter does: a tab of its own for the game, beside those that are open
+        view.closeGame(view.gamePanes().stream().filter(g -> g.gameId == second).findFirst().orElseThrow());
+        int open = view.gamePanes().size();
+        doubleClick(table, 1);
+        assertEquals(second, view.gameId());
+        assertEquals(open + 1, view.gamePanes().size());
+        doubleClick(table, 0);
+        assertEquals(first, view.gameId());
+        assertEquals(open + 1, view.gamePanes().size(), "open already: it comes to the front");
     }
 
     @Test

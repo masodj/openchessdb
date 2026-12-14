@@ -166,7 +166,82 @@ public final class MainView extends JPanel {
     /** The games being edited, in the order they were begun in; there is always at least one. */
     private final List<GamePane> games = new ArrayList<>();
     /** One tab per game that has no window of its own; the tab's component is the game. */
-    private final JTabbedPane boards = new JTabbedPane();
+    private final JTabbedPane boards = new JTabbedPane() {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void paint(java.awt.Graphics g) {
+            super.paint(g);
+            paintTabDrag(g); // over the tabs and over the game under them
+        }
+    };
+
+    /**
+     * A tab on its way to another place, as the tabs paint it until it is dropped.
+     *
+     * @param title  what the tab says
+     * @param ghost  where the outline of the tab is: under the pointer
+     * @param marker the line at the place among the tabs it would take, or null
+     * @param into   the tab of the multiboard the game would go into, or null
+     */
+    record TabDrag(String title, java.awt.Rectangle ghost, java.awt.Rectangle marker, java.awt.Rectangle into) {}
+
+    private TabDrag tabDrag;
+
+    /** The tab that is being dragged, or null. */
+    TabDrag tabDrag() {
+        return tabDrag;
+    }
+
+    private void paintTabDrag(java.awt.Graphics g) {
+        TabDrag drag = tabDrag;
+        if (drag == null) {
+            return;
+        }
+        java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+        try {
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            java.awt.Color accent = javax.swing.UIManager.getColor("TabbedPane.underlineColor");
+            if (accent == null) {
+                accent = new java.awt.Color(0x2675BF);
+            }
+            java.awt.Color tint = new java.awt.Color(accent.getRed(), accent.getGreen(), accent.getBlue(), 50);
+            if (drag.into() != null) {
+                // the game goes into this multiboard
+                java.awt.Rectangle r = drag.into();
+                g2.setColor(tint);
+                g2.fillRoundRect(r.x + 1, r.y + 1, r.width - 2, r.height - 2, 8, 8);
+                g2.setColor(accent);
+                g2.setStroke(new java.awt.BasicStroke(2f));
+                g2.drawRoundRect(r.x + 1, r.y + 1, r.width - 3, r.height - 3, 8, 8);
+            }
+            java.awt.Rectangle r = drag.ghost();
+            java.awt.Color paper = boards.getBackground();
+            g2.setColor(new java.awt.Color(paper.getRed(), paper.getGreen(), paper.getBlue(), 215));
+            g2.fillRoundRect(r.x, r.y + 1, r.width - 1, r.height - 3, 8, 8);
+            g2.setColor(tint);
+            g2.fillRoundRect(r.x, r.y + 1, r.width - 1, r.height - 3, 8, 8);
+            g2.setColor(accent);
+            g2.setStroke(new java.awt.BasicStroke(1.5f));
+            g2.drawRoundRect(r.x, r.y + 1, r.width - 1, r.height - 3, 8, 8);
+            java.awt.Shape all = g2.getClip();
+            g2.clipRect(r.x + 6, r.y, r.width - 12, r.height);
+            g2.setColor(boards.getForeground());
+            g2.setFont(boards.getFont());
+            java.awt.FontMetrics fm = g2.getFontMetrics();
+            g2.drawString(drag.title(), r.x + 12, r.y + (r.height - fm.getHeight()) / 2 + fm.getAscent());
+            g2.setClip(all);
+            if (drag.marker() != null) {
+                // the tab goes here: over the outline, which is right at that place
+                java.awt.Rectangle m = drag.marker();
+                g2.setColor(accent);
+                g2.fillRoundRect(m.x, m.y, m.width, m.height, 4, 4);
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
     private final CardLayout boardCards = new CardLayout();
     private final JPanel boardArea = new JPanel(boardCards);
     /** The game that commands act on: the one whose tab was chosen or whose window was worked in last. */
@@ -230,8 +305,237 @@ public final class MainView extends JPanel {
         return opened > 0 ? several : null;
     }
 
+    /**
+     * Adds games of the database in front to a multiboard and gives the first of them the focus.
+     * Left out are, as when a multiboard is opened, the games that are open already and those
+     * beyond {@link MultiBoard#MOST}.
+     */
+    void addToMultiboard(MultiBoard several, int[] ids) {
+        DatabaseTab tab = active();
+        if (tab == null || !multiboards().contains(several)) {
+            return;
+        }
+        GamePane first = null;
+        int added = 0;
+        for (int id : ids) {
+            if (several.members().size() < MultiBoard.MOST && paneHolding(tab, id) == null && addTo(several, tab, id)) {
+                added++;
+                first = first != null ? first : several.members().get(several.members().size() - 1);
+            }
+        }
+        if (first != null) {
+            chosen = null;
+            choose(first);
+            first.focusBoard();
+        }
+        int leftOut = ids.length - added;
+        status.setText(leftOut == 0 ? t("multiboard.added", several.name(), added)
+                : t("multiboard.added.leftOut", several.name(), added, leftOut, MultiBoard.MOST));
+    }
+
+    /** What a right click on the tab of a game or of a multiboard offers. */
+    JPopupMenu tabMenu(Component tab) {
+        String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
+        JPopupMenu menu = new JPopupMenu();
+        if (tab instanceof GamePane pane) {
+            menu.add(item(t("game.tab.window"), () -> detachGame(pane, null)));
+            if (!multiboards().isEmpty()) {
+                // the game goes out of its tab to the boards of a multiboard that is open
+                javax.swing.JMenu into = new javax.swing.JMenu(t("list.multiboard.add"));
+                for (MultiBoard several : multiboards()) {
+                    JMenuItem one = item(several.label(), () -> toMultiboard(pane, several));
+                    one.setEnabled(several.members().size() < MultiBoard.MOST);
+                    into.add(one);
+                }
+                menu.add(into);
+            }
+            // the games that have tabs of their own, joined: this one with another, or all of them
+            List<GamePane> others = games.stream().filter(g -> g != pane && g.multiboard == null && !g.detached).toList();
+            if (!others.isEmpty()) {
+                javax.swing.JMenu with = new javax.swing.JMenu(t("game.tab.join"));
+                for (GamePane other : others) {
+                    with.add(item(other.title(), () -> joinTabs(List.of(pane, other))));
+                }
+                if (others.size() > 1) {
+                    with.addSeparator();
+                    List<GamePane> all = new ArrayList<>(List.of(pane));
+                    others.stream().filter(g -> !g.untouched()).forEach(all::add); // an empty new game is no board to look at
+                    with.add(item(t("game.tab.join.all"), () -> joinTabs(all)));
+                }
+                menu.add(with);
+            }
+        }
+        if (tab instanceof MultiBoard several) {
+            menu.add(item(t("multiboard.rename"), () -> askMultiboardName(several)));
+        }
+        menu.add(item(tab instanceof MultiBoard ? t("multiboard.close", shortcut) : t("game.tab.close.tip", shortcut),
+                () -> closeTab(tab)));
+        // and the other tabs: all of them, or those on one side of this one
+        int index = boards.indexOfComponent(tab), count = boards.getTabCount();
+        List<Component> all = java.util.stream.IntStream.range(0, count).mapToObj(boards::getComponentAt).toList();
+        menu.addSeparator();
+        menu.add(item(t("game.tab.closeAll"), () -> closeTabs(all)));
+        JMenuItem left = item(t("game.tab.closeLeft"), () -> closeTabs(all.subList(0, Math.max(0, index))));
+        left.setEnabled(index > 0);
+        menu.add(left);
+        JMenuItem right = item(t("game.tab.closeRight"), () -> closeTabs(all.subList(Math.min(count, index + 1), count)));
+        right.setEnabled(index >= 0 && index < count - 1);
+        menu.add(right);
+        return menu;
+    }
+
+    /** Closes tabs one after the other, each asking about its unsaved changes; a tab that is kept ends it. */
+    void closeTabs(List<Component> tabs) {
+        for (Component tab : List.copyOf(tabs)) {
+            if (boards.indexOfComponent(tab) < 0) {
+                continue;
+            }
+            closeTab(tab);
+            if (boards.indexOfComponent(tab) >= 0) {
+                return; // the user stays with that game: the rest stay as well
+            }
+        }
+    }
+
+    /**
+     * Moves the tab of a game or of a multiboard to another place among the tabs. The games are
+     * then in the order of their tabs: that is the order they come back in when the window is
+     * built anew and at the next start.
+     */
+    void moveTab(Component tab, int to) {
+        int from = boards.indexOfComponent(tab);
+        if (from < 0 || to < 0 || to >= boards.getTabCount() || from == to) {
+            return;
+        }
+        Component selected = boards.getSelectedComponent();
+        Component owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        boolean focused = owner != null && SwingUtilities.isDescendingFrom(owner, tab);
+        arrangingGames = true;
+        try {
+            boards.remove(tab);
+            boards.insertTab(tab instanceof MultiBoard several ? several.title() : ((GamePane) tab).title(), null, tab, null, to);
+            boards.setSelectedComponent(selected);
+        } finally {
+            arrangingGames = false;
+        }
+        orderGamesAsTabs();
+        gamesShown();
+        if (focused) {
+            // its board was taken out of the window with the tab and lost the keys
+            GamePane pane = tab instanceof MultiBoard several ? several.focused() : (GamePane) tab;
+            if (pane != null) {
+                SwingUtilities.invokeLater(pane::focusBoard); // once the tab is laid out again
+            }
+        }
+    }
+
+    /**
+     * Puts the games in the order of their tabs, and those of a multiboard in the order of its
+     * boards: the order they are opened in again. A game in a window of its own keeps its place.
+     */
+    private void orderGamesAsTabs() {
+        List<GamePane> inTabs = games.stream().filter(g -> !g.detached)
+                .sorted(java.util.Comparator.<GamePane>comparingInt(g -> boards.indexOfComponent(tabOf(g)))
+                        .thenComparingInt(g -> g.multiboard == null ? 0 : g.multiboard.members().indexOf(g))).toList();
+        java.util.Iterator<GamePane> next = inTabs.iterator();
+        for (int i = 0; i < games.size(); i++) {
+            if (!games.get(i).detached) {
+                games.set(i, next.next());
+            }
+        }
+    }
+
+    /**
+     * Moves a game out of its tab into a multiboard as it is, with its changes and what can be
+     * taken back: the reverse of {@link #toOwnTab}. Null if the multiboard has no room for it.
+     */
+    GamePane toMultiboard(GamePane pane, MultiBoard several) {
+        if (pane.multiboard != null || pane.detached || !games.contains(pane) || !multiboards().contains(several)
+                || several.members().size() >= MultiBoard.MOST) {
+            return null;
+        }
+        GamePane member = moveInto(pane, several, -1);
+        orderGamesAsTabs();
+        chosen = null;
+        choose(member);
+        member.focusBoard();
+        status.setText(t("multiboard.added", several.name(), 1));
+        return member;
+    }
+
+    /**
+     * Joins games that have tabs of their own into a new multiboard, which takes the place of the
+     * tab of the first of them. Every game goes as it is, with its changes and what can be taken
+     * back; games beyond {@link MultiBoard#MOST} keep their tabs. Null if there are not two to join.
+     */
+    MultiBoard joinTabs(List<GamePane> panes) {
+        List<GamePane> tabs = panes.stream().filter(g -> games.contains(g) && g.multiboard == null && !g.detached).distinct().toList();
+        if (tabs.size() < 2) {
+            return null;
+        }
+        MultiBoard several = newMultiboard();
+        int at = boards.indexOfComponent(tabs.get(0));
+        GamePane first = null;
+        for (GamePane pane : tabs.subList(0, Math.min(tabs.size(), MultiBoard.MOST))) {
+            GamePane member = moveInto(pane, several, at);
+            first = first != null ? first : member;
+        }
+        orderGamesAsTabs();
+        chosen = null;
+        choose(first);
+        first.focusBoard();
+        int joined = several.members().size(), leftOut = tabs.size() - joined;
+        status.setText(leftOut == 0 ? t("multiboard.opened", joined) : t("multiboard.leftOut", joined, leftOut, MultiBoard.MOST));
+        return several;
+    }
+
+    /** Puts a game that has a tab of its own among the boards of a multiboard, whose tab is made at that place if it has none. */
+    private GamePane moveInto(GamePane pane, MultiBoard several, int at) {
+        GamePane member = new GamePane(host, several);
+        member.loadingGame = true; // not a new position for a list that follows the board
+        try {
+            member.takeOver(pane);
+        } finally {
+            member.loadingGame = false;
+        }
+        pane.shutdown();
+        games.set(games.indexOf(pane), member);
+        several.add(member);
+        arrangingGames = true;
+        try {
+            boards.remove(pane);
+            tabOf(several, at);
+        } finally {
+            arrangingGames = false;
+        }
+        return member;
+    }
+
+    /** Calls a multiboard as the user says; with an empty name it goes by "Multiboard" again. */
+    void renameMultiboard(MultiBoard several, String name) {
+        several.rename(name);
+        int index = boards.indexOfComponent(several);
+        if (index >= 0) {
+            boards.setTitleAt(index, several.title());
+        }
+    }
+
+    private void askMultiboardName(MultiBoard several) {
+        Object name = JOptionPane.showInputDialog(window(), t("multiboard.rename.prompt"), t("multiboard.rename"),
+                JOptionPane.PLAIN_MESSAGE, null, null, several.givenName() == null ? "" : several.givenName());
+        if (name != null) {
+            renameMultiboard(several, name.toString());
+        }
+    }
+
     private MultiBoard newMultiboard() {
         MultiBoard several = new MultiBoard();
+        java.util.Set<Integer> taken = multiboards().stream().map(MultiBoard::number).collect(java.util.stream.Collectors.toSet());
+        int number = 1;
+        while (taken.contains(number)) {
+            number++; // the first one is "Multiboard"; one opened beside it is told from it by a number
+        }
+        several.setNumber(number);
         several.onGame(this::toOwnTab, this::removeFromMultiboard);
         return several;
     }
@@ -305,18 +609,23 @@ public final class MainView extends JPanel {
         several.add(pane);
         arrangingGames = true;
         try {
-            int index = boards.indexOfComponent(several);
-            if (index < 0) {
-                String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
-                several.putClientProperty("JTabbedPane.tabCloseToolTipText", t("multiboard.close", shortcut)); // all its games go
-                boards.addTab(several.title(), several);
-            } else {
-                boards.setTitleAt(index, several.title());
-            }
+            tabOf(several, -1);
         } finally {
             arrangingGames = false;
         }
         return true;
+    }
+
+    /** Gives a multiboard its tab, at that place among the tabs or after them all, or writes its name on the tab it has. */
+    private void tabOf(MultiBoard several, int at) {
+        int index = boards.indexOfComponent(several);
+        if (index < 0) {
+            String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
+            several.putClientProperty("JTabbedPane.tabCloseToolTipText", t("multiboard.close", shortcut)); // all its games go
+            boards.insertTab(several.title(), null, several, null, at < 0 ? boards.getTabCount() : Math.min(at, boards.getTabCount()));
+        } else {
+            boards.setTitleAt(index, several.title());
+        }
     }
 
     private GamePane addGame() {
@@ -455,6 +764,11 @@ public final class MainView extends JPanel {
 
     /** Opens a game of the database in front in a tab of its own; a game that is open already is brought to the front. */
     void openGameInTab(int id) {
+        openGameInTab(id, false);
+    }
+
+    /** @param quiet whether a game that cannot be read is only logged: for the games of a whole list, which are counted */
+    private void openGameInTab(int id, boolean quiet) {
         DatabaseTab tab = active();
         if (tab == null) {
             return;
@@ -475,11 +789,49 @@ public final class MainView extends JPanel {
                 fresh.loadingGame = false;
             }
         }
-        openGame(id);
+        openGame(id, quiet);
         if (fresh != null && !fresh.holds(tab, id)) {
             closeGame(fresh); // the game did not open, which was said: no empty tab is left behind
             choose(before);
         }
+    }
+
+    /** How many games one command opens in tabs of their own: every one is a board, a notation and engines. */
+    static final int TABS_AT_ONCE = 16;
+
+    /**
+     * Opens games of the database in front in a tab each and brings the first of them to the
+     * front. A game that is open already keeps its tab; left out are the games that cannot be
+     * read and those beyond {@link #TABS_AT_ONCE} new tabs.
+     */
+    void openGamesInTabs(int[] ids) {
+        DatabaseTab tab = active();
+        if (tab == null || ids.length == 0) {
+            return;
+        }
+        if (ids.length == 1) {
+            openGameInTab(ids[0]);
+            return;
+        }
+        GamePane first = null;
+        int inTabs = 0, added = 0;
+        for (int id : ids) {
+            GamePane there = paneHolding(tab, id);
+            if (there == null && added < TABS_AT_ONCE) {
+                openGameInTab(id, true); // what cannot be read is counted below, not said game by game
+                there = paneHolding(tab, id);
+                added += there == null ? 0 : 1;
+            }
+            if (there != null) {
+                inTabs++;
+                first = first == null ? there : first;
+            }
+        }
+        if (first != null) {
+            show(first);
+        }
+        int leftOut = ids.length - inTabs;
+        status.setText(leftOut == 0 ? t("tabs.opened", inTabs) : t("tabs.leftOut", inTabs, leftOut, TABS_AT_ONCE));
     }
 
     /** Brings a game to the front: its tab, or its window. */
@@ -588,39 +940,67 @@ public final class MainView extends JPanel {
         }
     }
 
-    /** The saved games that are open, for a window that is built anew. */
-    public record OpenGame(Path database, int id, boolean detached, boolean chosen, int multiboard) {}
+    /** Whether the database has a game of that number; a deleted one counts, for it can be looked at. */
+    private static boolean has(DatabaseTab tab, int id) {
+        try {
+            if (tab == null || id < 0) {
+                return false;
+            }
+            tab.db.isDeleted(id);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            return false; // no game of that number
+        }
+    }
+
+    /** The saved games that are open, for a window that is built anew and for the next start of the application. */
+    public record OpenGame(Path database, int id, boolean detached, boolean chosen, int multiboard, String multiboardName) {}
 
     public List<OpenGame> openGames() {
+        orderGamesAsTabs();
         List<OpenGame> saved = new ArrayList<>();
         for (GamePane g : games) {
             if (g.gameId >= 0 && g.gameTab != null) {
-                saved.add(new OpenGame(g.gameTab.path(), g.gameId, g.detached, g == chosen, multiboards().indexOf(g.multiboard)));
+                saved.add(new OpenGame(g.gameTab.path(), g.gameId, g.detached, g == chosen, multiboards().indexOf(g.multiboard),
+                        g.multiboard == null ? null : g.multiboard.givenName()));
             }
         }
         return saved;
     }
 
-    /** Opens the games again, each in a tab or a window as it was; the databases have to be open. */
+    /**
+     * Opens the games again, each in a tab or a window as it was and in the order they are given
+     * in; the databases have to be open. A game that is not there any more - its database is not
+     * open, or has no game of that number - or that cannot be read is passed over without a word.
+     */
     public void reopen(List<OpenGame> saved) {
+        GamePane initial = games.size() == 1 && games.get(0).untouched() ? games.get(0) : null; // the game the view begins with
         GamePane front = null;
         Map<Integer, MultiBoard> several = new java.util.HashMap<>();
         for (OpenGame game : saved) {
-            if (!select(game.database())) {
+            if (!select(game.database()) || !has(active(), game.id())) {
                 continue;
             }
             if (game.multiboard() >= 0) {
                 // the games of a multiboard are side by side again
-                MultiBoard into = several.computeIfAbsent(game.multiboard(), n -> newMultiboard());
+                MultiBoard into = several.computeIfAbsent(game.multiboard(), n -> {
+                    MultiBoard made = newMultiboard();
+                    made.rename(game.multiboardName()); // called as the user called it
+                    return made;
+                });
                 if (paneHolding(active(), game.id()) == null && addTo(into, active(), game.id()) && game.chosen()) {
                     front = into.members().get(into.members().size() - 1);
                 }
                 continue;
             }
-            openGameInTab(game.id()); // the first one goes into the game the view begins with
+            openGameInTab(game.id(), true); // the first one goes into the game the view begins with
             GamePane pane = game();
             if (!pane.holds(active(), game.id())) {
                 continue; // it did not open
+            }
+            // after what is open already - also where it went into the empty game, whose tab is before a multiboard
+            if (pane.multiboard == null && !pane.detached && boards.indexOfComponent(pane) != boards.getTabCount() - 1) {
+                moveTab(pane, boards.getTabCount() - 1);
             }
             if (game.chosen()) {
                 front = pane;
@@ -628,6 +1008,9 @@ public final class MainView extends JPanel {
             if (game.detached()) {
                 detachGame(pane, null);
             }
+        }
+        if (initial != null && games.size() > 1 && games.contains(initial) && initial.untouched()) {
+            closeGame(initial); // only multiboards came back: the empty game is not what was open
         }
         if (front != null) {
             choose(front);
@@ -657,42 +1040,125 @@ public final class MainView extends JPanel {
                 choose(inFront());
             }
         });
-        boards.addMouseListener(new java.awt.event.MouseAdapter() {
-            private GamePane pressed;
+        java.awt.event.MouseAdapter tabMouse = new java.awt.event.MouseAdapter() {
+            /** The tab that is dragged: of a game, or of a multiboard. */
+            private Component pressed;
             private java.awt.Point pressedAt;
+            /** Where in the tab it was taken, from its corner. */
+            private java.awt.Point grab = new java.awt.Point();
 
-            @Override
-            public void mousePressed(java.awt.event.MouseEvent e) {
-                int index = boards.indexAtLocation(e.getX(), e.getY());
-                pressed = index >= 0 && boards.getComponentAt(index) instanceof GamePane pane ? pane : null; // not a multiboard
-                pressedAt = e.getPoint();
-                menu(e);
+            /** What the tabs paint for the tab on its way: its outline under the pointer, and where it would go. */
+            private TabDrag shown(java.awt.event.MouseEvent e) {
+                int from = pressed == null ? -1 : boards.indexOfComponent(pressed);
+                java.awt.Rectangle own = from < 0 ? null : boards.getBoundsAt(from), strip = strip();
+                if (!dragged(e) || own == null || strip == null) {
+                    return null;
+                }
+                int index = boards.indexAtLocation(e.getX(), e.getY()), last = boards.getTabCount() - 1;
+                java.awt.Rectangle marker = null, into = null;
+                if (over(e) != null) {
+                    into = boards.getBoundsAt(index);
+                } else if (index >= 0 ? index != from : strip.contains(e.getPoint()) && from != last) {
+                    // moved to the right it comes after the tab it is dropped on, moved to the left before it
+                    java.awt.Rectangle target = boards.getBoundsAt(index >= 0 ? index : last);
+                    boolean after = index < 0 || index > from;
+                    marker = new java.awt.Rectangle((after ? target.x + target.width : target.x) - 2, target.y, 4, target.height);
+                }
+                java.awt.Rectangle near = new java.awt.Rectangle(strip);
+                near.grow(30, 30);
+                if (pressed instanceof MultiBoard && !near.contains(e.getPoint())) {
+                    return null; // a multiboard gets no window of its own: out of the tabs it goes nowhere
+                }
+                // among the tabs the outline slides along them - under the tab of a multiboard that would take the
+                // game, so that its name stays in sight; taken out of the tabs it follows the pointer
+                int y = into != null ? into.y + into.height + 2 : near.contains(e.getPoint()) ? own.y : e.getY() - grab.y;
+                return new TabDrag(boards.getTitleAt(from), new java.awt.Rectangle(e.getX() - grab.x, y, own.width, own.height), marker, into);
             }
 
-            @Override
-            public void mouseReleased(java.awt.event.MouseEvent e) {
-                GamePane pane = pressed;
-                pressed = null;
-                if (menu(e) || pane == null || !SwingUtilities.isLeftMouseButton(e)) {
-                    return;
+            private boolean dragged(java.awt.event.MouseEvent e) {
+                return pressed != null && pressedAt != null && pressedAt.distance(e.getPoint()) >= 12;
+            }
+
+            /**
+             * The multiboard on whose tab the dragged tab of a game would be dropped into it, or
+             * null: the middle of the tab takes the game in, its ends are places among the tabs.
+             */
+            private MultiBoard over(java.awt.event.MouseEvent e) {
+                int index = boards.indexAtLocation(e.getX(), e.getY());
+                if (!dragged(e) || !(pressed instanceof GamePane) || index < 0 || !(boards.getComponentAt(index) instanceof MultiBoard several)) {
+                    return null;
                 }
-                // a tab dragged out of the tabs becomes a window where it was dropped; a click closes or chooses it
-                if (!games.contains(pane) || pane.detached || pressedAt == null || pressedAt.distance(e.getPoint()) < 12) {
-                    return;
-                }
-                java.awt.Rectangle strip = null; // all rows of the tabs
+                java.awt.Rectangle tab = boards.getBoundsAt(index);
+                return tab != null && e.getX() >= tab.x + tab.width / 4 && e.getX() <= tab.x + tab.width * 3 / 4 ? several : null;
+            }
+
+            /** All rows of the tabs, as wide as the tabs' place. */
+            private java.awt.Rectangle strip() {
+                java.awt.Rectangle strip = null;
                 for (int i = 0; i < boards.getTabCount(); i++) {
                     java.awt.Rectangle tab = boards.getBoundsAt(i);
                     if (tab != null) {
                         strip = strip == null ? new java.awt.Rectangle(tab) : strip.union(tab);
                     }
                 }
+                return strip == null ? null : new java.awt.Rectangle(0, strip.y, boards.getWidth(), strip.height);
+            }
+
+            @Override
+            public void mouseDragged(java.awt.event.MouseEvent e) {
+                // over the tab of a multiboard the pointer says that the game can be dropped there
+                boards.setCursor(over(e) != null ? java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.MOVE_CURSOR) : null);
+                tabDrag = shown(e);
+                boards.repaint();
+            }
+
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                int index = boards.indexAtLocation(e.getX(), e.getY());
+                pressed = index >= 0 && SwingUtilities.isLeftMouseButton(e) ? boards.getComponentAt(index) : null; // the left button moves a tab
+                pressedAt = e.getPoint();
+                java.awt.Rectangle own = index >= 0 ? boards.getBoundsAt(index) : null;
+                grab = own == null ? new java.awt.Point() : new java.awt.Point(e.getX() - own.x, e.getY() - own.y);
+                menu(e);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                Component tab = pressed;
+                boolean moved = dragged(e);
+                MultiBoard onto = over(e);
+                pressed = null;
+                boards.setCursor(null);
+                tabDrag = null;
+                boards.repaint();
+                // a click closes or chooses the tab; only a tab that was dragged goes anywhere
+                if (menu(e) || tab == null || !moved || !SwingUtilities.isLeftMouseButton(e) || boards.indexOfComponent(tab) < 0) {
+                    return;
+                }
+                // the tab of a game dropped on the tab of a multiboard: the game goes to its boards
+                if (onto != null && tab instanceof GamePane pane) {
+                    if (toMultiboard(pane, onto) == null) {
+                        status.setText(t("multiboard.full", onto.name(), MultiBoard.MOST));
+                    }
+                    return;
+                }
+                java.awt.Rectangle strip = strip();
                 if (strip == null) {
                     return;
                 }
-                strip = new java.awt.Rectangle(0, strip.y, boards.getWidth(), strip.height);
+                // dropped on another tab it takes that tab's place, dropped after the last one it is the last
+                int index = boards.indexAtLocation(e.getX(), e.getY());
+                if (index >= 0) {
+                    moveTab(tab, index);
+                    return;
+                }
+                if (strip.contains(e.getPoint())) {
+                    moveTab(tab, boards.getTabCount() - 1);
+                    return;
+                }
+                // a tab of a game dragged out of the tabs becomes a window where it was dropped
                 strip.grow(30, 30);
-                if (!strip.contains(e.getPoint())) {
+                if (!strip.contains(e.getPoint()) && tab instanceof GamePane pane) {
                     detachGame(pane, e.getLocationOnScreen());
                 }
             }
@@ -702,18 +1168,13 @@ public final class MainView extends JPanel {
                 if (!e.isPopupTrigger() || index < 0) {
                     return false;
                 }
-                Component tab = boards.getComponentAt(index);
-                JPopupMenu menu = new JPopupMenu();
-                if (tab instanceof GamePane pane) {
-                    menu.add(item(t("game.tab.window"), () -> detachGame(pane, null)));
-                }
-                menu.add(item(tab instanceof MultiBoard ? t("multiboard.close", shortcut) : t("game.tab.close.tip", shortcut),
-                        () -> closeTab(tab)));
-                menu.show(boards, e.getX(), e.getY());
+                tabMenu(boards.getComponentAt(index)).show(boards, e.getX(), e.getY());
                 pressed = null;
                 return true;
             }
-        });
+        };
+        boards.addMouseListener(tabMouse);
+        boards.addMouseMotionListener(tabMouse);
         chosen = addGame();
         gamesShown();
         JLabel none = new JLabel(t("list.noDatabase"), JLabel.CENTER);
@@ -847,8 +1308,8 @@ public final class MainView extends JPanel {
                 case KeyEvent.VK_B -> () -> game().flipBoard();
                 case KeyEvent.VK_T -> this::newGameTab;
                 case KeyEvent.VK_W -> () -> closeGame(game());
-                case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGame() >= 0
-                        ? () -> openGameInTab(active().games.selectedGame()) : null;
+                case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGames().length > 0
+                        ? this::openFromList : null; // as without Ctrl
                 // not from a field one types into: there the keys move the caret, and the board would take the focus
                 case KeyEvent.VK_DOWN -> target instanceof JTextComponent || target instanceof JComboBox ? null : this::nextGame;
                 case KeyEvent.VK_UP, KeyEvent.VK_F10 -> target instanceof JTextComponent || target instanceof JComboBox
@@ -873,9 +1334,9 @@ public final class MainView extends JPanel {
             case KeyEvent.VK_UP -> list ? null : () -> game().previousVariation();
             case KeyEvent.VK_DOWN -> list ? null : () -> game().nextVariation();
             case KeyEvent.VK_F10 -> () -> SwingUtilities.invokeLater(this::nextGame); // may ask about unsaved changes
-            // Enter in the game list opens the game selected there
-            case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGame() >= 0
-                    ? () -> SwingUtilities.invokeLater(this::openSelectedGame) : null;
+            // Enter in the game list opens what is selected there, in new tabs
+            case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGames().length > 0
+                    ? () -> SwingUtilities.invokeLater(this::openFromList) : null;
             default -> null;
         };
         if (action == null) {
@@ -1517,11 +1978,16 @@ public final class MainView extends JPanel {
         return menu;
     }
 
-    private void openSelectedGame() {
+    /**
+     * Enter in the list of games: every selected game gets a tab of its own, and the list keeps
+     * the focus - so that the keys go on to the next game there, not to the board.
+     */
+    private void openFromList() {
         DatabaseTab tab = active();
-        int id = tab == null ? -1 : tab.games.selectedGame();
-        if (id >= 0) {
-            openGame(id);
+        int[] ids = tab == null ? new int[0] : tab.games.selectedGames();
+        if (ids.length > 0) {
+            openGamesInTabs(ids);
+            tab.games.table().requestFocusInWindow();
         }
     }
 
@@ -1736,8 +2202,19 @@ public final class MainView extends JPanel {
         choose(front);
         if (compacted != null) {
             LOG.info("Compacted {}: {} deleted games removed, {} -> {} bytes", path, compacted.removed(), compacted.bytesBefore(), compacted.bytesAfter());
-            status.setText(t("compact.done", compacted.removed(), compacted.bytesBefore() / 1048576.0, compacted.bytesAfter() / 1048576.0));
+            status.setText(compactedText(compacted));
         }
+    }
+
+    /**
+     * What a compaction did, for the status line. The database may have grown: the positions of
+     * the games added last are kept in memory until they are enough for the index on the disk,
+     * and a compaction writes that index whole - which is said then, lest the sizes look swapped.
+     */
+    static String compactedText(ChessDatabase.Compacted compacted) {
+        double before = compacted.bytesBefore() / 1048576.0, after = compacted.bytesAfter() / 1048576.0;
+        return compacted.bytesAfter() > compacted.bytesBefore() ? t("compact.done.larger", compacted.removed(), before, after)
+                : t("compact.done", compacted.removed(), before, after);
     }
 
     /** Lists the deleted games of the database in front; the list's menu brings them back. */
@@ -1938,6 +2415,10 @@ public final class MainView extends JPanel {
 
     /** Loads a game of the database whose tab is chosen into the editor (after asking about unsaved changes). */
     public void openGame(int id) {
+        openGame(id, false);
+    }
+
+    private void openGame(int id, boolean quiet) {
         DatabaseTab tab = active();
         if (tab == null) {
             return;
@@ -1958,7 +2439,11 @@ public final class MainView extends JPanel {
             }
             focusBoard();
         } catch (IOException | RuntimeException e) {
-            error(t("error.gameOpen"), e);
+            if (quiet) {
+                LOG.warn("Game {} of {} was not opened", id, tab.path(), e);
+            } else {
+                error(t("error.gameOpen"), e);
+            }
         }
     }
 
@@ -2513,7 +2998,15 @@ public final class MainView extends JPanel {
             reloadList(tab);
         });
         tab.games.onOpen(this::openGame);
-        tab.games.onOpenInTab(this::openGameInTab);
+        tab.games.onOpenInTab(id -> {
+            openGameInTab(id);
+            tab.games.table().requestFocusInWindow(); // a double click, like Enter, leaves the keys with the list
+        });
+        tab.games.onOpenInTabs(this::openGamesInTabs);
+        tab.games.openAlready(id -> paneHolding(tab, id) != null);
+        tab.games.multiboards(() -> multiboards().stream()
+                .map(several -> new GameListPanel.Target(several.label(), several.members().size() < MultiBoard.MOST,
+                        ids -> addToMultiboard(several, ids))).toList());
         tab.games.onMultiboard(this::openMultiboard);
         tab.games.onCopy(this::copyGames);
         tab.games.onPaste(this::pasteGames);

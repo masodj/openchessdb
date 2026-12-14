@@ -2,6 +2,59 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.8.1 – 2026-12-14
+
+- **Více vybraných partií se otevře každá ve své záložce**: když bylo v seznamu vybráno víc
+  partií, nabídka dávala jen multiboard. Nově tam *Otevřít v nových záložkách* a také Ctrl+Enter
+  otevřou každou vybranou partii ve vlastní záložce a první z nich dají dopředu. Partie, která je
+  už otevřená, si svou záložku nechá; jeden příkaz otevře nejvýš 16 nových záložek a řekne, kolik
+  partií vynechal.
+- **Partie se přidávají do otevřeného multiboardu**: dokud je nějaký multiboard otevřený, má
+  nabídka seznamu partií položku *Přidat do multiboardu* s otevřenými multiboardy – vybrané
+  partie, jedna nebo několik, dostanou šachovnici v tom, který vyberete, vedle těch, které už
+  tam jsou; první z nich dostane fokus. Partie, která je už otevřená, se stejně jako dřív
+  neotevře podruhé a multiboard pojme 16 partií. Totéž nabízí nabídka záložky partie (pravé
+  tlačítko) a totéž udělá přetažení záložky partie na záložku multiboardu: partie přejde ze své
+  záložky mezi šachovnice multiboardu tak, jak je, s neuloženými změnami i s tím, co jde vzít
+  zpět.
+- **Záložky jde přeuspořádat**: záložku partie nebo multiboardu přetáhněte na jinou záložku a
+  zaujme její místo; puštěná za poslední záložkou se stane poslední. Cestou je záložka vidět:
+  její obrys jde za ukazatelem, čárka označuje místo, kam by dopadla, a záložka multiboardu,
+  který by partii vzal dovnitř, je orámovaná. V tomhle pořadí se partie
+  vrátí i po příštím spuštění. (Prostředek záložky multiboardu dál bere partii dovnitř; její
+  okraje jsou místa mezi záložkami.)
+- **Zavírání více záložek**: nabídka záložky (pravé tlačítko) má *Zavřít všechny záložky*,
+  *Zavřít všechny nalevo* a *Zavřít všechny napravo*. Každá partie s neuloženými změnami se na
+  ně zeptá; když u některé zůstanete, zůstanou otevřené i ostatní.
+- **Záložky partií se spojují do multiboardu**: nabídka záložky partie (pravé tlačítko) má
+  *Nový multiboard s* – s jinou partií, která má vlastní záložku, nebo se všemi. Partie přejdou
+  vedle sebe tak, jak jsou, a multiboard zaujme místo záložky, na kterou jste klepl.
+- **Multiboard má název**: *Přejmenovat…* v nabídce jeho záložky (pravé tlačítko) ho nazve podle
+  vás, „Sicilská (4)“ místo „Multiboard (4)“; prázdný název to vrátí. Bez názvu je druhý
+  multiboard „Multiboard 2“, třetí „Multiboard 3“. Pod těmi názvy multiboardy nabízí nabídka
+  seznamu.
+- **Otevřené partie jsou po spuštění zase otevřené**: program si pamatuje uložené partie, které
+  byly otevřené při ukončení – každou v její záložce, nebo vedle sebe v multiboardu pod názvem,
+  který dostal – a která z nich byla vpředu, a s databázemi je znovu otevře. Partie, která měla
+  vlastní okno, se vrátí do záložky; každá partie je na začátku. Partie, které nebyly nikdy
+  uložené, se neuchovávají, a partie, která už není – její databáze není otevřená, nebo nejde
+  přečíst –, se přejde.
+- **Enter a poklepání v seznamu otevírají v nové záložce**: obojí otevře partii ve vlastní
+  záložce – Enter několik vybraných partií každou ve své – místo aby nahradilo partii vpředu,
+  a seznam si nechá fokus: šipky a Enter pokračují k další partii. *Otevřít* v nabídce seznamu
+  dál dává partii na místo té, která je vpředu, a jmenuje se teď *Otevřít v aktuální záložce*.
+- **Co je už otevřené, se znovu nenabízí**: partie je otevřená jen na jednom místě – v záložce,
+  v okně nebo v multiboardu. U takové partie jsou teď *Otevřít v nové záložce*, *Otevřít jako
+  multiboard* a *Přidat do multiboardu* v nabídce seznamu zašedlé, s nápovědou proč; dříve jen
+  přenesly partii dopředu. Enter a poklepání to dělají dál.
+- **Zhutnění, po kterém je databáze větší, řekne proč**: pozice naposledy přidaných partií se
+  drží v paměti, dokud jich není dost pro index na disku; zhutnění ten index zapíše celý, takže
+  při málo smazaných partiích může databáze vyjít o něco větší. Čísla v hlášce byla správně, ale
+  vypadala prohozeně; nově hláška řekne, co se stalo.
+- **Iniciály v názvech záložek**: záložka i okno partie jmenují hráče s prvním písmenem křestního
+  jména, „Karpov,A – Kasparov,G“, stejně jako pod šachovnicemi multiboardu – aby šli rozeznat
+  dva hráči stejného příjmení.
+
 ## 1.8.0 – 2026-12-14
 
 - **Nulové tahy**: partie může mít tah, ve kterém strana vynechá, psaný `--`. Takové tahy jsou

@@ -81,8 +81,13 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
   written: marks, words, the evaluation in numbers, and where the engine's lines go in.
 - **Several games at once.** Every game has a tab of its own with its board, notation and
   engines; drag a tab out and the game gets a window of its own. Engines think only about the
-  games you can see. Several selected games open as a multiboard: side by side in one tab, with
-  the notation and the engines following the board that has the focus.
+  games you can see. Several selected games open in a tab each, or as a multiboard: side by side
+  in one tab, with the notation and the engines following the board that has the focus. Further
+  games of the list and games in tabs of their own (right-click the tab, or drag it onto the
+  tab of the multiboard) are added to a
+  multiboard that is open, tabs of games are joined into a new one, and a multiboard can be
+  given a name (right-click its tab). The saved games that are open when you leave - tabs and multiboards -
+  are open again at the next start.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings. A double click on a line adds it to the game.
 - **Open source.** MIT licensed, the database library included.
@@ -185,7 +190,8 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 
 1. **Create a database** (*Database → New*) and **import a PGN file** – or open an existing `.tby`
    database. Databases you had open are there again next time.
-2. **Double-click a game** in the list to load it. Replay it with the arrow keys
+2. **Double-click a game** in the list, or press Enter there, to open it in a tab of its own
+   (*Open in the current tab* in the right-click menu puts it in place of the game in front). Replay it with the arrow keys
    or with the mouse wheel over the board.
 3. **Search**: type a name into *Player*, press *Filter…* for a search by all game data, or
    *Position…* to search for the position on the board or one you set up. Tick *Follow the board*
@@ -222,9 +228,9 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 | Home / End | Start / end of the game |
 | ↑ / ↓ | Switch between variations (the alternatives to the current move) |
 | Ctrl+↓ / Ctrl+↑ | Next / previous game of the list (also F10 / Ctrl+F10) |
-| Enter in the game list | Open the selected game |
-| Ctrl+Enter in the game list | Open the selected game in a new tab |
+| Enter or double-click in the game list | Open the game in a new tab - with Enter all selected games, a tab each; the list keeps the focus |
 | Ctrl+T / Ctrl+W | New game in a new tab / close the tab of the game |
+| Drag a tab of a game | To another place among the tabs; onto the tab of a multiboard to add the game to it; out of the tabs for a window of its own |
 | Ctrl+N / Ctrl+S | New game / save game |
 | Ctrl+D | Game data |
 | Ctrl+K | Comment on the current move |

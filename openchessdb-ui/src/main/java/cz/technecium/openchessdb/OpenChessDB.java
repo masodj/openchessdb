@@ -109,6 +109,11 @@ public final class OpenChessDB {
         // in a later event, so that the splash screen is on the screen before the work starts
         SwingUtilities.invokeLater(() -> {
             buildWindow(databases, database);
+            // the games of the last session again, in their tabs and multiboards
+            view.reopen(OpenGames.remembered());
+            if (database != null) {
+                view.select(database); // opening the games went through their databases
+            }
             int rest = splash == null ? 0 : (int) Math.max(0, SPLASH_MILLIS - (System.currentTimeMillis() - shown));
             Timer timer = new Timer(rest, e -> {
                 if (splash != null) {
@@ -280,6 +285,7 @@ public final class OpenChessDB {
             new WindowPlace(mistaken ? earlierBounds : normalBounds, maximized).remember();
         }
         remember(view.databasePaths(), view.databasePath());
+        OpenGames.remember(view.openGames());
         view.closeDatabase();
         view.shutdown();
     }

@@ -2,6 +2,59 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.8.1 – 2026-12-14
+
+- **Several selected games open in a tab each**: with more than one game selected in the list,
+  the menu offered only the multiboard. Now *Open in new tabs* there, and Ctrl+Enter, open every
+  selected game in a tab of its own and bring the first of them to the front. A game that is
+  open already keeps its tab; one command opens at most 16 new tabs and says how many games it
+  left out.
+- **Games are added to an open multiboard**: while a multiboard is open, the menu of the game
+  list has *Add to a multiboard* with the multiboards that are open - the selected games, one
+  or several, get a board in the one you pick, beside those it has; the first of them gets the
+  focus. As before, a game that is open already is not opened twice and a multiboard takes 16
+  games. The menu of the tab of a game (right-click) has the same, and so does dragging the tab
+  of a game onto the tab of a multiboard: the game goes out of its tab to the boards of the
+  multiboard as it is, with its unsaved changes and what can be taken back.
+- **Tabs can be put in another order**: drag the tab of a game or of a multiboard onto another
+  tab and it takes that place; dropped after the last tab it becomes the last. On its way the
+  tab is seen: its outline follows the pointer, a line marks the place it would take, and the
+  tab of a multiboard that would take the game in is framed. The order is the
+  one the games come back in at the next start. (The middle of the tab of a multiboard still
+  takes a game in; its ends are places among the tabs.)
+- **Closing several tabs**: the menu of a tab (right-click) has *Close all tabs*, *Close all to
+  the left* and *Close all to the right*. Every game with unsaved changes asks about them; if
+  you stay with one, the rest stay open as well.
+- **Tabs of games are joined into a multiboard**: the menu of the tab of a game (right-click)
+  has *New multiboard with* - another game that has a tab of its own, or all of them. The games
+  go side by side as they are, and the multiboard takes the place of the tab that was clicked.
+- **A multiboard has a name**: *Rename…* in the menu of its tab (right-click) calls it as you
+  like, "Sicilian (4)" instead of "Multiboard (4)"; an empty name takes that back. Without a
+  name, a second multiboard is "Multiboard 2", a third "Multiboard 3". The names are what the
+  menu of the list offers the multiboards by.
+- **The open games are there again at the next start**: the application remembers the saved
+  games that were open when it was left - each in its tab, or side by side in its multiboard
+  under the name it was given - and which of them was in front, and opens them again with the
+  databases. A game that had a window of its own comes back in a tab; every game is at its
+  start. Games that were never saved are not kept, and a game that is not there any more - its
+  database is not open, or it cannot be read - is passed over.
+- **Enter and a double click in the list open in a new tab**: both open the game in a tab of
+  its own - Enter several selected games in a tab each - instead of replacing the game in
+  front, and the list keeps the focus: the arrow keys and Enter go on to the next game. *Open*
+  in the menu of the list still puts the game in place of the one in front, and is called *Open
+  in the current tab* now.
+- **What is open already is not offered again**: a game is open in one place only - a tab, a
+  window or a multiboard. For such a game *Open in a new tab*, *Open as a multiboard* and *Add
+  to a multiboard* in the menu of the list are greyed out now, with a hint why, where before
+  they only brought the game to the front. Enter and a double click do that as before.
+- **A compaction that makes the database larger says why**: the positions of the games added
+  last are kept in memory until they are enough for the index on the disk; a compaction writes
+  that index whole, so with few deleted games the database can come out a little larger. The
+  sizes in the message were right, but looked swapped; now the message says what happened.
+- **Initials in the names of the tabs**: the tab and the window of a game name the players with
+  the first letter of the first name, "Karpov,A – Kasparov,G", as under the boards of a
+  multiboard - so that two players of one surname can be told apart.
+
 ## 1.8.0 – 2026-12-14
 
 - **Null moves**: a game can have a move in which a side passes, written `--`. Such moves are in

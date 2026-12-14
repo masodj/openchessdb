@@ -64,6 +64,12 @@ public final class GameListPanel extends JPanel {
     private IntConsumer onOpen = id -> {};
     private IntConsumer onOpenInTab = id -> {};
     private java.util.function.Consumer<int[]> onMultiboard = ids -> {};
+    private java.util.function.Consumer<int[]> onOpenInTabs = ids -> {};
+    private java.util.function.Supplier<java.util.List<Target>> multiboards = java.util.List::of;
+    private java.util.function.IntPredicate openAlready = id -> false;
+
+    /** Something the selected games can be added to, as the menu names it; not offered while it has no room. */
+    public record Target(String name, boolean enabled, java.util.function.Consumer<int[]> add) {}
     private Runnable onCopy = () -> {};
     private Runnable onPaste = () -> {};
     private Runnable onExport = () -> {};
@@ -90,6 +96,8 @@ public final class GameListPanel extends JPanel {
         table.getActionMap().put("paste", action(() -> onPaste.run()));
         javax.swing.JMenuItem open = menu.add(t("list.open")), openInTab = menu.add(t("list.openInTab")),
                 multiboard = menu.add(t("list.multiboard"));
+        javax.swing.JMenu addToMultiboard = new javax.swing.JMenu(t("list.multiboard.add"));
+        menu.add(addToMultiboard);
         multiboard.addActionListener(e -> onMultiboard.accept(selectedGames()));
         open.addActionListener(e -> {
             if (selectedGame() >= 0) {
@@ -97,8 +105,8 @@ public final class GameListPanel extends JPanel {
             }
         });
         openInTab.addActionListener(e -> {
-            if (selectedGame() >= 0) {
-                onOpenInTab.accept(selectedGame());
+            if (selectedGames().length > 0) {
+                onOpenInTabs.accept(selectedGames());
             }
         });
         menu.addSeparator();
@@ -110,8 +118,23 @@ public final class GameListPanel extends JPanel {
             public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
                 fillCopyTo();
                 open.setEnabled(selectedGame() >= 0); // one game is opened, not several
-                openInTab.setEnabled(selectedGame() >= 0);
-                multiboard.setEnabled(selectedGames().length > 1); // several boards for several games
+                // a game that is open already - in a tab, a window or a multiboard - is not opened a second time
+                long toOpen = Arrays.stream(selectedGames()).filter(id -> !openAlready.test(id)).count();
+                String why = toOpen == 0 && selectedGames().length > 0 ? t("list.openAlready") : null;
+                openInTab.setEnabled(toOpen > 0); // one game or several, a tab each
+                openInTab.setText(selectedGames().length > 1 ? t("list.openInTabs") : t("list.openInTab"));
+                openInTab.setToolTipText(why);
+                multiboard.setEnabled(toOpen > 1); // several boards for several games
+                multiboard.setToolTipText(why);
+                addToMultiboard.removeAll(); // the multiboards that are open, by their names
+                for (Target target : multiboards.get()) {
+                    javax.swing.JMenuItem one = addToMultiboard.add(target.name());
+                    one.setEnabled(target.enabled());
+                    one.addActionListener(a -> target.add().accept(selectedGames()));
+                }
+                addToMultiboard.setVisible(addToMultiboard.getItemCount() > 0); // only where there is one to add to
+                addToMultiboard.setEnabled(toOpen > 0);
+                addToMultiboard.setToolTipText(why);
                 restore.setVisible(Arrays.stream(selectedGames()).anyMatch(deleted)); // only where there is something to restore
             }
 
@@ -166,12 +189,11 @@ public final class GameListPanel extends JPanel {
                 int row = table.rowAtPoint(e.getPoint());
                 // the left button only: with the right one "meta" is set as well, and the menu is what was asked for
                 if (e.getClickCount() == 2 && row >= 0 && model.list != null && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
-                    // with Ctrl, or Command on a Mac, the game gets a tab of its own
-                    boolean inTab = e.isControlDown() || e.isMetaDown();
-                    if (inTab) {
-                        table.setRowSelectionInterval(row, row); // the two clicks selected the row and took that back
+                    // the game gets a tab of its own, as with Enter
+                    if (e.isControlDown() || e.isMetaDown()) {
+                        table.setRowSelectionInterval(row, row); // with Ctrl the two clicks selected the row and took that back
                     }
-                    (inTab ? onOpenInTab : onOpen).accept(model.list.id(row));
+                    onOpenInTab.accept(model.list.id(row));
                 }
             }
         });
@@ -311,7 +333,7 @@ public final class GameListPanel extends JPanel {
         positionNote.setVisible(active);
     }
 
-    /** Called with the game id when a row is double-clicked. */
+    /** Called with the game id when the menu asks to open the game in place of the one in front. */
     public void onOpen(IntConsumer handler) {
         this.onOpen = handler;
     }
@@ -321,7 +343,28 @@ public final class GameListPanel extends JPanel {
         this.onMultiboard = handler;
     }
 
-    /** Called with the game id when a row is double-clicked with Ctrl (Command on a Mac), or the menu asks for a tab of its own. */
+    /**
+     * Asked, whenever the menu opens, whether the game of an id is open already: such a game is
+     * not opened in a new tab or in a multiboard, and the menu does not offer that.
+     */
+    public void openAlready(java.util.function.IntPredicate open) {
+        this.openAlready = open;
+    }
+
+    /**
+     * Asked, whenever the menu opens, for the multiboards that are open: the menu offers to add the
+     * selected games, one or several, to the one that is picked there.
+     */
+    public void multiboards(java.util.function.Supplier<java.util.List<Target>> open) {
+        this.multiboards = open;
+    }
+
+    /** Called with the ids of the selected games, one or several, when the menu asks for a tab of its own for each. */
+    public void onOpenInTabs(java.util.function.Consumer<int[]> handler) {
+        this.onOpenInTabs = handler;
+    }
+
+    /** Called with the game id when a row is double-clicked: the game is to get a tab of its own. */
     public void onOpenInTab(IntConsumer handler) {
         this.onOpenInTab = handler;
     }
