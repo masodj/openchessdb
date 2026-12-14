@@ -344,10 +344,28 @@ public final class KibitzerPanel extends JPanel {
         }
     }
 
-    /** What the panel shows, for tests. */
+    /**
+     * What the panel shows, for tests. Read in the event thread whoever asks: while the timer puts
+     * new lines there, the text is empty for a moment, and another thread would see that.
+     */
     String text() {
-        render();
-        return output.getText();
+        return inEventThread(() -> {
+            render();
+            return output.getText();
+        });
+    }
+
+    private static String inEventThread(java.util.function.Supplier<String> read) {
+        if (SwingUtilities.isEventDispatchThread()) {
+            return read.get();
+        }
+        String[] text = new String[1];
+        try {
+            SwingUtilities.invokeAndWait(() -> text[0] = read.get());
+        } catch (InterruptedException | java.lang.reflect.InvocationTargetException e) {
+            throw new IllegalStateException(e);
+        }
+        return text[0];
     }
 
     /** Whether the engine program has been started and has not answered yet, for tests. */
@@ -356,7 +374,7 @@ public final class KibitzerPanel extends JPanel {
     }
 
     String infoText() {
-        return info.getText();
+        return inEventThread(info::getText);
     }
 
     /** The evaluation from White's point of view: "+0.35", "-1.20", "#3" (White mates in 3), "#-2". */
