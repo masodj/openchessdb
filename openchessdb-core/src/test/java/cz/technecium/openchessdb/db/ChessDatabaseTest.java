@@ -483,6 +483,50 @@ class ChessDatabaseTest {
     }
 
     @Test
+    void theImportNamesTheGamesWithALineCutShort() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(tmp.resolve("cut.tby"))) {
+            // a move that cannot be played, in a game that begins at move 30 with Black to move; the note is not kept as a tag
+            ImportResult r = db.importPgn(new java.io.StringReader("""
+                    [White "Tal, Mihail"]
+                    [Black "?"]
+                    [FEN "4k3/8/8/8/8/8/4P3/4K3 b - - 0 30"]
+                    [OpenChessDBImportNote "not from a reader"]
+
+                    30... Kd7 31. e4 (31. Kd2 Kd6 (31... Qh4 32. e3)) 31... Kd6 *
+
+                    [White "Whole"]
+                    [Black "Game"]
+
+                    1. e4 (1. d4 d5) 1... e5 *
+                    """), null);
+            assertEquals(2, r.imported());
+            assertEquals(1, r.gamesWithTruncatedVariations());
+            assertEquals(0, r.nullMoves());
+            assertEquals(List.of("game 1: Tal, Mihail \u2013 ?: not from a reader; variation cut at the illegal move 31... Qh4"), r.cutGames(),
+                    "what the reader of another format says goes first");
+            assertFalse(db.game(0).pgn().contains("OpenChessDBImportNote"));
+            r = db.importPgn(new java.io.StringReader("[White \"X\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 30\"]\n\n"
+                    + "30... Kd7 31. e4 (31. Kd2 Kd6 (31... Qh4 32. e3)) 31... Kd6 *\n"), null);
+            assertEquals(List.of("game 3: X \u2013 ?: variation cut at the illegal move 31... Qh4"), r.cutGames());
+
+            // a null move after the first cut is counted too, and so is one in another spelling
+            r = db.importPgn(new java.io.StringReader("""
+                    [White "Y"]
+
+                    1. e4 e5 (1... Qh4 2. g3) 2. Nf3 (2. -- Nc6) *
+
+                    [White "Z"]
+
+                    1. e4 e5 2. Nf3 (2. 0000 Nc6 3. d4) (2. Nc3 null 3. d4) 2... Nc6 *
+                    """), null);
+            assertEquals(2, r.gamesWithTruncatedVariations());
+            assertEquals(2, r.nullMoves());
+            assertEquals(List.of("game 4: Y \u2013 ?: variation cut at the illegal move 1... Qh4",
+                    "game 5: Z \u2013 ?: variation cut at a null move, 2."), r.cutGames());
+        }
+    }
+
+    @Test
     void commentsAndVariations() throws Exception {
         Path annotatedFile = tmp.resolve("annotated.pgn");
         Files.writeString(annotatedFile, ANNOTATED);
@@ -490,6 +534,9 @@ class ChessDatabaseTest {
             ImportResult r = db.importPgn(annotatedFile);
             assertEquals(1, r.imported());
             assertEquals(1, r.gamesWithTruncatedVariations(), "the null move cuts its variation short");
+            assertEquals(1, r.nullMoves());
+            assertEquals(List.of("game 1: A \u2013 B: variation cut at a null move, 2..."), r.cutGames(),
+                    "which game it is, and where the line was cut");
 
             Game g = db.game(0);
             assertTrue(g.info().hasComments() && g.info().hasVariations());

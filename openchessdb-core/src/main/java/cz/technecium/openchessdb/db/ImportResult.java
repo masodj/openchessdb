@@ -11,16 +11,45 @@ import java.util.Map;
  *                                      the main line, bad start position)
  * @param gamesWithTruncatedVariations  imported games in which a variation was cut short at a move that is
  *                                      not legal (annotators' null moves, typos); the rest of the game is intact
- * @param errors                        why the first few rejected games were rejected, with their line in the file
+ * @param errors                        why the first rejected games were rejected, up to {@link #ERRORS_AT_MOST},
+ *                                      with their line in the file or their number in the source
  * @param deleted                       records of a ChessBase database that are marked as deleted there, and left out
  * @param texts                         records of a ChessBase database that are texts, not games, and left out
  * @param reasons                       how many games were rejected for which reason, the most frequent first;
  *                                      a reason is the message without what differs from game to game
+ * @param nullMoves                     of the games with a line cut short, those where it was cut at a null move
+ * @param cutGames                      the games with a line cut short, up to {@link #CUT_GAMES_AT_MOST}: the number
+ *                                      of the game in this database, its players, and where and why the line was cut
  */
 public record ImportResult(long imported, long rejected, long gamesWithTruncatedVariations, List<String> errors,
-        long deleted, long texts, Map<String, Long> reasons) {
+        long deleted, long texts, Map<String, Long> reasons, long nullMoves, List<String> cutGames) {
     public ImportResult(long imported, long rejected, long gamesWithTruncatedVariations, List<String> errors) {
         this(imported, rejected, gamesWithTruncatedVariations, errors, 0, 0, Map.of());
+    }
+
+    public ImportResult(long imported, long rejected, long gamesWithTruncatedVariations, List<String> errors,
+            long deleted, long texts, Map<String, Long> reasons) {
+        this(imported, rejected, gamesWithTruncatedVariations, errors, deleted, texts, reasons, 0, List.of());
+    }
+
+    /** Of so many rejected games the reason is kept game by game; the rest is only counted by reason. */
+    public static final int ERRORS_AT_MOST = 10_000;
+
+    /** So many games with a line cut short are named; the rest is only counted. */
+    public static final int CUT_GAMES_AT_MOST = 100_000;
+
+    /**
+     * A PGN tag by which a reader of another format tells the import that it had to cut a line of
+     * the game short, and where: the tag is not stored, its text is reported with the game.
+     */
+    public static final String NOTE_TAG = "OpenChessDBImportNote";
+
+    /** What the notes about a line cut at a null move have in common. */
+    public static final String NULL_MOVE = "null move";
+
+    /** A half-move the way a game names it: "15." for White's and "15..." for Black's, counted from 0. */
+    public static String moveNumber(int halfMove) {
+        return halfMove / 2 + 1 + (halfMove % 2 == 0 ? "." : "...");
     }
 
     /** So many different reasons are counted; what comes after is counted as one. */

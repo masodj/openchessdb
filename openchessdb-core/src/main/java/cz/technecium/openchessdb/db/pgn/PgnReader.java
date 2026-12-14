@@ -261,6 +261,9 @@ public final class PgnReader implements Closeable {
 
     /** Strips a leading move number; returns null for tokens that are not moves (numbers, stray punctuation). */
     private static String moveToken(String t) {
+        if (t.equals("0000") || t.equals("@@@@") || t.equals("<>")) {
+            return "--"; // a null move as engines and some programs write it; not a number, not punctuation
+        }
         int n = t.length();
         int i = 0;
         while (i < n && t.charAt(i) >= '0' && t.charAt(i) <= '9') {
@@ -276,8 +279,9 @@ public final class PgnReader implements Closeable {
             return null;
         }
         String rest = i == 0 ? t : t.substring(i);
-        if (rest.equals("--")) {
-            return rest; // null move: kept so that the line fails validation instead of silently shifting sides
+        if (rest.equals("--") || rest.equals("Z0") || rest.equals("0000") || rest.equals("@@@@") || rest.equals("<>")
+                || rest.equalsIgnoreCase("null") || rest.equalsIgnoreCase("pass")) {
+            return "--"; // null move, however it is spelt: kept so that the line fails validation instead of silently shifting sides
         }
         char c = rest.charAt(0);
         if (rest.equals("e.p.") || !(Character.isLetter(c) || c == '0')) {

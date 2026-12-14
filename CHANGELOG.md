@@ -2,6 +2,23 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.7.1 – 2026-12-14
+
+- **The window is where it was**: the application remembers the place and the size of its main
+  window, and whether it was maximized, and starts that way the next time. If the screen the
+  window was on is not there any more, it opens in the middle of the main screen as before.
+- **An import names the games it cut short**: a line that ends at a move that cannot be played
+  is cut there, and the result of the import now says in which games - the number of the game
+  in the database, its players, the move, and whether it was a null move (a pass, which
+  OpenChessDB does not have) or an illegal one; for a ChessBase database also the number of
+  the game there. The first ten are in the window, the rest - up to 100,000 - in a file
+  beside the log, whose place the window gives; that file also has the reason for the games
+  that were not imported, up to 10,000 of them and not just the first twenty. The log says how
+  many games were cut, which it did not. A null move is known in all its spellings (`--`, `Z0`,
+  `0000`, `@@@@`, `<>`, `null`, `pass`).
+- In a multiboard the names under the boards have the first letter of the first name, as in
+  "Sobek,M": among several games a surname may well be there twice.
+
 ## 1.7.0 – 2026-12-14
 
 - **Several games at once**: every game has a tab of its own above the board, with its own

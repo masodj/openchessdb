@@ -91,11 +91,12 @@ public final class Main {
             if (r.gamesWithTruncatedVariations() > 0) {
                 System.out.printf("  %d games had a variation cut short at an illegal move%n", r.gamesWithTruncatedVariations());
             }
-            for (String error : r.errors()) {
+            int shown = Math.min(20, r.errors().size());
+            for (String error : r.errors().subList(0, shown)) {
                 System.out.println("  " + error);
             }
-            if (r.rejected() > r.errors().size()) {
-                System.out.println("  ... and " + (r.rejected() - r.errors().size()) + " more rejected");
+            if (r.rejected() > shown) {
+                System.out.println("  ... and " + (r.rejected() - shown) + " more rejected");
             }
         }
     }

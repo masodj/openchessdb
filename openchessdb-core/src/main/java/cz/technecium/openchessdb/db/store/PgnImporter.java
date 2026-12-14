@@ -19,7 +19,7 @@ import java.util.function.LongConsumer;
  * run on all cores, and games are stored in file order.
  */
 public final class PgnImporter {
-    private static final int MAX_ERRORS_KEPT = 20;
+    private static final int MAX_ERRORS_KEPT = cz.technecium.openchessdb.db.ImportResult.ERRORS_AT_MOST;
 
     private PgnImporter() {}
 
@@ -28,7 +28,11 @@ public final class PgnImporter {
         public long rejected;
         /** Imported games in which a variation was cut short at an illegal move. */
         public long truncatedVariations;
-        /** The first few rejection reasons, each prefixed with the source line of the game. */
+        /** Of those, the games where the line was cut at a null move. */
+        public long nullMoves;
+        /** Which games those are and where they were cut, see {@link cz.technecium.openchessdb.db.ImportResult#cutGames}. */
+        public final List<String> cutGames = new ArrayList<>();
+        /** The first rejection reasons, each prefixed with the source line of the game. */
         public final List<String> errors = new ArrayList<>();
         /** How many games were rejected for which reason, see {@link cz.technecium.openchessdb.db.ImportResult#reason}. */
         public final java.util.Map<String, Long> reasons = new java.util.HashMap<>();
@@ -81,9 +85,17 @@ public final class PgnImporter {
                 for (int i = 0; i < batch.games.size(); i++) {
                     PgnGame g = batch.games.get(i);
                     if (batch.results[i] instanceof GameCodec.Prepared p) {
-                        store.add(p.header(store.names()), p.movesRecord());
+                        int id = store.add(p.header(store.names()), p.movesRecord());
                         stats.imported++;
-                        if (p.truncatedVariations()) stats.truncatedVariations++;
+                        if (p.cut() != null) {
+                            stats.truncatedVariations++;
+                            if (p.cutAtNullMove()) {
+                                stats.nullMoves++;
+                            }
+                            if (stats.cutGames.size() < cz.technecium.openchessdb.db.ImportResult.CUT_GAMES_AT_MOST) {
+                                stats.cutGames.add("game " + (id + 1) + ": " + p.white() + " \u2013 " + p.black() + ": " + p.cut());
+                            }
+                        }
                     } else {
                         stats.rejected++;
                         cz.technecium.openchessdb.db.ImportResult.count(stats.reasons, String.valueOf(batch.results[i]));

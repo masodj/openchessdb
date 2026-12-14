@@ -384,16 +384,24 @@ final class GamePane extends JPanel {
 
     /** What the tab or the window of the game is called: the players, or which game it is; a star says it has unsaved changes. */
     String title() {
-        String white = surname(tree.tags().get("White")), black = surname(tree.tags().get("Black"));
+        return title(false);
+    }
+
+    /** @param initials whether the first letter of the first name follows the surname, as in "Sobek,M" */
+    private String title(boolean initials) {
+        String white = surname(tree.tags().get("White"), initials), black = surname(tree.tags().get("Black"), initials);
         String name = white == null && black == null ? (gameId < 0 ? t("title.newGame") : t("title.game", gameId + 1))
                 : (white == null ? "?" : white) + " \u2013 " + (black == null ? "?" : black);
         return name + (dirty ? " *" : "");
     }
 
-    /** What stands under the board of the game in a multiboard: the players and the result. */
+    /**
+     * What stands under the board of the game in a multiboard: the players and the result. Among
+     * several games a surname may be there twice, so the first letter of the first name is with it.
+     */
     String caption() {
         String result = tree.tags().getOrDefault("Result", "*");
-        return title() + (result.equals("*") ? "" : "   " + result.replace("1/2-1/2", "\u00bd-\u00bd"));
+        return title(true) + (result.equals("*") ? "" : "   " + result.replace("1/2-1/2", "\u00bd-\u00bd"));
     }
 
     /** The game a component shows or is part of, or null. */
@@ -409,12 +417,20 @@ final class GamePane extends JPanel {
         return null;
     }
 
-    private static String surname(String name) {
+    /** The surname of "Surname, First name", with the first letter of the first name if that is asked for and known. */
+    static String surname(String name, boolean initial) {
         if (name == null || name.isBlank() || name.equals("?")) {
             return null;
         }
         int comma = name.indexOf(',');
-        return (comma > 0 ? name.substring(0, comma) : name).strip();
+        if (comma <= 0) {
+            return name.strip();
+        }
+        String surname = name.substring(0, comma).strip(), first = name.substring(comma + 1).strip();
+        if (!initial || first.isEmpty() || !Character.isLetter(first.codePointAt(0))) {
+            return surname;
+        }
+        return surname + "," + new String(Character.toChars(first.codePointAt(0)));
     }
 
     /** Whether this is the game of that id in the database. */

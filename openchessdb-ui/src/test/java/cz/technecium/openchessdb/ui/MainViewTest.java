@@ -479,6 +479,14 @@ class MainViewTest {
             assertSame(several, view.gameTabs().getSelectedComponent());
             GamePane first = several.members().get(0), second = several.members().get(1);
             assertEquals("Karpov \u2013 Kasparov", first.title());
+            assertTrue(first.caption().startsWith("Karpov,A \u2013 Kasparov,G"), first.caption());
+            assertEquals("Sobek,M", GamePane.surname("Sobek, Martin", true));
+            assertEquals("Šebek,Š", GamePane.surname(" Šebek ,  Štěpán", true));
+            assertEquals("Sobek", GamePane.surname("Sobek, Martin", false));
+            assertEquals("Sobek", GamePane.surname("Sobek", true));
+            assertEquals("Sobek", GamePane.surname("Sobek, ", true));
+            assertEquals("Duke Karl / Count Isouard", GamePane.surname("Duke Karl / Count Isouard", true));
+            assertNull(GamePane.surname("?", true));
             assertSame(several, javax.swing.SwingUtilities.getAncestorOfClass(MultiBoard.class, second.board), "the boards are side by side");
             assertSame(first.board.getParent().getParent().getParent(), second.board.getParent().getParent().getParent());
             assertSame(second, GamePane.of(second.board), "a click on a board is a click on its game");
@@ -614,6 +622,24 @@ class MainViewTest {
         assertEquals(List.of(view.gamePanes().get(0), own), view.gamePanes());
         view.openGameInTab(0); // it is free to be opened again
         assertEquals(0, view.game().gameId);
+    }
+
+    @Test
+    void theResultOfAnImportNamesTheGamesWithALineCutShort() {
+        List<String> cut = List.of("game 7: A \u2013 B: variation cut at a null move, 15... (ChessBase game 9)",
+                "game 8: C \u2013 D: variation cut at the illegal move 3. Qxh7", "game 9: E \u2013 F: main line cut at a null move, 20.");
+        cz.technecium.openchessdb.db.ImportResult result = new cz.technecium.openchessdb.db.ImportResult(
+                12, 0, 5, List.of(), 0, 2, java.util.Map.of(), 4, cut);
+        assertEquals("""
+                Imported: 12 games
+                Lines cut short at a move that cannot be played: in 5 games
+                  of them at a null move (a pass), which OpenChessDB does not have: 4
+                  game 7: A \u2013 B: variation cut at a null move, 15... (ChessBase game 9)
+                  game 8: C \u2013 D: variation cut at the illegal move 3. Qxh7
+                  \u2026
+                Left out, texts that are not games: 2
+                """, MainView.importSummary(result, 2, 20));
+        assertTrue(MainView.importSummary(result, 100, 100).contains("game 9: E"), "the report has them all");
     }
 
     @Test

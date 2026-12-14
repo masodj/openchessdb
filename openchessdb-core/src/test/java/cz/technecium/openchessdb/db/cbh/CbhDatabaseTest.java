@@ -269,7 +269,10 @@ class CbhDatabaseTest {
             assertEquals(3, result.imported());
             assertEquals(1, result.rejected());
             assertEquals(1, result.gamesWithTruncatedVariations(), "the game with the null move");
-            assertEquals(java.util.List.of("game 5: move 3: illegal move e4e6"), result.errors());
+            assertEquals(1, result.nullMoves());
+            assertEquals(java.util.List.of("game 3: ? \u2013 Müller: variation cut at a null move, 1... (ChessBase game 6)"),
+                    result.cutGames(), "its number here and in the source, and where the line was cut");
+            assertEquals(java.util.List.of("ChessBase game 5: move 3: illegal move e4e6"), result.errors());
             assertEquals(java.util.Map.of("move N: illegal move …", 1L), result.reasons());
             assertEquals("deleted 1, texts 1", "deleted " + result.deleted() + ", texts " + result.texts(), "what is left out without being an error is counted too");
             assertEquals(3, db.gameCount());

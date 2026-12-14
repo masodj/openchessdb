@@ -59,10 +59,13 @@ public final class GameCodec {
      * A validated game whose names are not yet resolved to dictionary ids.
      *
      * @param truncatedVariations a variation had an illegal move (or was nested too deep) and was cut there
+     * @param cut                 where and why a line of the game was cut short, here or by who read the game from
+     *                            another format; null if the game is whole
+     * @param cutAtNullMove       one of the lines cut short ended at a null move
      */
     public record Prepared(String white, String black, String event, String site, int date, int round, int subround,
             int whiteElo, int blackElo, int eco, int plies, int result, int flags, byte[] movesRecord,
-            boolean truncatedVariations) {
+            boolean truncatedVariations, String cut, boolean cutAtNullMove) {
 
         /** Builds the header, adding the names to the dictionary. */
         public GameHeader header(NameDictionary names) throws IOException {
@@ -135,6 +138,10 @@ public final class GameCodec {
     /** What encoding the move tree found out about the game. */
     private static final class Found {
         boolean comments, variations, truncated;
+        /** Where and why the first line was cut. */
+        String cut;
+        /** One of the lines was cut at a null move. */
+        boolean nullMove;
     }
 
     /** Validates and encodes a game; names are added to the dictionary only once the game is valid. */
@@ -211,7 +218,16 @@ public final class GameCodec {
         boolean played960 = board.isChess960();
         Buf main = new Buf(), annotations = new Buf();
         Found found = new Found();
-        encodeLine(g.main, board, scratch.legal, main, annotations, found, 0);
+        int firstPly = 0; // the number of the first half-move, for naming a move that cuts a line
+        if (fen != null) {
+            String[] fields = fen.trim().split("\\s+");
+            try {
+                firstPly = (fields.length > 5 ? Math.max(1, Integer.parseInt(fields[5])) - 1 : 0) * 2 + (board.whiteToMove() ? 0 : 1);
+            } catch (NumberFormatException e) {
+                firstPly = board.whiteToMove() ? 0 : 1;
+            }
+        }
+        encodeLine(g.main, board, scratch.legal, main, annotations, found, 0, firstPly);
         int plies = main.n;
         boolean annotated = !(annotations.n == 1 && annotations.a[0] == 0);
 
@@ -219,6 +235,9 @@ public final class GameCodec {
         int date = 0, round = 0, subround = 0, whiteElo = 0, blackElo = 0, eco = GameHeader.ECO_UNKNOWN, result = 0;
         Map<String, String> extra = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : g.tags.entrySet()) {
+            if (e.getKey().equals(cz.technecium.openchessdb.db.ImportResult.NOTE_TAG)) {
+                continue; // for the report of the import, not for the database
+            }
             String v = e.getValue();
             String canonical;
             switch (e.getKey()) {
@@ -270,12 +289,14 @@ public final class GameCodec {
         if (annotated) {
             rec.bytes(annotations);
         }
+        String note = g.tags.get(cz.technecium.openchessdb.db.ImportResult.NOTE_TAG); // of who read the game from another format
         int flags = (fen != null ? GameHeader.FLAG_CUSTOM_START : 0)
                 | (chess960 || played960 ? GameHeader.FLAG_CHESS960 : 0)
                 | (found.comments ? GameHeader.FLAG_HAS_COMMENTS : 0)
                 | (found.variations ? GameHeader.FLAG_HAS_VARIATIONS : 0);
         return new Prepared(white, black, event, site, date, round, subround, whiteElo, blackElo, eco, plies, result,
-                flags, Arrays.copyOf(rec.a, rec.n), found.truncated);
+                flags, Arrays.copyOf(rec.a, rec.n), found.truncated, note == null ? found.cut : found.cut == null ? note : note + "; " + found.cut,
+                found.nullMove || note != null && note.contains(cz.technecium.openchessdb.db.ImportResult.NULL_MOVE));
     }
 
     /**
@@ -283,7 +304,7 @@ public final class GameCodec {
      * left after the last encoded move. An illegal move fails the game in the main line (depth 0)
      * and cuts the line short in a variation.
      */
-    private static void encodeLine(PgnLine line, Board board, int[] legal, Buf moves, Buf out, Found found, int depth)
+    private static void encodeLine(PgnLine line, Board board, int[] legal, Buf moves, Buf out, Found found, int depth, int ply)
             throws GameFormatException {
         Buf entries = new Buf();
         int entryCount = 0, lastIndex = 0, count = 0;
@@ -296,6 +317,13 @@ public final class GameCodec {
                     throw new GameFormatException("Illegal or ambiguous move '" + pm.san + "' at ply " + (count + 1));
                 }
                 found.truncated = true;
+                boolean pass = pm.san.equals("--") || pm.san.equals("Z0");
+                found.nullMove |= pass;
+                if (found.cut == null) {
+                    String at = cz.technecium.openchessdb.db.ImportResult.moveNumber(ply + count);
+                    found.cut = pass ? "variation cut at a " + cz.technecium.openchessdb.db.ImportResult.NULL_MOVE + ", " + at
+                            : "variation cut at the illegal move " + at + " " + pm.san;
+                }
                 cut = true;
                 break;
             }
@@ -307,10 +335,13 @@ public final class GameCodec {
             for (PgnLine v : pm.variations) {
                 if (depth >= MAX_DEPTH) {
                     found.truncated = true;
+                    if (found.cut == null) {
+                        found.cut = "variations nested deeper than " + MAX_DEPTH + " left out";
+                    }
                     continue;
                 }
                 Buf vMoves = new Buf(), vAnnotations = new Buf();
-                encodeLine(v, board.copy(), new int[Board.MAX_MOVES], vMoves, vAnnotations, found, depth + 1);
+                encodeLine(v, board.copy(), new int[Board.MAX_MOVES], vMoves, vAnnotations, found, depth + 1, ply + count);
                 if (vMoves.n == 0) {
                     continue; // nothing playable in it
                 }

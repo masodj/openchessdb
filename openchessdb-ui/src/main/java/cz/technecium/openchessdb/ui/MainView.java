@@ -3320,9 +3320,12 @@ public final class MainView extends JPanel {
                 progress.dispose();
                 try {
                     ImportResult result = get();
-                    LOG.info("Imported {} into {}: {} games, {} rejected, {} deleted and {} texts left out; {}", file, target.path(),
-                            result.imported(), result.rejected(), result.deleted(), result.texts(), result.reasons());
-                    showImportResult(file.getFileName().toString(), t("import.title"), result);
+                    Path report = writeImportReport(file, target.path(), result);
+                    LOG.info("Imported {} into {}: {} games, {} rejected, {} deleted and {} texts left out, lines cut short in {} games"
+                            + " ({} at a null move); {}; report: {}", file, target.path(), result.imported(), result.rejected(),
+                            result.deleted(), result.texts(), result.gamesWithTruncatedVariations(), result.nullMoves(),
+                            result.reasons(), report == null ? "none" : report);
+                    showImportResult(file.getFileName().toString(), t("import.title"), result, report);
                 } catch (Exception e) {
                     error(t("error.import"), e.getCause() != null ? e.getCause() : e);
                 }
@@ -3333,10 +3336,68 @@ public final class MainView extends JPanel {
         progress.setVisible(true);
     }
 
+    /** So many of the games with a line cut short, and of those not imported, are named in the window; the report has more. */
+    private static final int CUT_GAMES_SHOWN = 10, ERRORS_SHOWN = 20;
+    /** Without a report - games copied or pasted - the window is all there is, and it names so many of each. */
+    private static final int SHOWN_WITHOUT_REPORT = 500;
+    /** So many reports of imports are kept beside the log; older ones go when a new one is written. */
+    private static final int REPORTS_KEPT = 20;
+
+    /**
+     * Writes down what an import left out or cut short, game by game, beside the log - where the
+     * games are too many for a window. Null if there is nothing to write down, or it could not be written.
+     */
+    private static Path writeImportReport(Path source, Path target, ImportResult r) {
+        if (r.cutGames().isEmpty() && r.errors().isEmpty()) {
+            return null;
+        }
+        try {
+            Path dir = cz.technecium.openchessdb.Log.directory();
+            java.nio.file.Files.createDirectories(dir);
+            Path file = dir.resolve("import-" + java.time.LocalDateTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt");
+            StringBuilder text = new StringBuilder();
+            text.append(source).append("\n-> ").append(target).append("\n\n").append(importSummary(r, Integer.MAX_VALUE, Integer.MAX_VALUE));
+            java.nio.file.Files.writeString(file, text.toString(), java.nio.charset.StandardCharsets.UTF_8);
+            try (java.util.stream.Stream<Path> files = java.nio.file.Files.list(dir)) {
+                // the names sort by time; the oldest reports make room
+                List<Path> reports = files.filter(f -> f.getFileName().toString().matches("import-\\d{8}-\\d{6}\\.txt")).sorted().toList();
+                for (Path old : reports.subList(0, Math.max(0, reports.size() - REPORTS_KEPT))) {
+                    java.nio.file.Files.deleteIfExists(old);
+                }
+            }
+            return file;
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("The report of the import could not be written", e);
+            return null;
+        }
+    }
+
     private void showImportResult(String source, String title, ImportResult r) {
-        StringBuilder sb = new StringBuilder(source + "\n\n" + t("import.result.imported", r.imported()) + "\n");
+        showImportResult(source, title, r, null);
+    }
+
+    private void showImportResult(String source, String title, ImportResult r, Path report) {
+        String text = source + "\n\n" + importSummary(r, report == null ? SHOWN_WITHOUT_REPORT : CUT_GAMES_SHOWN,
+                report == null ? SHOWN_WITHOUT_REPORT : ERRORS_SHOWN) + (report == null ? "" : "\n" + t("import.result.report", report) + "\n");
+        JTextArea area = new JTextArea(text, Math.min(18, (int) text.lines().count() + 1), 60);
+        area.setEditable(false);
+        JOptionPane.showMessageDialog(window(), new JScrollPane(area), title,
+                r.rejected() > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    /** What an import did, in words; of the games with a line cut short and of those not imported, as many as asked for are named. */
+    static String importSummary(ImportResult r, int cutGames, int errors) {
+        StringBuilder sb = new StringBuilder(t("import.result.imported", r.imported()) + "\n");
         if (r.gamesWithTruncatedVariations() > 0) {
             sb.append(t("import.result.truncated", r.gamesWithTruncatedVariations())).append('\n');
+            if (r.nullMoves() > 0) {
+                sb.append(t("import.result.nullMoves", r.nullMoves())).append('\n');
+            }
+            r.cutGames().stream().limit(cutGames).forEach(game -> sb.append("  ").append(game).append('\n'));
+            if (r.gamesWithTruncatedVariations() > Math.min(cutGames, r.cutGames().size())) {
+                sb.append("  …\n");
+            }
         }
         if (r.deleted() > 0) {
             sb.append(t("import.result.deleted", r.deleted())).append('\n');
@@ -3350,17 +3411,12 @@ public final class MainView extends JPanel {
             if (!r.reasons().isEmpty() && !r.errors().isEmpty()) {
                 sb.append('\n').append(t("import.result.examples")).append('\n');
             }
-            for (String e : r.errors()) {
-                sb.append("  ").append(e).append('\n');
-            }
-            if (r.rejected() > r.errors().size()) {
+            r.errors().stream().limit(errors).forEach(e -> sb.append("  ").append(e).append('\n'));
+            if (r.rejected() > Math.min(errors, r.errors().size())) {
                 sb.append("  …\n");
             }
         }
-        JTextArea text = new JTextArea(sb.toString(), Math.min(18, 8 + r.errors().size() + r.reasons().size()), 60);
-        text.setEditable(false);
-        JOptionPane.showMessageDialog(window(), new JScrollPane(text), title,
-                r.rejected() > 0 ? JOptionPane.WARNING_MESSAGE : JOptionPane.INFORMATION_MESSAGE);
+        return sb.toString();
     }
 
     private Window window() {

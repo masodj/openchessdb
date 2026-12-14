@@ -25,6 +25,10 @@ public final class OpenChessDB {
     private static final int SPLASH_MILLIS = 1200;
 
     private static JFrame frame;
+    /** Where the main window is while it is not maximized: what is remembered for the next start. */
+    private static java.awt.Rectangle normalBounds;
+    /** Where it was before that: the place to remember if the latest one turns out to be that of the maximized window. */
+    private static java.awt.Rectangle earlierBounds;
     /** The window's content; replaced by a new one when the language changes. */
     private static MainView view;
     private static final java.util.concurrent.atomic.AtomicBoolean crashShowing = new java.util.concurrent.atomic.AtomicBoolean();
@@ -169,8 +173,7 @@ public final class OpenChessDB {
         } catch (RuntimeException e) {
             // not a platform with an application menu; the ribbon has the button
         }
-        frame.setSize(1280, 900);
-        frame.setLocationRelativeTo(null);
+        placeWindow();
         showView(databases, chosen);
     }
 
@@ -214,8 +217,68 @@ public final class OpenChessDB {
         view.queueUpdates(updates);
     }
 
+    /** Puts the main window where it was when the application was left, or - the first time - in the middle of the screen. */
+    private static void placeWindow() {
+        WindowPlace place = WindowPlace.remembered();
+        java.awt.Rectangle bounds = null;
+        if (place != null) {
+            List<java.awt.Rectangle> screens = new ArrayList<>();
+            try {
+                for (java.awt.GraphicsDevice screen : java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getScreenDevices()) {
+                    // what of the screen is free: without the taskbar, the Dock and the menu bar
+                    java.awt.GraphicsConfiguration configuration = screen.getDefaultConfiguration();
+                    java.awt.Rectangle free = configuration.getBounds();
+                    java.awt.Insets taken = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(configuration);
+                    screens.add(new java.awt.Rectangle(free.x + taken.left, free.y + taken.top,
+                            free.width - taken.left - taken.right, free.height - taken.top - taken.bottom));
+                }
+            } catch (RuntimeException e) {
+                // no screens to ask about: the window is placed anew
+            }
+            bounds = WindowPlace.fit(place.bounds(), screens);
+        }
+        if (bounds != null) {
+            frame.setBounds(bounds);
+        } else {
+            frame.setSize(1280, 900);
+            frame.setLocationRelativeTo(null);
+        }
+        normalBounds = frame.getBounds();
+        if (place != null && place.maximized()) {
+            frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
+        }
+        frame.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override
+            public void componentMoved(java.awt.event.ComponentEvent e) {
+                noteBounds();
+            }
+
+            @Override
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                noteBounds();
+            }
+        });
+    }
+
+    /** Notes where the window is, unless it is maximized or minimized: then its place is that of before. */
+    private static void noteBounds() {
+        // later: where maximizing is told by the new size first, the state is the new one by then
+        SwingUtilities.invokeLater(() -> {
+            if (frame.getExtendedState() == JFrame.NORMAL && frame.isShowing() && !frame.getBounds().equals(normalBounds)) {
+                earlierBounds = normalBounds;
+                normalBounds = frame.getBounds();
+            }
+        });
+    }
+
     private static void quit() {
         org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).info("OpenChessDB quits");
+        if (normalBounds != null) {
+            boolean maximized = (frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) == JFrame.MAXIMIZED_BOTH;
+            // where maximizing is told by the new size before the new state, that size was noted as the usual one
+            boolean mistaken = maximized && earlierBounds != null && normalBounds.equals(frame.getBounds());
+            new WindowPlace(mistaken ? earlierBounds : normalBounds, maximized).remember();
+        }
         remember(view.databasePaths(), view.databasePath());
         view.closeDatabase();
         view.shutdown();

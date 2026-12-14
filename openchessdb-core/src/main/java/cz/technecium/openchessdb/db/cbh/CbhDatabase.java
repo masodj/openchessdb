@@ -301,8 +301,12 @@ public final class CbhDatabase implements Closeable {
             tag(out, "SetUp", "1");
             tag(out, "FEN", tree.fen);
         }
-        out.append('\n');
         int start = (tree.firstMoveNumber - 1) * 2 + (tree.blackStarts ? 1 : 0);
+        if (tree.hasNullMove && progress != null) {
+            // for the report of the import: which game it is here, and where its line ends
+            tag(out, cz.technecium.openchessdb.db.ImportResult.NOTE_TAG, nullMoveNote(tree, start) + " (ChessBase game " + id + ")");
+        }
+        out.append('\n');
         if (tree.root.after != null) {
             comment(out, tree.root.after);
         }
@@ -358,6 +362,32 @@ public final class CbhDatabase implements Closeable {
             out.append(c < ' ' ? ' ' : c);
         }
         out.append("\"]\n");
+    }
+
+    /** Where the first null move of the game stands and what is cut there: the main line, or a variation. */
+    private static String nullMoveNote(CbhMoves.Tree tree, int start) {
+        CbhMoves.Node pass = null;
+        boolean main = false;
+        for (CbhMoves.Node n = tree.root; pass == null && !n.children.isEmpty(); n = n.children.get(0)) {
+            if (n.children.get(0).move == CbhMoves.NULL_MOVE) {
+                pass = n.children.get(0);
+                main = moves(n).isEmpty(); // with another move there, that one is the main line
+            }
+        }
+        if (pass == null) {
+            java.util.ArrayDeque<CbhMoves.Node> open = new java.util.ArrayDeque<>(List.of(tree.root));
+            while (pass == null && !open.isEmpty()) {
+                for (CbhMoves.Node child : open.pop().children) {
+                    if (child.move == CbhMoves.NULL_MOVE) {
+                        pass = child;
+                        break;
+                    }
+                    open.add(child);
+                }
+            }
+        }
+        String what = (main ? "main line" : "variation") + " cut at a " + cz.technecium.openchessdb.db.ImportResult.NULL_MOVE;
+        return pass == null ? what : what + ", " + cz.technecium.openchessdb.db.ImportResult.moveNumber(start + pass.ply);
     }
 
     private static void comment(StringBuilder out, String text) {
@@ -674,8 +704,8 @@ public final class CbhDatabase implements Closeable {
                     } catch (CbhException e) {
                         progress.failed++;
                         cz.technecium.openchessdb.db.ImportResult.count(progress.reasons, e.getMessage());
-                        if (progress.errors.size() < 20) {
-                            progress.errors.add("game " + id + ": " + e.getMessage());
+                        if (progress.errors.size() < cz.technecium.openchessdb.db.ImportResult.ERRORS_AT_MOST) {
+                            progress.errors.add("ChessBase game " + id + ": " + e.getMessage());
                         }
                     }
                 }

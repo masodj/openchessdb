@@ -2,6 +2,22 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.7.1 – 2026-12-14
+
+- **Okno je tam, kde bylo**: program si pamatuje polohu a velikost hlavního okna i to, zda bylo
+  maximalizované, a příště se tak spustí. Pokud obrazovka, na které okno bylo, už připojená
+  není, otevře se jako dosud uprostřed hlavní obrazovky.
+- **Import jmenuje partie, které zkrátil**: linie, která končí tahem, který nejde zahrát, se v
+  tom místě uřízne, a výsledek importu nově říká, ve kterých partiích – číslo partie v
+  databázi, hráče, tah a zda šlo o nulový tah (pas, který OpenChessDB nemá), nebo o nelegální
+  tah; u databáze ChessBase i číslo partie v ní. Prvních deset je v okně, ostatní – nejvýše
+  100 000 – v souboru vedle logu, jehož umístění okno uvede; v tom souboru je i důvod u
+  neimportovaných partií, nejvýše u 10 000 a ne jen u prvních dvaceti. V logu je nově i počet
+  zkrácených partií, který tam chyběl. Nulový tah se pozná ve všech zápisech (`--`, `Z0`,
+  `0000`, `@@@@`, `<>`, `null`, `pass`).
+- V multiboardu mají jména pod šachovnicemi i první písmeno křestního jména, například
+  „Sobek,M“: mezi několika partiemi se totéž příjmení snadno objeví dvakrát.
+
 ## 1.7.0 – 2026-12-14
 
 - **Více partií najednou**: každá partie má nad šachovnicí vlastní záložku s vlastní
