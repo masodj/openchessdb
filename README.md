@@ -79,6 +79,10 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
 - **Automatic comments.** Let an engine comment a game: it marks the mistakes, says in words what
   they lose and adds the better moves as variations - in English or in Czech. You choose what is
   written: marks, words, the evaluation in numbers, and where the engine's lines go in.
+- **Several games at once.** Every game has a tab of its own with its board, notation and
+  engines; drag a tab out and the game gets a window of its own. Engines think only about the
+  games you can see. Several selected games open as a multiboard: side by side in one tab, with
+  the notation and the engines following the board that has the focus.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings. A double click on a line adds it to the game.
 - **Open source.** MIT licensed, the database library included.
@@ -217,6 +221,8 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 | ↑ / ↓ | Switch between variations (the alternatives to the current move) |
 | Ctrl+↓ / Ctrl+↑ | Next / previous game of the list (also F10 / Ctrl+F10) |
 | Enter in the game list | Open the selected game |
+| Ctrl+Enter in the game list | Open the selected game in a new tab |
+| Ctrl+T / Ctrl+W | New game in a new tab / close the tab of the game |
 | Ctrl+N / Ctrl+S | New game / save game |
 | Ctrl+D | Game data |
 | Ctrl+K | Comment on the current move |

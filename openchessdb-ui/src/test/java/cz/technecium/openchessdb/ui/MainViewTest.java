@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -253,6 +255,394 @@ class MainViewTest {
         assertNull(view.current().san());
     }
 
+    /** The button of that name or symbol somewhere in the component. */
+    private static javax.swing.AbstractButton buttonNamed(java.awt.Container in, String text) {
+        for (java.awt.Component c : in.getComponents()) {
+            if (c instanceof javax.swing.AbstractButton b && b.getText() != null && b.getText().contains(text)) {
+                return b;
+            }
+            if (c instanceof java.awt.Container k) {
+                javax.swing.AbstractButton found = buttonNamed(k, text);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
+    /** A second game in the database of the tests, and the database open again. */
+    private void addSecondGame() throws Exception {
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            db.addGame("[White \"Morphy, Paul\"]\n[Black \"Anderssen, Adolf\"]\n\n1. e4 e5 2. Nf3 Nc6 *");
+        }
+        view.openDatabase(dir);
+    }
+
+    @Test
+    void severalGamesAreOpenInTabsEachWithItsOwnBoard() throws Exception {
+        addSecondGame();
+        view.openGame(0);
+        GamePane first = view.game();
+        assertEquals(1, view.gameTabs().getTabCount());
+        assertEquals("Karpov \u2013 Kasparov", view.gameTabs().getTitleAt(0));
+
+        // a new tab: another game with a board of its own, and the first one as it was
+        GamePane second = view.newGameTab();
+        assertNotSame(first, second);
+        assertSame(second, view.game());
+        assertEquals(2, view.gameTabs().getTabCount());
+        assertSame(second, view.gameTabs().getSelectedComponent());
+        assertEquals("new game", view.gameTabs().getTitleAt(1));
+        view.validate(); // the new board gets its place, as it does in a window
+        board = view.board();
+        assertNotSame(first.board, board);
+        drag("d2", "d4");
+        assertEquals("d4", view.current().san());
+        assertTrue(second.dirty);
+        assertEquals("new game *", view.gameTabs().getTitleAt(1));
+        assertFalse(first.dirty);
+        assertNull(first.current.san(), "the first game is where it was");
+        assertEquals(-1, view.gameId());
+
+        // choosing the tab of the first game makes it the one that commands act on
+        view.gameTabs().setSelectedIndex(0);
+        assertSame(first, view.game());
+        assertEquals(0, view.gameId());
+        view.goForward();
+        assertEquals("e4", first.current.san());
+        assertEquals("d4", second.current.san());
+
+        // a game opened in a new tab; a game that is open already is not opened twice
+        view.openGameInTab(1);
+        assertEquals(3, view.gamePanes().size());
+        GamePane third = view.game();
+        assertEquals(1, third.gameId);
+        assertEquals("Morphy \u2013 Anderssen", view.gameTabs().getTitleAt(2));
+        view.openGameInTab(0);
+        assertEquals(3, view.gamePanes().size());
+        assertSame(first, view.game());
+        view.openGame(1);
+        assertSame(third, view.game(), "the tab that has the game comes to the front");
+        assertEquals(0, first.gameId, "and the game that was in front stays as it is");
+
+        // going through the list with the keys passes over a game that is open in another tab
+        view.choose(first);
+        assertTrue(press(view.board(), java.awt.event.KeyEvent.VK_DOWN, java.awt.event.KeyEvent.CTRL_DOWN_MASK));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertSame(first, view.game(), "game 2 is in its own tab, and there is none after it");
+        assertEquals(0, first.gameId);
+        assertEquals(1, third.gameId);
+        view.choose(third);
+
+        // the keys: a new tab, and closing the tab in front
+        assertTrue(press(view.board(), java.awt.event.KeyEvent.VK_T, java.awt.event.KeyEvent.CTRL_DOWN_MASK));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(4, view.gamePanes().size());
+        assertTrue(press(view.board(), java.awt.event.KeyEvent.VK_W, java.awt.event.KeyEvent.CTRL_DOWN_MASK));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(3, view.gamePanes().size());
+
+        // closing: a saved game goes without a word, and who closes a tab behind the one in front stays where they are
+        view.choose(second);
+        view.closeGame(third);
+        assertSame(second, view.game());
+        view.closeGame(first);
+        assertEquals(List.of(second), view.gamePanes());
+        assertSame(second, view.game());
+        second.dirty = false;
+        view.closeGame(second);
+        assertEquals(1, view.gamePanes().size());
+        assertEquals(1, view.gameTabs().getTabCount());
+        assertNotSame(second, view.game());
+        assertEquals(-1, view.gameId());
+    }
+
+    @Test
+    void aFreshGameIsAsGoodAsANewTab() throws Exception {
+        view.openGameInTab(0);
+        assertEquals(1, view.gamePanes().size(), "nothing was done to the new game: the game opens in its place");
+        assertEquals(0, view.gameId());
+    }
+
+    @Test
+    void aGameGoesIntoAWindowOfItsOwnAndBack() throws Exception {
+        addSecondGame();
+        view.openGame(0);
+        GamePane first = view.game();
+        view.openGameInTab(1);
+        GamePane second = view.game();
+        view.detachGame(first, null);
+        assertTrue(view.isDetached(first));
+        assertEquals(1, view.gameTabs().getTabCount());
+        assertSame(first, view.game(), "the game of the new window is the one to work with");
+        assertTrue(first.inSight() && second.inSight(), "both can be seen: one in its window, one as the only tab");
+        view.goForward();
+        assertEquals("e4", first.current.san());
+        assertNull(second.current.san());
+
+        // the window has a ribbon of its own, with what is done to a game; its buttons act on the game of the window
+        Ribbon ribbon = view.gameRibbon(first);
+        assertEquals(3, ribbon.getTabCount());
+        assertEquals(List.of("Game", "Annotate", "Analysis"), List.of(ribbon.getTitleAt(0), ribbon.getTitleAt(1), ribbon.getTitleAt(2)));
+        view.choose(second);
+        buttonNamed(ribbon, "Flip board").doClick();
+        assertTrue(first.board.isFlipped());
+        assertFalse(second.board.isFlipped());
+        assertSame(first, view.game(), "the game of the window is the one to work with again");
+        buttonNamed(ribbon, "Good").doClick();
+        assertEquals("e4!", first.tree.toPgn().lines().filter(l -> l.startsWith("1.")).findFirst().orElse("").substring(3, 6));
+
+        // all games in windows: the place of the tabs says so
+        view.detachGame(second, null);
+        assertEquals(0, view.gameTabs().getTabCount());
+        assertSame(second, view.game());
+
+        view.attachGame(first);
+        assertFalse(view.isDetached(first));
+        assertEquals(1, view.gameTabs().getTabCount());
+        assertSame(first, view.game());
+        view.attachGame(second);
+        assertEquals(2, view.gameTabs().getTabCount());
+        assertSame(first, view.gameTabs().getComponentAt(0), "among the tabs in the order the games were begun in");
+        assertSame(second, view.game());
+        assertFalse(first.inSight());
+        assertEquals(List.of(first, second), view.gamePanes());
+
+        // what a window built anew needs to open the games again
+        view.detachGame(first, null);
+        List<MainView.OpenGame> saved = view.openGames();
+        assertEquals(List.of(new MainView.OpenGame(dir, 0, true, true, -1), new MainView.OpenGame(dir, 1, false, false, -1)), saved);
+        MainView fresh = new MainView();
+        view.closeDatabase();
+        fresh.openDatabase(dir);
+        fresh.reopen(saved);
+        assertEquals(2, fresh.gamePanes().size());
+        assertEquals(0, fresh.gameId());
+        assertTrue(fresh.isDetached(fresh.game()));
+        assertEquals(1, fresh.gamePanes().get(1).gameId);
+        fresh.closeDatabase();
+    }
+
+    @Test
+    void kibitzersThinkOnlyAboutGamesThatCanBeSeen() throws Exception {
+        view.openGame(0);
+        KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+        try {
+            kibitzer.startEngine(cz.technecium.openchessdb.engine.FakeEngine.command());
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis of the start position");
+            GamePane first = view.game();
+
+            // another tab in front: the engine of the game behind it stops thinking
+            GamePane[] second = new GamePane[1];
+            javax.swing.SwingUtilities.invokeAndWait(() -> second[0] = view.newGameTab());
+            await(() -> kibitzer.infoText().contains("paused"), "pause");
+            assertFalse(kibitzer.isRunning());
+            assertTrue(second[0].kibitzers.kibitzers().isEmpty(), "the new game has no kibitzer of its own yet");
+
+            // back in front it goes on, with the position the game is at
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                first.goForward();
+                view.choose(first);
+            });
+            assertTrue(kibitzer.isRunning());
+            await(() -> kibitzer.text().startsWith("-0.30   1... a5 "), "analysis after coming back");
+
+            // a kibitzer the user stopped stays stopped
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                kibitzer.setRunning(false);
+                view.choose(second[0]);
+                view.choose(first);
+            });
+            assertFalse(kibitzer.isRunning());
+
+            // in a window of its own the game is in sight whatever tab is chosen
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                kibitzer.setRunning(true);
+                view.detachGame(first, null);
+                view.choose(second[0]);
+            });
+            assertTrue(kibitzer.isRunning());
+        } finally {
+            view.shutdown();
+        }
+    }
+
+    @Test
+    void gamesSideBySideInOneTabShareTheKibitzersAndOneOfThemHasTheFocus() throws Exception {
+        addSecondGame();
+        try {
+            MultiBoard several = view.openMultiboard(new int[] {0, 1});
+            assertEquals(2, view.gameTabs().getTabCount(), "the game the view began with, and the multiboard");
+            assertEquals("Multiboard (2)", view.gameTabs().getTitleAt(1));
+            assertSame(several, view.gameTabs().getSelectedComponent());
+            GamePane first = several.members().get(0), second = several.members().get(1);
+            assertEquals("Karpov \u2013 Kasparov", first.title());
+            assertSame(several, javax.swing.SwingUtilities.getAncestorOfClass(MultiBoard.class, second.board), "the boards are side by side");
+            assertSame(first.board.getParent().getParent().getParent(), second.board.getParent().getParent().getParent());
+            assertSame(second, GamePane.of(second.board), "a click on a board is a click on its game");
+
+            // the first game has the focus: it is the one that commands act on
+            assertSame(first, several.focused());
+            assertSame(first, view.game());
+            assertTrue(first.inSight());
+            assertFalse(second.inSight());
+            view.goForward();
+            assertEquals("e4", first.current.san());
+            assertNull(second.current.san());
+
+            // the kibitzers are those of the tab, and they think about the game with the focus
+            assertSame(first.kibitzers, second.kibitzers);
+            KibitzerPanel kibitzer = view.kibitzers().add(FAKE);
+            kibitzer.startEngine(cz.technecium.openchessdb.engine.FakeEngine.command());
+            await(() -> kibitzer.text().startsWith("-0.30   1... a5 "), "analysis of the game with the focus");
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(second));
+            assertSame(second, several.focused());
+            assertSame(second, view.game());
+            assertTrue(second.inSight());
+            assertFalse(first.inSight());
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis of the game the focus went to");
+            view.setSymbol(second.tree.root().next(), 1);
+            assertEquals("Multiboard (2) *", view.gameTabs().getTitleAt(1));
+            view.game().dirty = false;
+
+            // another tab in front: the engine stops, and goes on when the multiboard is back
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(view.gamePanes().get(0)));
+            await(() -> kibitzer.infoText().contains("paused"), "pause");
+            assertFalse(second.inSight());
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(second));
+            assertTrue(kibitzer.isRunning());
+
+            // games that are open already are not opened once more
+            assertNull(view.openMultiboard(new int[] {0, 1}));
+            assertEquals(2, view.gameTabs().getTabCount());
+
+            // a game for a new tab gets a tab, also when the game with the focus is an empty one
+            second.setGame(cz.technecium.openchessdb.model.GameTree.newGame(), -1, null);
+            assertEquals(-1, second.gameId);
+            view.openGameInTab(1);
+            assertEquals(3, view.gameTabs().getTabCount());
+            assertNotSame(second, view.game());
+            view.closeGame(view.game());
+            view.choose(second);
+            view.openGame(1);
+            assertEquals(1, second.gameId);
+
+            // the tab is closed with all its games, and a view built anew has them side by side again
+            List<MainView.OpenGame> saved = view.openGames();
+            assertEquals(List.of(new MainView.OpenGame(dir, 0, false, false, 0), new MainView.OpenGame(dir, 1, false, true, 0)), saved);
+            view.closeGame(view.game());
+            assertEquals(1, view.gameTabs().getTabCount());
+            assertEquals(1, view.gamePanes().size());
+            view.reopen(saved);
+            assertEquals(2, view.gameTabs().getTabCount());
+            MultiBoard again = (MultiBoard) view.gameTabs().getSelectedComponent();
+            assertEquals(2, again.members().size());
+            assertSame(again.members().get(1), view.game(), "the game that had the focus has it again");
+            assertEquals(1, view.game().gameId);
+        } finally {
+            view.shutdown();
+        }
+    }
+
+    @Test
+    void gamesFoundByPositionOpenAtThatPositionAlsoInANewTabAndSideBySide() throws Exception {
+        addSecondGame();
+        view.openGame(0);
+        view.goForward(); // 1. e4, which both games begin with
+        view.games().setFollowsBoard(true);
+        view.searchPosition(view.current().board().toFen());
+        int found = view.games().table().getRowCount();
+        assertEquals(2, found);
+
+        // a new tab: the list stays as it is, and the game is at the position that was searched for
+        view.openGameInTab(1);
+        assertEquals(1, view.game().gameId);
+        assertEquals("e4", view.current().san());
+        assertEquals(found, view.games().table().getRowCount(), "the empty board of the new tab was not followed");
+        view.closeGame(view.game());
+        view.closeGame(view.game());
+
+        // side by side: every board at that position
+        MultiBoard several = view.openMultiboard(new int[] {0, 1});
+        several.members().forEach(g -> assertEquals("e4", g.current.san()));
+        assertEquals(found, view.games().table().getRowCount());
+    }
+
+    @Test
+    void aGameOfAMultiboardGoesIntoATabOfItsOwnOrOutOfIt() throws Exception {
+        addSecondGame();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            view.closeDatabase();
+            db.addGame("[White \"Tal, Mihail\"]\n[Black \"Botvinnik, Mihail\"]\n\n1. e4 c6 *");
+        }
+        view.openDatabase(dir);
+        MultiBoard several = view.openMultiboard(new int[] {0, 1, 2});
+        GamePane first = several.members().get(0), second = several.members().get(1), third = several.members().get(2);
+        assertEquals(2, view.gameTabs().getTabCount());
+
+        // into a tab of its own, as it is: at its move, with its change and what can be taken back
+        view.choose(second);
+        view.goForward();
+        view.setSymbol(second.current, 1);
+        assertTrue(second.dirty);
+        GamePane own = view.toOwnTab(second);
+        assertEquals(3, view.gameTabs().getTabCount());
+        assertSame(own, view.game());
+        assertSame(own, view.gameTabs().getSelectedComponent());
+        assertEquals("Morphy \u2013 Anderssen *", view.gameTabs().getTitleAt(2));
+        assertEquals(1, own.gameId);
+        assertEquals("e4", own.current.san());
+        assertTrue(own.dirty);
+        assertFalse(view.gamePanes().contains(second));
+        assertEquals(List.of(first, third), several.members());
+        assertEquals("Multiboard (2)", view.gameTabs().getTitleAt(1));
+        own.undo();
+        assertFalse(own.dirty, "what was done in the multiboard is taken back in the tab");
+        assertTrue(own.tree.root().next().nags().isEmpty());
+
+        // out of the multiboard: the focus goes to a game that stays, and with the last game the tab goes
+        view.choose(third);
+        view.removeFromMultiboard(third);
+        assertEquals(List.of(first), several.members());
+        assertSame(first, several.focused());
+        assertSame(first, view.game());
+        assertEquals("Multiboard (1)", view.gameTabs().getTitleAt(1));
+        view.removeFromMultiboard(first);
+        assertEquals(2, view.gameTabs().getTabCount());
+        assertEquals(List.of(view.gamePanes().get(0), own), view.gamePanes());
+        view.openGameInTab(0); // it is free to be opened again
+        assertEquals(0, view.game().gameId);
+    }
+
+    @Test
+    void whatIsDoneToADatabaseReachesEveryGameOpenFromIt() throws Exception {
+        addSecondGame();
+        view.openGame(0);
+        GamePane first = view.game();
+        view.openGameInTab(1);
+        GamePane second = view.game();
+        GamePane third = view.newGameTab();
+        view.validate();
+        board = view.board();
+        drag("e2", "e4");
+
+        // a game deleted in the list is taken out of the tab it is open in, whichever is in front
+        view.deleteGames(view.activeTab(), new int[] {0});
+        assertEquals(-1, first.gameId);
+        assertNull(first.gameTab);
+        assertEquals(1, second.gameId);
+        assertTrue(third.dirty);
+
+        // closing the database: its games cannot be saved back, a game that was never saved stays
+        view.closeDatabase();
+        assertEquals(-1, second.gameId);
+        assertEquals(3, view.gamePanes().size());
+        assertEquals("e4", third.current.san());
+        assertTrue(third.dirty);
+    }
+
     @Test
     void keysGoThroughTheGamesOfTheList() throws Exception {
         final int ctrl = java.awt.event.KeyEvent.CTRL_DOWN_MASK, down = java.awt.event.KeyEvent.VK_DOWN, up = java.awt.event.KeyEvent.VK_UP;
@@ -323,9 +713,7 @@ class MainViewTest {
         assertEquals(2, table.getRowCount());
 
         // a game opened from the result shows the searched position, not move one
-        java.lang.reflect.Field dirty = MainView.class.getDeclaredField("dirty");
-        dirty.setAccessible(true);
-        dirty.set(view, false); // the moves played above are not worth a save prompt in this test
+        view.game().dirty = false; // the moves played above are not worth a save prompt in this test
         view.openGame(2);
         assertEquals("e4", view.current().san(), "in this game the position arises after 2.e4");
         assertEquals(3, plyOf(view.current()));
@@ -361,9 +749,7 @@ class MainViewTest {
         assertEquals(afterE4, table.getRowCount(), "going back widens the list again");
 
         // a game opened from the list stays at the position, and the list with it
-        java.lang.reflect.Field dirty = MainView.class.getDeclaredField("dirty");
-        dirty.setAccessible(true);
-        dirty.set(view, false);
+        view.game().dirty = false;
         view.openGame((Integer) table.getValueAt(0, 0) - 1);
         assertEquals("e4", view.current().san());
         assertEquals(afterE4, table.getRowCount());
@@ -537,9 +923,7 @@ class MainViewTest {
             }
 
             // a game picked among the top games is opened at the position of the tree
-            java.lang.reflect.Field dirty = MainView.class.getDeclaredField("dirty");
-            dirty.setAccessible(true);
-            dirty.set(view, false);
+            view.game().dirty = false;
             javax.swing.SwingUtilities.invokeAndWait(() -> doubleClick(tree.gameTable(), 0));
             long end = System.currentTimeMillis() + 20_000;
             String[] white = {""};
@@ -605,7 +989,7 @@ class MainViewTest {
             }
 
             // a position with more men has no such tab; back among seven men, who was looking at it sees it again
-            dirty.set(view, false);
+            view.game().dirty = false;
             javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
                     cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/ppp3KP/5n2/8/8/8/7p/8 w - - 0 1"), false)));
             assertFalse(view.tablebaseOffered());
@@ -625,7 +1009,7 @@ class MainViewTest {
 
             // in another game the tab is offered again, but does not push itself in front of the notation
             javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
-            dirty.set(view, false);
+            view.game().dirty = false;
             javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
                     cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"), false)));
             assertTrue(view.tablebaseOffered());

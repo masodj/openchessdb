@@ -171,14 +171,14 @@ public final class OpenChessDB {
         }
         frame.setSize(1280, 900);
         frame.setLocationRelativeTo(null);
-        showView(databases, chosen, null, -1);
+        showView(databases, chosen);
     }
 
     /**
-     * Builds the window's content (in the current language) with the given databases open, the tab of
-     * {@code chosen} in front and - if {@code gameId} is not negative - that game of {@code gameDatabase} loaded.
+     * Builds the window's content (in the current language) with the given databases open and the tab of
+     * {@code chosen} in front.
      */
-    private static void showView(List<Path> databases, Path chosen, Path gameDatabase, int gameId) {
+    private static void showView(List<Path> databases, Path chosen) {
         MainView fresh = new MainView();
         fresh.onTitle(frame::setTitle);
         fresh.onLanguageChange(OpenChessDB::rebuild);
@@ -187,9 +187,6 @@ public final class OpenChessDB {
         frame.revalidate();
         for (Path database : databases) {
             fresh.openDatabase(database);
-        }
-        if (gameId >= 0 && gameDatabase != null && fresh.select(gameDatabase)) {
-            fresh.openGame(gameId);
         }
         if (chosen != null) {
             fresh.select(chosen);
@@ -200,13 +197,13 @@ public final class OpenChessDB {
     private static void rebuild() {
         List<Path> databases = view.databasePaths();
         Path chosen = view.databasePath();
-        Path gameDatabase = view.gameDatabasePath();
-        int gameId = view.openGameId();
+        var games = view.openGames(); // every saved game that is open, in its tab or its window
         List<Path> inWindows = databases.stream().filter(view::isDetached).toList();
         var updates = view.pendingUpdates(); // the downloads the application had started or planned by itself go on
         view.closeDatabase();
         view.shutdown();
-        showView(databases, chosen, gameDatabase, gameId);
+        showView(databases, chosen);
+        view.reopen(games);
         for (Path database : inWindows) {
             view.detach(database); // the game lists that had windows of their own have them again
         }

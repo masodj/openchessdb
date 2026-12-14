@@ -2,6 +2,30 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.7.0 – 2026-12-14
+
+- **Více partií najednou**: každá partie má nad šachovnicí vlastní záložku s vlastní
+  šachovnicí, notací, stromem zahájení a kibici. **+** vedle záložek nebo Ctrl+T začne novou
+  partii v nové záložce, Ctrl+W záložku zavře; Ctrl+poklepání, Ctrl+Enter nebo *Otevřít v nové
+  záložce* v nabídce seznamu partií otevře partii vedle těch, které už otevřené jsou. Partie,
+  která je už otevřená, se neotevře podruhé: její záložka přijde dopředu.
+- **Partie ve vlastním okně**: záložku partie vytáhněte myší ven ze záložek, nebo zvolte v její
+  nabídce *Otevřít ve vlastním okně*; zavřením okna se partie vrátí mezi záložky. Okno má
+  vlastní pás karet s tím, co se dělá s partií – záložky *Partie*, *Komentování* a *Analýza*.
+  Pás karet a klávesy hlavního okna platí pro partii v záložce, která je tam vpředu; je-li
+  vidět víc partií, příkazy platí pro tu, která nemá hráče zašedlé.
+- **Multiboard**: vyberte v seznamu několik partií a v jeho nabídce zvolte *Otevřít jako
+  multiboard* – otevřou se vedle sebe v jedné záložce, každá na své šachovnici, nejvýše 16.
+  Jedna partie má fokus, což ukazuje rámeček kolem její šachovnice: její notace je vedle
+  šachovnic, platí pro ni klávesy i pás karet a přemýšlejí o ní kibicové, které mají partie
+  záložky společné. Klepnutím na jinou šachovnici dostane fokus ta partie. Dvě tlačítka pod
+  šachovnicí přesunou její partii do vlastní záložky tak, jak je, a odeberou ji z multiboardu.
+- **Motory počítají jen u partií, které jsou vidět**: kibicové partie, jejíž záložka je
+  schovaná za jinou, se pozastaví a po návratu na záložku se samy rozběhnou.
+- Databáze zůstávají otevřené jednou: mazání partií, zavření a zhutnění databáze i odstranění
+  kopií se promítnou do všech partií, které jsou z ní otevřené, a na neuložené změny se program
+  ptá partii po partii.
+
 ## 1.6.4 – 2026-12-12
 
 - **Import řekne, co vynechal**: po importu databáze ChessBase výsledek uvádí záznamy, které

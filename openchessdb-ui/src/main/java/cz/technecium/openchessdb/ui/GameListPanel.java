@@ -62,6 +62,8 @@ public final class GameListPanel extends JPanel {
     private Runnable onSearch = () -> {};
     private Runnable onShowAll = () -> {};
     private IntConsumer onOpen = id -> {};
+    private IntConsumer onOpenInTab = id -> {};
+    private java.util.function.Consumer<int[]> onMultiboard = ids -> {};
     private Runnable onCopy = () -> {};
     private Runnable onPaste = () -> {};
     private Runnable onExport = () -> {};
@@ -86,6 +88,20 @@ public final class GameListPanel extends JPanel {
         // Ctrl+C and Ctrl+V in the list mean whole games, not the text of the cells
         table.getActionMap().put("copy", action(() -> onCopy.run()));
         table.getActionMap().put("paste", action(() -> onPaste.run()));
+        javax.swing.JMenuItem open = menu.add(t("list.open")), openInTab = menu.add(t("list.openInTab")),
+                multiboard = menu.add(t("list.multiboard"));
+        multiboard.addActionListener(e -> onMultiboard.accept(selectedGames()));
+        open.addActionListener(e -> {
+            if (selectedGame() >= 0) {
+                onOpen.accept(selectedGame());
+            }
+        });
+        openInTab.addActionListener(e -> {
+            if (selectedGame() >= 0) {
+                onOpenInTab.accept(selectedGame());
+            }
+        });
+        menu.addSeparator();
         menu.add(t("list.copy")).addActionListener(e -> onCopy.run());
         menu.add(t("list.paste")).addActionListener(e -> onPaste.run());
         menu.add(copyTo);
@@ -93,6 +109,9 @@ public final class GameListPanel extends JPanel {
             @Override
             public void popupMenuWillBecomeVisible(javax.swing.event.PopupMenuEvent e) {
                 fillCopyTo();
+                open.setEnabled(selectedGame() >= 0); // one game is opened, not several
+                openInTab.setEnabled(selectedGame() >= 0);
+                multiboard.setEnabled(selectedGames().length > 1); // several boards for several games
                 restore.setVisible(Arrays.stream(selectedGames()).anyMatch(deleted)); // only where there is something to restore
             }
 
@@ -145,8 +164,14 @@ public final class GameListPanel extends JPanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 int row = table.rowAtPoint(e.getPoint());
-                if (e.getClickCount() == 2 && row >= 0 && model.list != null) {
-                    onOpen.accept(model.list.id(row));
+                // the left button only: with the right one "meta" is set as well, and the menu is what was asked for
+                if (e.getClickCount() == 2 && row >= 0 && model.list != null && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
+                    // with Ctrl, or Command on a Mac, the game gets a tab of its own
+                    boolean inTab = e.isControlDown() || e.isMetaDown();
+                    if (inTab) {
+                        table.setRowSelectionInterval(row, row); // the two clicks selected the row and took that back
+                    }
+                    (inTab ? onOpenInTab : onOpen).accept(model.list.id(row));
                 }
             }
         });
@@ -289,6 +314,16 @@ public final class GameListPanel extends JPanel {
     /** Called with the game id when a row is double-clicked. */
     public void onOpen(IntConsumer handler) {
         this.onOpen = handler;
+    }
+
+    /** Called with the ids of the selected games when the menu asks for all of them side by side, a board each. */
+    public void onMultiboard(java.util.function.Consumer<int[]> handler) {
+        this.onMultiboard = handler;
+    }
+
+    /** Called with the game id when a row is double-clicked with Ctrl (Command on a Mac), or the menu asks for a tab of its own. */
+    public void onOpenInTab(IntConsumer handler) {
+        this.onOpenInTab = handler;
     }
 
     /** Called when the user asks to copy the selected games (Ctrl+C or the list's menu). */

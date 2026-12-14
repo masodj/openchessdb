@@ -2,6 +2,30 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.7.0 – 2026-12-14
+
+- **Several games at once**: every game has a tab of its own above the board, with its own
+  board, notation, opening tree and kibitzers. **+** beside the tabs or Ctrl+T begins a new
+  game in a new tab, Ctrl+W closes the tab; Ctrl+double-click, Ctrl+Enter or *Open in a new
+  tab* in the menu of the game list opens a game beside the ones that are open. A game that is
+  open already is not opened twice: its tab comes to the front.
+- **A game in a window of its own**: drag the tab of a game out of the tabs, or choose *Open in
+  a window of its own* in its menu; closing the window brings the game back among the tabs.
+  The window has a ribbon of its own with what is done to a game - the tabs *Game*, *Annotate*
+  and *Analysis*. The ribbon and the keys of the main window act on the game of the tab in
+  front there; where several games can be seen, the one that commands act on is the one whose
+  players are not greyed.
+- **Multiboard**: select several games in the list and choose *Open as a multiboard* in its
+  menu - they open side by side in one tab, a board each, up to 16 of them. One game has the
+  focus, shown by a frame around its board: its notation is beside the boards, the keys and the
+  ribbon act on it, and the kibitzers, which the games of the tab share, think about it. A
+  click on another board gives the focus to that game. The two buttons under a board move its
+  game into a tab of its own, as it is, and take it out of the multiboard.
+- **Engines think only about games that can be seen**: the kibitzers of a game whose tab is
+  behind another one pause, and go on by themselves when the tab is chosen again.
+- The databases stay open once: deleting games, closing or compacting a database and removing
+  copies reach every game that is open from it, and unsaved changes are asked about game by game.
+
 ## 1.6.4 – 2026-12-12
 
 - **An import says what it left out**: after the import of a ChessBase database the result names

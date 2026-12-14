@@ -79,7 +79,8 @@ final class OpeningTreePanel extends JPanel {
     /** Counts the requests, so that an answer for a position that was left is dropped. */
     private int asked;
     private boolean loading;
-    private long pauseUntil;
+    /** Until when the server is left alone, in its only element: the panels of one window share it, each kind its own. */
+    private final long[] pause;
     /** Whether this is the tab of the endgame tablebase rather than the one of the opening tree. */
     private final boolean tablebase;
 
@@ -89,8 +90,14 @@ final class OpeningTreePanel extends JPanel {
 
     /** @param tablebase true for the tab of the endgame tablebase, false for the opening tree */
     OpeningTreePanel(boolean tablebase) {
+        this(tablebase, new long[1]);
+    }
+
+    /** @param pause until when the server is left alone, shared by the panels that ask the same server */
+    OpeningTreePanel(boolean tablebase, long[] pause) {
         super(new BorderLayout());
         this.tablebase = tablebase;
+        this.pause = pause;
         delay.setRepeats(false);
         title.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
         for (JTable table : new JTable[] {moveTable, gameTable, endTable}) {
@@ -289,7 +296,7 @@ final class OpeningTreePanel extends JPanel {
 
     /** Leaves the server alone for a while, after it asked for a pause - also of someone else's request. */
     void pause() {
-        pauseUntil = System.currentTimeMillis() + PAUSE_MILLIS;
+        pause[0] = System.currentTimeMillis() + PAUSE_MILLIS;
     }
 
     /** The position on the board changed. */
@@ -358,7 +365,7 @@ final class OpeningTreePanel extends JPanel {
             ask();
         } else {
             // the moves and games of the position left go at once: they are not to be picked for this one
-            fill(null, pauseUntil > System.currentTimeMillis() ? t("tree.busy") : t("tree.loading"));
+            fill(null, pause[0] > System.currentTimeMillis() ? t("tree.busy") : t("tree.loading"));
             delay.setInitialDelay(250);
             delay.restart(); // a position that is passed by within a moment is not asked for
         }
@@ -368,7 +375,7 @@ final class OpeningTreePanel extends JPanel {
         if (!active || board == null || shown == null) {
             return;
         }
-        long wait = pauseUntil - System.currentTimeMillis();
+        long wait = pause[0] - System.currentTimeMillis();
         if (wait > 0) {
             fill(null, t("tree.busy"));
             delay.setInitialDelay((int) wait + 100);
@@ -397,7 +404,7 @@ final class OpeningTreePanel extends JPanel {
                 } catch (Exception e) {
                     failure = e.getCause() != null ? e.getCause() : e;
                     if (failure instanceof OpeningExplorer.BusyException) {
-                        pauseUntil = System.currentTimeMillis() + PAUSE_MILLIS;
+                        pause[0] = System.currentTimeMillis() + PAUSE_MILLIS;
                     }
                 }
                 if (request != asked) {

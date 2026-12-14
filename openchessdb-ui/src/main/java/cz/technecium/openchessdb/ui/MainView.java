@@ -16,8 +16,6 @@ import cz.technecium.openchessdb.db.ImportResult;
 import cz.technecium.openchessdb.db.InvalidGameException;
 import cz.technecium.openchessdb.analysis.Duplicates;
 import cz.technecium.openchessdb.analysis.Annotator;
-import cz.technecium.openchessdb.engine.EngineConfig;
-import cz.technecium.openchessdb.engine.EngineList;
 import cz.technecium.openchessdb.model.GameTree;
 import cz.technecium.openchessdb.model.MoveNode;
 import java.awt.BorderLayout;
@@ -27,7 +25,6 @@ import java.awt.Cursor;
 import java.awt.Dialog;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.Font;
 import java.awt.KeyEventDispatcher;
 import java.awt.KeyboardFocusManager;
 import java.awt.Toolkit;
@@ -54,7 +51,6 @@ import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
 import javax.swing.JList;
-import javax.swing.JMenu;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -73,34 +69,17 @@ import javax.swing.text.JTextComponent;
 
 /**
  * The whole content of the main window and the logic behind it: the open databases (one tab each),
- * one game being edited, and the actions on them. The game in the editor stays there when another
- * database's tab is chosen; it belongs to the database it was loaded from or first saved into. The window frame only hosts it and its menu bar.
+ * the games being edited (one {@link GamePane} each, in a tab or in a window of its own), and the
+ * actions on them. A game stays where it is when another database's tab is chosen; it belongs to
+ * the database it was loaded from or first saved into. The window frame only hosts all this.
  */
 public final class MainView extends JPanel {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(MainView.class);
-    /** The move symbols by NAG number; index 0 stands for "no symbol". */
-    private static final String[] GLYPHS = {"", "!", "?", "!!", "??", "!?", "?!"};
-
-    private final BoardPanel board = new BoardPanel();
-    private final NotationPane notation = new NotationPane();
-    /** The notation and, on a second tab, the opening tree of the position on the board. */
-    private final JTabbedPane gameTabs = new JTabbedPane();
-    private final OpeningTreePanel openingTree = new OpeningTreePanel();
-    /** The tab of the endgame tablebase; it is among the tabs only while the tables know the position on the board. */
-    private final OpeningTreePanel tablebase = new OpeningTreePanel(true);
-    /** The user was looking at the tablebase when its tab went away: it is shown again when it comes back. */
-    private boolean tablebaseWanted;
-    /** Set while the tabs beside the board are changed by the program rather than by the user. */
-    private boolean arrangingTabs;
     /** One tab per open database; each tab's component is the {@link DatabaseTab#games} of its entry in {@link #open}. */
     private final JTabbedPane databases = new JTabbedPane();
     private final List<DatabaseTab> open = new ArrayList<>();
     private final CardLayout listCards = new CardLayout();
     private final JPanel listArea = new JPanel(listCards);
-    private final KibitzerArea kibitzers = new KibitzerArea();
-    private JSplitPane analysis;
-    private final JLabel header = new JLabel(" ");
-    private final JLabel details = new JLabel(" ");
     private final JLabel status = new JLabel(t("status.noDatabase"));
     /** At the right of the status bar while a newer version is known of: a click opens the page to get it from. */
     private final JLabel updateLink = new JLabel();
@@ -108,124 +87,64 @@ public final class MainView extends JPanel {
     private static UpdateCheck.Release newer;
     /** The view that is showing: the one to tell of a newer version, also if another one asked. */
     private static MainView showing;
-    /** Says whether the game in the editor is saved: red while it has changes that are not in a database. */
-    private final JLabel saveState = Theme.label(" ", this::saveStateColour);
     private Consumer<String> titleListener = title -> {};
     private Runnable languageListener = () -> {};
 
-    /** The database the edited game is stored in; null for a game that was never saved. */
-    private DatabaseTab gameTab;
-    private GameTree tree = GameTree.newGame();
-    private MoveNode current = tree.root();
-    /** Id of the edited game in the database, or -1 for a game that was never saved. */
-    private int gameId = -1;
-    private boolean dirty;
-    /** The game as it was after one of the changes made to it. */
-    private record Step(GameTree game, long number) {}
+    /** What the games ask of this window. */
+    private final GamePane.Host host = new GamePane.Host() {
+        @Override
+        public Window windowOf(GamePane pane) {
+            return pane.window != null ? pane.window : window();
+        }
 
-    /** The states of the game before the changes made, the latest first, and those taken back. */
-    private final java.util.ArrayDeque<Step> undone = new java.util.ArrayDeque<>(), redone = new java.util.ArrayDeque<>();
-    private long steps;
-    private Step last = new Step(tree.copy(), 0);
-    /** The number of the state that is in the database, or that the game began with. */
-    private long savedStep;
-    private JButton undoButton, redoButton;
+        @Override
+        public void error(GamePane pane, String what, Throwable e) {
+            MainView.this.error(windowOf(pane), what, e);
+        }
 
-    public MainView() {
-        super(new BorderLayout());
-        showing = this;
-        header.setFont(header.getFont().deriveFont(Font.BOLD, header.getFont().getSize2D() + 3f));
+        private final long[] treePause = new long[1], tablebasePause = new long[1];
 
-        JPanel navigation = new JPanel(new FlowLayout(FlowLayout.CENTER, 6, 4));
-        navigation.add(button("|<", t("nav.start.tip"), this::goToStart));
-        // the wheel over the board plays the game: towards the user a move on, away a move back
-        board.addMouseWheelListener(e -> {
-            if ((e.getModifiersEx() & java.awt.event.InputEvent.BUTTON1_DOWN_MASK) != 0) {
-                return; // a piece is in the hand
-            }
-            for (int i = Math.abs(e.getWheelRotation()); i > 0; i--) {
-                if (e.getWheelRotation() > 0) {
-                    goForward();
-                } else {
-                    goBack();
-                }
-            }
-        });
-        navigation.add(button("<", t("nav.back.tip"), this::goBack));
-        navigation.add(button(">", t("nav.forward.tip"), this::goForward));
-        navigation.add(button(">|", t("nav.end.tip"), this::goToEnd));
-        navigation.add(Box.createHorizontalStrut(12));
-        navigation.add(button(t("nav.flip"), t("nav.flip.tip"), this::flipBoard));
-        navigation.add(Box.createHorizontalStrut(12));
-        String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
-        undoButton = button("\u21b6", t("nav.undo.tip", shortcut), this::undo);
-        redoButton = button("\u21b7", t("nav.redo.tip", shortcut), this::redo);
-        undoButton.setEnabled(false);
-        redoButton.setEnabled(false);
-        navigation.add(undoButton);
-        navigation.add(redoButton);
-        JPanel boardArea = new JPanel(new BorderLayout());
-        boardArea.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
-        boardArea.add(board, BorderLayout.CENTER);
-        boardArea.add(navigation, BorderLayout.SOUTH);
+        @Override
+        public long[] serverPause(boolean tablebase) {
+            return tablebase ? tablebasePause : treePause;
+        }
 
-        JPanel headerPanel = new JPanel(new BorderLayout(8, 2));
-        headerPanel.setBorder(BorderFactory.createEmptyBorder(8, 8, 6, 8));
-        headerPanel.add(header, BorderLayout.CENTER);
-        JPanel underHeader = new JPanel(new BorderLayout(12, 0));
-        underHeader.add(details, BorderLayout.CENTER);
-        underHeader.add(saveState, BorderLayout.EAST);
-        saveState.setIcon(new javax.swing.Icon() { // a dot in the colour of the state
-            @Override
-            public void paintIcon(Component c, java.awt.Graphics g, int x, int y) {
-                java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
-                g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(saveState.getForeground());
-                g2.fillOval(x, y + 1, 8, 8);
-                g2.dispose();
+        @Override
+        public void status(String message) {
+            if (message == null) {
+                showStatus();
+            } else {
+                status.setText(message);
             }
+        }
 
-            @Override
-            public int getIconWidth() {
-                return 8;
-            }
+        @Override
+        public boolean save(GamePane pane) {
+            return saveGame(pane);
+        }
 
-            @Override
-            public int getIconHeight() {
-                return 10;
+        @Override
+        public void positionShown(GamePane pane) {
+            if (pane == game()) {
+                followBoard();
             }
-        });
-        headerPanel.add(underHeader, BorderLayout.SOUTH);
-        headerPanel.add(button(t("header.gameData"), t("header.gameData.tip"), this::editGameData), BorderLayout.EAST);
-        JScrollPane notationScroll = new JScrollPane(notation);
-        notationScroll.setBorder(BorderFactory.createEmptyBorder());
-        notation.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
-        JPanel gameArea = new JPanel(new BorderLayout());
-        kibitzers.setMinimumSize(new Dimension(0, 0));
-        kibitzers.onCountChange(this::fitKibitzers);
-        kibitzers.onLine(this::addEngineLine);
-        gameTabs.addTab(t("tab.notation"), notationScroll);
-        gameTabs.addTab(t("tab.tree"), null, openingTree, t("tab.tree.tip"));
-        gameTabs.setFocusable(false);
-        gameTabs.addChangeListener(e -> {
-            openingTree.setActive(gameTabs.getSelectedComponent() == openingTree);
-            tablebase.setActive(gameTabs.getSelectedComponent() == tablebase);
-            if (!arrangingTabs) {
-                tablebaseWanted = false; // the user chose a tab
+        }
+
+        @Override
+        public void gameChanged(GamePane pane) {
+            pane.updateSaveState();
+            nameGame(pane);
+            if (pane == game()) {
+                updateTitle();
             }
-        });
-        tablebase.onMove(this::playTreeMove);
-        openingTree.onMove(this::playTreeMove);
-        openingTree.onGame(this::openMasterGame);
-        openingTree.onCopy(ids -> masterGames(ids, pgn -> {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(pgn), null);
-            status.setText(t("copy.done", ids.size()));
-        }));
-        openingTree.copyTargets(() -> {
+        }
+
+        @Override
+        public Map<String, java.util.function.Consumer<List<String>>> masterGameTargets(GamePane pane) {
             Map<String, java.util.function.Consumer<List<String>>> targets = new java.util.LinkedHashMap<>();
             for (DatabaseTab tab : open) {
                 boolean twin = open.stream().anyMatch(o -> o != tab && o.name().equals(tab.name()));
-                targets.put(twin ? tab.path().toAbsolutePath().toString() : tab.name(), ids -> masterGames(ids, pgn -> {
+                targets.put(twin ? tab.path().toAbsolutePath().toString() : tab.name(), ids -> pane.masterGames(ids, pgn -> {
                     if (!open.contains(tab)) {
                         return; // closed while the games were on their way
                     }
@@ -237,22 +156,566 @@ public final class MainView extends JPanel {
                             showImportResult(t("tab.tree"), t("action.copy"), result);
                         }
                     } catch (IOException | RuntimeException e) {
-                        error(t("error.paste"), e);
+                        MainView.this.error(t("error.paste"), e);
                     }
                 }));
             }
             return targets;
-        });
-        analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, gameTabs, kibitzers);
-        analysis.setResizeWeight(1.0); // extra height goes to the notation
-        analysis.setBorder(null);
-        gameArea.add(headerPanel, BorderLayout.NORTH);
-        gameArea.add(analysis, BorderLayout.CENTER);
-        gameArea.setPreferredSize(new Dimension(560, 520));
+        }
+    };
+    /** The games being edited, in the order they were begun in; there is always at least one. */
+    private final List<GamePane> games = new ArrayList<>();
+    /** One tab per game that has no window of its own; the tab's component is the game. */
+    private final JTabbedPane boards = new JTabbedPane();
+    private final CardLayout boardCards = new CardLayout();
+    private final JPanel boardArea = new JPanel(boardCards);
+    /** The game that commands act on: the one whose tab was chosen or whose window was worked in last. */
+    private GamePane chosen;
+    /** Set while the tabs of the games are changed by the program: the choice of a tab is then not the user's. */
+    private boolean arrangingGames;
 
-        JSplitPane top = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, boardArea, gameArea);
-        top.setResizeWeight(0.5);
-        top.setBorder(null);
+    /** The game that commands act on. */
+    GamePane game() {
+        return chosen;
+    }
+
+    /** All games that are open, in the order they were begun in. */
+    List<GamePane> gamePanes() {
+        return List.copyOf(games);
+    }
+
+    JTabbedPane gameTabs() {
+        return boards;
+    }
+
+    /** What is among the tabs for a game: the game itself, or the multiboard it is one of. */
+    private static Component tabOf(GamePane pane) {
+        return pane.multiboard != null ? pane.multiboard : pane;
+    }
+
+    /** The game of the tab in front: the one there, or of the games of a multiboard the one with the focus. */
+    private GamePane inFront() {
+        return boards.getSelectedComponent() instanceof GamePane pane ? pane
+                : boards.getSelectedComponent() instanceof MultiBoard several ? several.focused() : null;
+    }
+
+    private List<MultiBoard> multiboards() {
+        return games.stream().map(g -> g.multiboard).filter(java.util.Objects::nonNull).distinct().toList();
+    }
+
+    /**
+     * Opens games of the database in front side by side in one tab, a board each. Left out are
+     * those that are open already - one game is not edited in two places - and those beyond
+     * {@link MultiBoard#MOST}.
+     */
+    MultiBoard openMultiboard(int[] ids) {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            return null;
+        }
+        MultiBoard several = newMultiboard();
+        int leftOut = 0;
+        for (int id : ids) {
+            if (several.members().size() >= MultiBoard.MOST || paneHolding(tab, id) != null || !addTo(several, tab, id)) {
+                leftOut++;
+            }
+        }
+        int opened = several.members().size();
+        if (opened > 0) {
+            chosen = null;
+            choose(several.focused());
+            several.focused().focusBoard();
+        }
+        status.setText(leftOut == 0 ? t("multiboard.opened", opened) : t("multiboard.leftOut", opened, leftOut, MultiBoard.MOST));
+        return opened > 0 ? several : null;
+    }
+
+    private MultiBoard newMultiboard() {
+        MultiBoard several = new MultiBoard();
+        several.onGame(this::toOwnTab, this::removeFromMultiboard);
+        return several;
+    }
+
+    /** Takes a game out of its multiboard, after asking about its unsaved changes; with its last game the multiboard goes too. */
+    void removeFromMultiboard(GamePane pane) {
+        if (pane.multiboard == null || !games.contains(pane)) {
+            return;
+        }
+        if (pane.dirty) {
+            choose(pane); // the question is about the game the user sees
+            if (!pane.confirmLeavingGame()) {
+                return;
+            }
+        }
+        leaveMultiboard(pane, null);
+    }
+
+    /** Moves a game of a multiboard into a tab of its own as it is, with its changes and what can be taken back. */
+    GamePane toOwnTab(GamePane pane) {
+        if (pane.multiboard == null || !games.contains(pane)) {
+            return null;
+        }
+        GamePane own = addGame();
+        own.loadingGame = true; // not a new position for a list that follows the board
+        try {
+            own.takeOver(pane);
+        } finally {
+            own.loadingGame = false;
+        }
+        leaveMultiboard(pane, own);
+        own.focusBoard();
+        return own;
+    }
+
+    /** Takes the game out of its multiboard and chooses the game given, or one of those that stay. */
+    private void leaveMultiboard(GamePane pane, GamePane next) {
+        MultiBoard several = pane.multiboard;
+        pane.shutdown();
+        several.remove(pane);
+        games.remove(pane);
+        arrangingGames = true;
+        try {
+            if (several.members().isEmpty()) {
+                several.shutdown();
+                boards.remove(several);
+            } else {
+                boards.setTitleAt(boards.indexOfComponent(several), several.title());
+            }
+        } finally {
+            arrangingGames = false;
+        }
+        if (games.isEmpty()) {
+            addGame();
+        }
+        chosen = null;
+        choose(next != null ? next : several.focused() != null ? several.focused()
+                : inFront() != null ? inFront() : games.get(games.size() - 1));
+    }
+
+    /** Loads a game into a multiboard, whose tab is made with its first game; false if the game could not be read. */
+    private boolean addTo(MultiBoard several, DatabaseTab tab, int id) {
+        GamePane pane = new GamePane(host, several);
+        try {
+            load(pane, tab, id);
+        } catch (IOException | RuntimeException e) {
+            LOG.warn("Game {} of {} was not opened in the multiboard", id, tab.path(), e);
+            return false;
+        }
+        games.add(pane);
+        several.add(pane);
+        arrangingGames = true;
+        try {
+            int index = boards.indexOfComponent(several);
+            if (index < 0) {
+                String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
+                several.putClientProperty("JTabbedPane.tabCloseToolTipText", t("multiboard.close", shortcut)); // all its games go
+                boards.addTab(several.title(), several);
+            } else {
+                boards.setTitleAt(index, several.title());
+            }
+        } finally {
+            arrangingGames = false;
+        }
+        return true;
+    }
+
+    private GamePane addGame() {
+        GamePane pane = new GamePane(host);
+        games.add(pane);
+        arrangingGames = true;
+        try {
+            boards.addTab(pane.title(), pane);
+        } finally {
+            arrangingGames = false;
+        }
+        return pane;
+    }
+
+    /** Writes the name of the game on its tab or on its window. */
+    private void nameGame(GamePane pane) {
+        int index = boards.indexOfComponent(tabOf(pane));
+        if (index >= 0) {
+            boards.setTitleAt(index, pane.multiboard != null ? pane.multiboard.title() : pane.title());
+        }
+        if (pane.multiboard != null) {
+            pane.multiboard.refresh(pane);
+        }
+        if (pane.window != null) {
+            pane.window.setTitle(pane.title() + " \u2013 OpenChessDB");
+        }
+    }
+
+    /** Makes the game the one that commands act on, and brings its tab to the front. */
+    void choose(GamePane pane) {
+        choose(pane, true);
+    }
+
+    /** @param follow whether a list that follows the board is to show the games of the position of this game at once */
+    private void choose(GamePane pane, boolean follow) {
+        if (pane == null || !games.contains(pane)) {
+            return;
+        }
+        boolean other = chosen != pane;
+        chosen = pane;
+        if (pane.multiboard != null) {
+            pane.multiboard.focus(pane); // of the games of a multiboard, the one that is chosen has the focus
+        }
+        if (!pane.detached && boards.getSelectedComponent() != tabOf(pane)) {
+            arrangingGames = true;
+            try {
+                boards.setSelectedComponent(tabOf(pane));
+            } finally {
+                arrangingGames = false;
+            }
+        }
+        gamesShown();
+        if (other) {
+            updateTitle();
+            if (follow) {
+                followBoard();
+            }
+        }
+    }
+
+    /** Tells every game whether it can be seen and whether it is the chosen one, and shows the tabs or the note that none is left. */
+    private void gamesShown() {
+        // of the games of a multiboard, the one with the focus is the one that is worked with: the others are boards only
+        java.util.function.Predicate<GamePane> seen = g -> g.detached || boards.getSelectedComponent() == tabOf(g)
+                && (g.multiboard == null || g.multiboard.focused() == g);
+        long inSight = games.stream().filter(seen).count();
+        for (MultiBoard several : multiboards()) {
+            several.setShowing(boards.getSelectedComponent() == several); // first the kibitzers, then the game they think about
+        }
+        for (GamePane g : games) {
+            g.setShowing(seen.test(g));
+            g.setChosen(g == chosen || inSight < 2);
+        }
+        boardCards.show(boardArea, boards.getTabCount() == 0 ? "windows" : "tabs");
+    }
+
+    /** Begins a new game in a tab of its own, beside the games that are open. */
+    GamePane newGameTab() {
+        GamePane pane = addGame();
+        choose(pane);
+        pane.focusBoard();
+        return pane;
+    }
+
+    /** Closes a game, after asking about its unsaved changes; the last game left is replaced by a new one. */
+    void closeGame(GamePane pane) {
+        if (pane == null || !games.contains(pane)) {
+            return;
+        }
+        GamePane front = chosen;
+        // a multiboard is closed as a whole, with all its games
+        List<GamePane> closing = pane.multiboard != null ? pane.multiboard.members() : List.of(pane);
+        for (GamePane one : closing) {
+            if (one.dirty) {
+                choose(one); // the question is about the game the user sees
+                if (!one.confirmLeavingGame()) {
+                    return;
+                }
+            }
+        }
+        for (GamePane one : closing) {
+            one.shutdown();
+            if (one.detached) {
+                leaveWindow(one);
+            }
+        }
+        if (pane.multiboard != null) {
+            pane.multiboard.shutdown();
+        }
+        arrangingGames = true;
+        try {
+            boards.remove(tabOf(pane));
+        } finally {
+            arrangingGames = false;
+        }
+        games.removeAll(closing);
+        if (games.isEmpty()) {
+            addGame();
+        }
+        chosen = null;
+        // who closes a tab behind the one in front stays where they are
+        GamePane next = !closing.contains(front) && games.contains(front) ? front
+                : inFront() != null ? inFront() : games.get(games.size() - 1);
+        choose(next);
+    }
+
+    /** Closes what is in a tab: a game, or a multiboard with all its games. */
+    private void closeTab(Component tab) {
+        closeGame(tab instanceof MultiBoard several ? several.focused() : tab instanceof GamePane pane ? pane : null);
+    }
+
+    /** The game of that id in the database, if it is open already. */
+    private GamePane paneHolding(DatabaseTab tab, int id) {
+        return games.stream().filter(g -> g.holds(tab, id)).findFirst().orElse(null);
+    }
+
+    /** Opens a game of the database in front in a tab of its own; a game that is open already is brought to the front. */
+    void openGameInTab(int id) {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            return;
+        }
+        GamePane there = paneHolding(tab, id);
+        if (there != null) {
+            show(there);
+            return;
+        }
+        // a new game nothing was done to is as good as a new tab
+        GamePane before = game(), fresh = null;
+        if (before.multiboard != null || before.detached || before.gameId >= 0 || before.dirty || before.tree.root().next() != null) {
+            fresh = addGame();
+            fresh.loadingGame = true; // the empty board of the new tab is not a position for the list to follow
+            try {
+                choose(fresh);
+            } finally {
+                fresh.loadingGame = false;
+            }
+        }
+        openGame(id);
+        if (fresh != null && !fresh.holds(tab, id)) {
+            closeGame(fresh); // the game did not open, which was said: no empty tab is left behind
+            choose(before);
+        }
+    }
+
+    /** Brings a game to the front: its tab, or its window. */
+    private void show(GamePane pane) {
+        choose(pane);
+        if (pane.window != null) {
+            pane.window.toFront();
+        }
+        pane.focusBoard();
+    }
+
+    /** Whether the game has a window of its own. */
+    boolean isDetached(GamePane pane) {
+        return pane.detached;
+    }
+
+    /**
+     * Moves a game out of the tabs into a window of its own.
+     *
+     * @param where the place on the screen for the middle of the window's title, or null for one by the main window
+     */
+    void detachGame(GamePane pane, java.awt.Point where) {
+        if (pane.detached || pane.multiboard != null || !games.contains(pane)) {
+            return; // a multiboard stays among the tabs
+        }
+        Dimension size = new Dimension(Math.max(900, pane.getWidth()), Math.max(560, pane.getHeight() + 40) + 110); // with a ribbon
+        Window main = SwingUtilities.getWindowAncestor(this);
+        arrangingGames = true;
+        try {
+            boards.remove(pane);
+        } finally {
+            arrangingGames = false;
+        }
+        pane.detached = true;
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            javax.swing.JFrame frame = new javax.swing.JFrame(pane.title() + " \u2013 OpenChessDB");
+            if (main != null) {
+                frame.setIconImages(main.getIconImages());
+            }
+            frame.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+            frame.addWindowListener(new java.awt.event.WindowAdapter() {
+                @Override
+                public void windowClosing(java.awt.event.WindowEvent e) {
+                    attachGame(pane); // closing the window does not close the game
+                }
+
+                @Override
+                public void windowActivated(java.awt.event.WindowEvent e) {
+                    if (pane.detached) {
+                        choose(pane);
+                    }
+                }
+            });
+            JPanel content = new JPanel(new BorderLayout());
+            Ribbon ribbon = gameRibbon(pane);
+            content.add(ribbon, BorderLayout.NORTH);
+            content.add(pane, BorderLayout.CENTER);
+            frame.setContentPane(content);
+            size.width = Math.max(size.width, ribbon.getPreferredSize().width + 24); // wide enough for all buttons of its widest tab
+            frame.setSize(size);
+            if (where != null) {
+                frame.setLocation(where.x - size.width / 2, where.y - 12);
+            } else {
+                frame.setLocationRelativeTo(main);
+            }
+            pane.window = frame;
+            frame.setVisible(true);
+        }
+        chosen = null;
+        choose(pane);
+    }
+
+    /** Brings a game that has a window of its own back among the tabs, and chooses its tab. */
+    void attachGame(GamePane pane) {
+        if (!pane.detached) {
+            return;
+        }
+        leaveWindow(pane);
+        java.util.Set<Component> before = new java.util.HashSet<>(); // among the tabs in the order the games were begun in
+        for (GamePane other : games) {
+            if (other == pane) {
+                break;
+            }
+            if (!other.detached) {
+                before.add(tabOf(other));
+            }
+        }
+        int at = Math.min(before.size(), boards.getTabCount());
+        arrangingGames = true;
+        try {
+            boards.insertTab(pane.title(), null, pane, null, at);
+        } finally {
+            arrangingGames = false;
+        }
+        chosen = null;
+        choose(pane);
+    }
+
+    /** Takes the game out of its window and closes the window. */
+    private void leaveWindow(GamePane pane) {
+        pane.detached = false;
+        if (pane.window != null) {
+            pane.window.setContentPane(new JPanel());
+            pane.window.dispose();
+            pane.window = null;
+        }
+    }
+
+    /** The saved games that are open, for a window that is built anew. */
+    public record OpenGame(Path database, int id, boolean detached, boolean chosen, int multiboard) {}
+
+    public List<OpenGame> openGames() {
+        List<OpenGame> saved = new ArrayList<>();
+        for (GamePane g : games) {
+            if (g.gameId >= 0 && g.gameTab != null) {
+                saved.add(new OpenGame(g.gameTab.path(), g.gameId, g.detached, g == chosen, multiboards().indexOf(g.multiboard)));
+            }
+        }
+        return saved;
+    }
+
+    /** Opens the games again, each in a tab or a window as it was; the databases have to be open. */
+    public void reopen(List<OpenGame> saved) {
+        GamePane front = null;
+        Map<Integer, MultiBoard> several = new java.util.HashMap<>();
+        for (OpenGame game : saved) {
+            if (!select(game.database())) {
+                continue;
+            }
+            if (game.multiboard() >= 0) {
+                // the games of a multiboard are side by side again
+                MultiBoard into = several.computeIfAbsent(game.multiboard(), n -> newMultiboard());
+                if (paneHolding(active(), game.id()) == null && addTo(into, active(), game.id()) && game.chosen()) {
+                    front = into.members().get(into.members().size() - 1);
+                }
+                continue;
+            }
+            openGameInTab(game.id()); // the first one goes into the game the view begins with
+            GamePane pane = game();
+            if (!pane.holds(active(), game.id())) {
+                continue; // it did not open
+            }
+            if (game.chosen()) {
+                front = pane;
+            }
+            if (game.detached()) {
+                detachGame(pane, null);
+            }
+        }
+        if (front != null) {
+            choose(front);
+        }
+    }
+
+    public MainView() {
+        super(new BorderLayout());
+        showing = this;
+        String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
+        JLabel away = new JLabel(t("games.inWindows"), JLabel.CENTER);
+        away.setEnabled(false);
+        boardArea.add(boards, "tabs");
+        boardArea.add(away, "windows");
+        boards.setFocusable(false);
+        boards.putClientProperty("JTabbedPane.tabClosable", true);
+        boards.putClientProperty("JTabbedPane.tabCloseToolTipText", t("game.tab.close.tip", shortcut));
+        boards.putClientProperty("JTabbedPane.tabCloseCallback",
+                (java.util.function.IntConsumer) index -> closeTab(boards.getComponentAt(index)));
+        JButton more = button("+", t("game.tab.new.tip", shortcut), this::newGameTab);
+        JPanel afterTabs = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0)); // the button as small as it is, not as wide as the room
+        afterTabs.setOpaque(false);
+        afterTabs.add(more);
+        boards.putClientProperty("JTabbedPane.trailingComponent", afterTabs);
+        boards.addChangeListener(e -> {
+            if (!arrangingGames && inFront() != null) {
+                choose(inFront());
+            }
+        });
+        boards.addMouseListener(new java.awt.event.MouseAdapter() {
+            private GamePane pressed;
+            private java.awt.Point pressedAt;
+
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                int index = boards.indexAtLocation(e.getX(), e.getY());
+                pressed = index >= 0 && boards.getComponentAt(index) instanceof GamePane pane ? pane : null; // not a multiboard
+                pressedAt = e.getPoint();
+                menu(e);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                GamePane pane = pressed;
+                pressed = null;
+                if (menu(e) || pane == null || !SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                // a tab dragged out of the tabs becomes a window where it was dropped; a click closes or chooses it
+                if (!games.contains(pane) || pane.detached || pressedAt == null || pressedAt.distance(e.getPoint()) < 12) {
+                    return;
+                }
+                java.awt.Rectangle strip = null; // all rows of the tabs
+                for (int i = 0; i < boards.getTabCount(); i++) {
+                    java.awt.Rectangle tab = boards.getBoundsAt(i);
+                    if (tab != null) {
+                        strip = strip == null ? new java.awt.Rectangle(tab) : strip.union(tab);
+                    }
+                }
+                if (strip == null) {
+                    return;
+                }
+                strip = new java.awt.Rectangle(0, strip.y, boards.getWidth(), strip.height);
+                strip.grow(30, 30);
+                if (!strip.contains(e.getPoint())) {
+                    detachGame(pane, e.getLocationOnScreen());
+                }
+            }
+
+            private boolean menu(java.awt.event.MouseEvent e) {
+                int index = boards.indexAtLocation(e.getX(), e.getY());
+                if (!e.isPopupTrigger() || index < 0) {
+                    return false;
+                }
+                Component tab = boards.getComponentAt(index);
+                JPopupMenu menu = new JPopupMenu();
+                if (tab instanceof GamePane pane) {
+                    menu.add(item(t("game.tab.window"), () -> detachGame(pane, null)));
+                }
+                menu.add(item(tab instanceof MultiBoard ? t("multiboard.close", shortcut) : t("game.tab.close.tip", shortcut),
+                        () -> closeTab(tab)));
+                menu.show(boards, e.getX(), e.getY());
+                pressed = null;
+                return true;
+            }
+        });
+        chosen = addGame();
+        gamesShown();
         JLabel none = new JLabel(t("list.noDatabase"), JLabel.CENTER);
         none.setEnabled(false);
         listArea.add(none, "none");
@@ -309,7 +772,7 @@ public final class MainView extends JPanel {
                 return true;
             }
         });
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, top, listArea);
+        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, boardArea, listArea);
         split.setResizeWeight(0.72);
         split.setBorder(null);
         add(createRibbon(), BorderLayout.NORTH);
@@ -332,29 +795,6 @@ public final class MainView extends JPanel {
         add(statusBar, BorderLayout.SOUTH);
         showNewer();
 
-        board.setListener(this::movePlayed);
-        board.setMarkListener(marks -> {
-            tree.setMarks(current, marks);
-            changed();
-        });
-        notation.setListener(new NotationPane.Listener() {
-            @Override
-            public void moveSelected(MoveNode node) {
-                select(node);
-            }
-
-            @Override
-            public void menuRequested(MoveNode node, Component on, int x, int y) {
-                moveMenu(node).show(on, x, y);
-            }
-
-            @Override
-            public void commentClicked(MoveNode node) {
-                SwingUtilities.invokeLater(() -> editComment(node)); // a dialog: not from inside the mouse event
-            }
-        });
-
-        showGame();
     }
 
     /**
@@ -373,33 +813,41 @@ public final class MainView extends JPanel {
         Window mine = SwingUtilities.getWindowAncestor(this);
         Window its = target instanceof Window w ? w : SwingUtilities.getWindowAncestor(target);
         // the main window, or a game list in a window of its own
+        GamePane inWindow = its == null ? null : games.stream().filter(g -> g.window == its).findFirst().orElse(null);
         boolean inThisWindow = mine != null
-                ? its == mine || open.stream().anyMatch(tab -> tab.window != null && tab.window == its)
+                ? its == mine || inWindow != null || open.stream().anyMatch(tab -> tab.window != null && tab.window == its)
                 : SwingUtilities.isDescendingFrom(target, this);
         if (!inThisWindow) {
             return false;
         }
+        if (inWindow != null && inWindow != chosen) {
+            choose(inWindow); // the keys are for the game of the window they are pressed in
+        }
         if (e.getModifiersEx() == shortcutMask()) {
             // the ribbon has no menu accelerators, so its keyboard shortcuts live here
             Runnable command = switch (e.getKeyCode()) {
-                case KeyEvent.VK_N -> this::newGame;
+                case KeyEvent.VK_N -> () -> game().newGame();
                 case KeyEvent.VK_S -> this::saveGame;
-                case KeyEvent.VK_D -> this::editGameData;
+                case KeyEvent.VK_D -> () -> game().editGameData();
                 case KeyEvent.VK_O -> this::openDatabase;
                 case KeyEvent.VK_I -> this::importPgn;
                 case KeyEvent.VK_F -> this::searchPosition;
                 case KeyEvent.VK_G -> this::searchGames;
                 case KeyEvent.VK_P -> () -> print(false);
-                case KeyEvent.VK_K -> () -> editComment(current);
+                case KeyEvent.VK_K -> () -> game().editComment(game().current);
                 // in a list the key copies the games selected, in a text what is selected; elsewhere the game on the board
                 case KeyEvent.VK_C -> target instanceof JTable || target instanceof JList
                         || target instanceof JTextComponent text && (text.isEditable() || text.getSelectedText() != null)
                         ? null : this::copyBoardGame;
                 // in a field one types into, these keys are about the typing
-                case KeyEvent.VK_Z -> target instanceof JTextComponent text && text.isEditable() ? null : this::undo;
-                case KeyEvent.VK_Y -> target instanceof JTextComponent text && text.isEditable() ? null : this::redo;
-                case KeyEvent.VK_E -> this::toggleKibitzers;
-                case KeyEvent.VK_B -> this::flipBoard;
+                case KeyEvent.VK_Z -> target instanceof JTextComponent text && text.isEditable() ? null : () -> game().undo();
+                case KeyEvent.VK_Y -> target instanceof JTextComponent text && text.isEditable() ? null : () -> game().redo();
+                case KeyEvent.VK_E -> () -> game().toggleKibitzers();
+                case KeyEvent.VK_B -> () -> game().flipBoard();
+                case KeyEvent.VK_T -> this::newGameTab;
+                case KeyEvent.VK_W -> () -> closeGame(game());
+                case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGame() >= 0
+                        ? () -> openGameInTab(active().games.selectedGame()) : null;
                 // not from a field one types into: there the keys move the caret, and the board would take the focus
                 case KeyEvent.VK_DOWN -> target instanceof JTextComponent || target instanceof JComboBox ? null : this::nextGame;
                 case KeyEvent.VK_UP, KeyEvent.VK_F10 -> target instanceof JTextComponent || target instanceof JComboBox
@@ -417,12 +865,12 @@ public final class MainView extends JPanel {
         // Up and Down belong to a list that has the focus; elsewhere they switch between variations.
         boolean list = target instanceof JTable || target instanceof JList || target instanceof JComboBox;
         Runnable action = switch (e.getKeyCode()) {
-            case KeyEvent.VK_LEFT -> this::goBack;
-            case KeyEvent.VK_RIGHT -> this::goForward;
-            case KeyEvent.VK_HOME -> this::goToStart;
-            case KeyEvent.VK_END -> this::goToEnd;
-            case KeyEvent.VK_UP -> list ? null : this::previousVariation;
-            case KeyEvent.VK_DOWN -> list ? null : this::nextVariation;
+            case KeyEvent.VK_LEFT -> () -> game().goBack();
+            case KeyEvent.VK_RIGHT -> () -> game().goForward();
+            case KeyEvent.VK_HOME -> () -> game().goToStart();
+            case KeyEvent.VK_END -> () -> game().goToEnd();
+            case KeyEvent.VK_UP -> list ? null : () -> game().previousVariation();
+            case KeyEvent.VK_DOWN -> list ? null : () -> game().nextVariation();
             case KeyEvent.VK_F10 -> () -> SwingUtilities.invokeLater(this::nextGame); // may ask about unsaved changes
             // Enter in the game list opens the game selected there
             case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGame() >= 0
@@ -445,10 +893,27 @@ public final class MainView extends JPanel {
         }
     }
 
+    /** A click into a game makes it the one that commands act on: the main window does not do that by coming to the front. */
+    private final java.awt.event.AWTEventListener gameClicks = event -> {
+        if ((event.getID() == java.awt.event.MouseEvent.MOUSE_PRESSED || event.getID() == java.awt.event.MouseEvent.MOUSE_WHEEL)
+                && event.getSource() instanceof Component c) {
+            GamePane pane = GamePane.of(c);
+            if (pane != null && pane != chosen && games.contains(pane)) {
+                choose(pane);
+            }
+        }
+    };
+
     @Override
     public void addNotify() {
         super.addNotify();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(replayKeys);
+        try {
+            Toolkit.getDefaultToolkit().addAWTEventListener(gameClicks,
+                    java.awt.AWTEvent.MOUSE_EVENT_MASK | java.awt.AWTEvent.MOUSE_WHEEL_EVENT_MASK);
+        } catch (RuntimeException e) {
+            // no screen: nobody clicks
+        }
         listenedTo = SwingUtilities.getWindowAncestor(this);
         if (listenedTo != null) {
             listenedTo.addWindowListener(mainWindow);
@@ -458,6 +923,11 @@ public final class MainView extends JPanel {
     @Override
     public void removeNotify() {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(replayKeys);
+        try {
+            Toolkit.getDefaultToolkit().removeAWTEventListener(gameClicks);
+        } catch (RuntimeException e) {
+            // it was not added either
+        }
         if (listenedTo != null) {
             listenedTo.removeWindowListener(mainWindow);
             listenedTo = null;
@@ -467,7 +937,7 @@ public final class MainView extends JPanel {
 
     /** Puts the keyboard focus on the board, away from the search field. */
     public void focusBoard() {
-        board.requestFocusInWindow();
+        game().board.requestFocusInWindow();
     }
 
     private static JButton button(String text, String tip, Runnable action) {
@@ -482,6 +952,88 @@ public final class MainView extends JPanel {
     public void onTitle(Consumer<String> listener) {
         titleListener = listener;
         updateTitle();
+    }
+
+    /**
+     * What a button does to a game: to the given one, which becomes the game that commands act on,
+     * or - with none given, in the ribbon of the main window - to the one that is that already.
+     */
+    private Runnable on(GamePane pane, Consumer<GamePane> action) {
+        return () -> {
+            if (pane != null) {
+                choose(pane);
+            }
+            action.accept(game());
+        };
+    }
+
+    /** The tab with comments, symbols and variations, for the game given or for the chosen one. */
+    private void annotateTab(Ribbon ribbon, GamePane pane) {
+        String key = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "⌘" : "Ctrl+";
+        Ribbon.Tab annotate = ribbon.tab(t("ribbon.annotate"));
+        annotate.group(t("group.text"))
+                .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), on(pane, g -> g.editComment(g.current)))
+                .button(t("action.diagram"), Ribbon.Glyph.DIAGRAM, t("action.diagram.tip"), on(pane, g -> g.toggleDiagram(g.current)))
+                .button(t("action.uncomment"), Ribbon.Glyph.UNCOMMENT, t("action.uncomment.tip"), on(pane, g -> g.removeComments()));
+        Ribbon.Group symbols = annotate.group(t("group.symbol"));
+        for (int nag = 1; nag < GamePane.GLYPHS.length; nag++) {
+            int n = nag;
+            symbols.button(t("symbol." + nag + ".label"), GamePane.GLYPHS[nag],
+                    t("symbol.tip", t("symbol." + nag + ".meaning"), GamePane.GLYPHS[nag]), on(pane, g -> g.setSymbol(g.current, n)));
+        }
+        symbols.button(t("symbol.none"), "\u2013", t("symbol.none.tip"), on(pane, g -> g.setSymbol(g.current, 0)));
+        // the symbols for the position share one button: eight more would not fit into a window of ordinary width
+        symbols.menuButton(t("action.evaluation"), "\u00b1", t("action.evaluation.tip"), () -> {
+            if (pane != null) {
+                choose(pane);
+            }
+            JPopupMenu menu = new JPopupMenu();
+            game().evaluationItems(game().current).forEach(menu::add);
+            return menu;
+        });
+        annotate.group(t("group.variation"))
+                .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), on(pane, g -> g.promote(g.current)))
+                .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), on(pane, g -> g.deleteMove(g.current)));
+    }
+
+    /** The tab with the engines and the engine's comments, for the game given or for the chosen one. */
+    private Ribbon.Tab analysisTab(Ribbon ribbon, GamePane pane, String key) {
+        Ribbon.Tab analysis = ribbon.tab(t("ribbon.analysis"));
+        analysis.group(t("group.engine"))
+                .button(t("action.kibitzer"), Ribbon.Glyph.ENGINE, t("action.kibitzer.tip"), on(pane, GamePane::addKibitzer))
+                .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
+                        on(pane, GamePane::toggleKibitzers))
+                .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), on(pane, g -> manageEngines()));
+        analysis.group(t("group.game"))
+                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), on(pane, GamePane::annotateGame));
+        return analysis;
+    }
+
+    /**
+     * The ribbon of a game in a window of its own: what is done to the game itself - the game,
+     * its comments and the engines. What is about databases stays in the main window.
+     */
+    Ribbon gameRibbon(GamePane pane) {
+        String key = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "⌘" : "Ctrl+";
+        Ribbon ribbon = new Ribbon();
+        Ribbon.Tab game = ribbon.tab(t("group.game"));
+        game.group(t("group.game"))
+                .menuButton(t("action.game.new"), Ribbon.Glyph.GAME_NEW, t("action.game.new.tip", key), () -> {
+                    choose(pane);
+                    return newGameMenu();
+                })
+                .button(t("action.save"), Ribbon.Glyph.SAVE, t("action.save.tip", key), on(pane, g -> saveGame(g)))
+                .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), on(pane, GamePane::editGameData));
+        game.group(t("group.clipboard"))
+                .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), on(pane, GamePane::copyBoardGame));
+        game.group(t("group.board"))
+                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), on(pane, GamePane::flipBoard));
+        game.group(t("group.engine"))
+                .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
+                        on(pane, GamePane::toggleKibitzers));
+        annotateTab(ribbon, pane);
+        analysisTab(ribbon, pane, key);
+        return ribbon;
     }
 
     private Ribbon createRibbon() {
@@ -502,47 +1054,19 @@ public final class MainView extends JPanel {
         home.group(t("group.game"))
                 .menuButton(t("action.game.new"), Ribbon.Glyph.GAME_NEW, t("action.game.new.tip", key), this::newGameMenu)
                 .button(t("action.save"), Ribbon.Glyph.SAVE, t("action.save.tip", key), this::saveGame)
-                .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), this::editGameData)
+                .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), () -> game().editGameData())
                 .button(t("action.delete"), Ribbon.Glyph.DELETE, t("action.delete.tip"), this::deleteGame);
         home.group(t("group.search"))
                 .button(t("action.find"), Ribbon.Glyph.FILTER, t("action.find.tip", key), this::searchGames)
                 .button(t("action.position"), Ribbon.Glyph.SEARCH, t("action.position.tip", key), this::searchPosition);
         home.group(t("group.board"))
-                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), this::flipBoard);
+                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), () -> game().flipBoard());
         // the engine at hand where most of the work is done; all that is done with engines is on the Analysis tab
         home.group(t("group.engine"))
                 .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
-                        this::toggleKibitzers);
-        Ribbon.Tab annotate = ribbon.tab(t("ribbon.annotate"));
-        annotate.group(t("group.text"))
-                .button(t("action.comment"), Ribbon.Glyph.COMMENT, t("action.comment.tip", key), () -> editComment(current))
-                .button(t("action.diagram"), Ribbon.Glyph.DIAGRAM, t("action.diagram.tip"), () -> toggleDiagram(current))
-                .button(t("action.uncomment"), Ribbon.Glyph.UNCOMMENT, t("action.uncomment.tip"), this::removeComments);
-        Ribbon.Group symbols = annotate.group(t("group.symbol"));
-        for (int nag = 1; nag < GLYPHS.length; nag++) {
-            int n = nag;
-            symbols.button(t("symbol." + nag + ".label"), GLYPHS[nag],
-                    t("symbol.tip", t("symbol." + nag + ".meaning"), GLYPHS[nag]), () -> setSymbol(current, n));
-        }
-        symbols.button(t("symbol.none"), "\u2013", t("symbol.none.tip"), () -> setSymbol(current, 0));
-        // the symbols for the position share one button: eight more would not fit into a window of ordinary width
-        symbols.menuButton(t("action.evaluation"), "\u00b1", t("action.evaluation.tip"), () -> {
-            JPopupMenu menu = new JPopupMenu();
-            evaluationItems(current).forEach(menu::add);
-            return menu;
-        });
-        annotate.group(t("group.variation"))
-                .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), () -> promote(current))
-                .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), () -> deleteMove(current));
-        Ribbon.Tab analysis = ribbon.tab(t("ribbon.analysis"));
-        analysis.group(t("group.engine"))
-                .button(t("action.kibitzer"), Ribbon.Glyph.ENGINE, t("action.kibitzer.tip"), this::addKibitzer)
-                .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
-                        this::toggleKibitzers)
-                .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), this::manageEngines);
-        analysis.group(t("group.game"))
-                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), this::annotateGame);
-        analysis.group(t("group.player"))
+                        () -> game().toggleKibitzers());
+        annotateTab(ribbon, null);
+        analysisTab(ribbon, null, key).group(t("group.player"))
                 .button(t("action.profile"), Ribbon.Glyph.PROFILE, t("action.profile.tip"), this::playerProfile);
         Ribbon.Tab maintenance = ribbon.tab(t("ribbon.maintenance"));
         maintenance.group(t("group.database"))
@@ -569,281 +1093,15 @@ public final class MainView extends JPanel {
         return item;
     }
 
-    private JPopupMenu moveMenu(MoveNode node) {
-        JPopupMenu menu = new JPopupMenu();
-        menu.add(item(t("menu.comment"), () -> editComment(node)));
-        JMenu symbols = new JMenu(t("menu.symbol"));
-        for (int nag = 0; nag < GLYPHS.length; nag++) {
-            int n = nag;
-            String label = nag == 0 ? t("symbol.menuNone") : GLYPHS[nag] + "  " + t("symbol." + nag + ".meaning");
-            symbols.add(item(label, () -> setSymbol(node, n)));
-        }
-        menu.add(symbols);
-        JMenu evaluations = new JMenu(t("menu.evaluation"));
-        evaluationItems(node).forEach(evaluations::add);
-        menu.add(evaluations);
-        javax.swing.JCheckBoxMenuItem diagram = new javax.swing.JCheckBoxMenuItem(t("menu.diagram"), node.diagram());
-        diagram.addActionListener(e -> toggleDiagram(node));
-        menu.add(diagram);
-        menu.add(item(t("menu.copyGame"), this::copyBoardGame));
-        JMenuItem promote = item(t("menu.promote"), () -> promote(node));
-        promote.setEnabled(!tree.isMainLine(node));
-        menu.add(promote);
-        menu.addSeparator();
-        menu.add(item(t("menu.deleteMove"), () -> deleteMove(node)));
-        return menu;
-    }
-
-    // --- the game being edited ---
-
-    /** Shows the whole current game again: header, notation and board. */
-    private void showGame() {
-        Map<String, String> tags = tree.tags();
-        header.setText(player(tags, "White", "WhiteElo", t("header.white")) + "  \u2013  "
-                + player(tags, "Black", "BlackElo", t("header.black")) + "    " + tags.getOrDefault("Result", "*"));
-        StringBuilder d = new StringBuilder();
-        for (String tag : new String[] {"Event", "Site", "Round", "Date", "ECO"}) {
-            String v = tags.get(tag);
-            if (v != null && !v.isEmpty() && !v.equals("?") && !v.equals("????.??.??")) {
-                d.append(d.isEmpty() ? "" : "  ·  ")
-                        .append(tag.equals("Round") ? t("header.round", v) : tag.equals("Date") ? v.replace(".??", "") : v);
-            }
-        }
-        if (tree.isChess960()) {
-            int number = cz.technecium.openchessdb.db.chess.Chess960.numberOf(tree.root().board());
-            d.append(d.isEmpty() ? "" : "  ·  ").append(number < 0 ? t("header.chess960") : t("header.chess960.number", number));
-        }
-        details.setText(d.isEmpty() ? " " : d.toString());
-        notation.showGame(tree, current);
-        showPosition();
-        updateTitle();
-        if (undoButton != null) {
-            undoButton.setEnabled(!undone.isEmpty());
-            redoButton.setEnabled(!redone.isEmpty());
-        }
-    }
-
-    private static String player(Map<String, String> tags, String name, String elo, String unknown) {
-        String n = tags.getOrDefault(name, "?");
-        String e = tags.get(elo);
-        return (n.equals("?") ? unknown : n) + (e == null || e.isEmpty() ? "" : " (" + e + ")");
-    }
-
-    private void showPosition() {
-        board.setPosition(current.board(), current.fromSquare(), current.toSquare());
-        board.setMarks(current.marks());
-        kibitzers.setPosition(current.board());
-        openingTree.setPosition(current.board());
-        tablebase.setPosition(current.board());
-        offerTablebase(cz.technecium.openchessdb.source.Tablebase.covers(current.board().toFen()));
-        followBoard();
-    }
-
-    /**
-     * Puts the tab of the endgame tablebase among the tabs beside the board, or takes it away: it
-     * is there only for positions the tables know. Who was looking at it when it went gets the
-     * notation, and the tablebase again as soon as it is back.
-     */
-    private void offerTablebase(boolean offer) {
-        boolean there = gameTabs.indexOfComponent(tablebase) >= 0;
-        if (offer == there) {
-            return;
-        }
-        arrangingTabs = true;
-        try {
-            if (offer) {
-                gameTabs.addTab(t("tab.tablebase"), null, tablebase, t("tab.tablebase.tip"));
-                if (tablebaseWanted) {
-                    gameTabs.setSelectedComponent(tablebase);
-                }
-                tablebaseWanted = false;
-            } else {
-                tablebaseWanted = gameTabs.getSelectedComponent() == tablebase;
-                if (tablebaseWanted) {
-                    gameTabs.setSelectedIndex(0);
-                }
-                gameTabs.remove(tablebase);
-            }
-        } finally {
-            arrangingTabs = false;
-        }
-    }
-
-    OpeningTreePanel tablebase() {
-        return tablebase;
-    }
-
-    /** Whether the tab of the endgame tablebase is offered, and whether it is the one showing. */
-    boolean tablebaseOffered() {
-        return gameTabs.indexOfComponent(tablebase) >= 0;
-    }
-
-    boolean tablebaseShowing() {
-        return gameTabs.getSelectedComponent() == tablebase;
-    }
-
-    void showTablebase() {
-        gameTabs.setSelectedComponent(tablebase);
-    }
-
-    // --- the opening tree ---
-
-    OpeningTreePanel openingTree() {
-        return openingTree;
-    }
-
-    /** Shows the opening tree (true) or the notation in the tabs beside the board. */
-    void showOpeningTree(boolean tree) {
-        gameTabs.setSelectedComponent(tree ? openingTree : gameTabs.getComponentAt(0));
-    }
-
-    /** Plays a move picked in the opening tree, given in English notation, as if it was made on the board. */
-    private void playTreeMove(String san) {
-        int[] legal = new int[cz.technecium.openchessdb.db.chess.Board.MAX_MOVES];
-        int n = current.board().legalMoves(legal);
-        int move = cz.technecium.openchessdb.db.chess.San.parse(current.board(), san, legal, n);
-        if (move != -1) {
-            movePlayed(move);
-        }
-    }
-
-    /** True while master games picked in the opening tree are being downloaded. */
-    boolean fetchingMasterGames() {
-        return fetchingMasterGames > 0;
-    }
-
-    private int fetchingMasterGames;
-
-    /**
-     * Downloads the master games of the given names, one after another as Lichess wants it, and
-     * passes them on as one PGN text.
-     */
-    private void masterGames(List<String> ids, java.util.function.Consumer<String> then) {
-        if (fetchingMasterGames > 0) {
-            return; // one download at a time
-        }
-        fetchingMasterGames++;
-        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        status.setText(t("tree.fetching", ids.size()));
-        int[] fetched = new int[1];
-        new SwingWorker<String, Void>() {
-            @Override
-            protected String doInBackground() throws Exception {
-                StringBuilder pgn = new StringBuilder();
-                for (String id : ids) {
-                    if (fetched[0] > 0) {
-                        Thread.sleep(300); // not in a burst: the server limits how often it is asked
-                    }
-                    try {
-                        pgn.append(cz.technecium.openchessdb.source.OpeningExplorer.pgn(id, AboutDialog.version()).strip()).append("\n\n");
-                    } catch (cz.technecium.openchessdb.source.OpeningExplorer.BusyException e) {
-                        if (fetched[0] == 0) {
-                            throw e;
-                        }
-                        break; // what arrived is worth having
-                    }
-                    fetched[0]++;
-                }
-                return pgn.toString();
-            }
-
-            @Override
-            protected void done() {
-                fetchingMasterGames--;
-                setCursor(null);
-                try {
-                    then.accept(get());
-                    if (fetched[0] < ids.size()) {
-                        openingTree.pause();
-                        JOptionPane.showMessageDialog(window(), t("tree.partial", fetched[0], ids.size()),
-                                t("tab.tree"), JOptionPane.WARNING_MESSAGE);
-                    }
-                } catch (Exception e) {
-                    showStatus();
-                    Throwable cause = e.getCause() != null ? e.getCause() : e;
-                    if (cause instanceof cz.technecium.openchessdb.source.OpeningExplorer.BusyException) {
-                        openingTree.pause();
-                        JOptionPane.showMessageDialog(window(), t("tree.busy"), t("tab.tree"), JOptionPane.WARNING_MESSAGE);
-                    } else {
-                        error(t("error.masterGame"), cause);
-                    }
-                }
-            }
-        }.execute();
-    }
-
-    /** Downloads a master game picked in the opening tree and puts it into the editor, at the position of the tree. */
-    private void openMasterGame(String id) {
-        if (fetchingMasterGames > 0 || !confirmLeavingGame()) {
-            return; // one download at a time
-        }
-        fetchingMasterGames++;
-        String position = current.board().toFen();
-        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        new SwingWorker<Game, Void>() {
-            @Override
-            protected Game doInBackground() throws Exception {
-                String pgn = cz.technecium.openchessdb.source.OpeningExplorer.pgn(id, AboutDialog.version());
-                // the database library turns PGN into a game; a database of a moment does that here
-                Path dir = Files.createTempDirectory("openchessdb-game");
-                try (ChessDatabase db = ChessDatabase.create(dir.resolve("game." + ChessDatabase.FILE_EXTENSION))) {
-                    return db.game(db.addGame(pgn));
-                } finally {
-                    try (var files = Files.walk(dir)) {
-                        for (Path p : files.sorted(java.util.Comparator.reverseOrder()).toList()) {
-                            Files.deleteIfExists(p);
-                        }
-                    }
-                }
-            }
-
-            @Override
-            protected void done() {
-                fetchingMasterGames--;
-                setCursor(null);
-                Game game;
-                try {
-                    game = get();
-                } catch (Exception e) {
-                    Throwable cause = e.getCause() != null ? e.getCause() : e;
-                    if (cause instanceof cz.technecium.openchessdb.source.OpeningExplorer.BusyException) {
-                        openingTree.pause();
-                    }
-                    error(t("error.masterGame"), cause);
-                    return;
-                }
-                if (!confirmLeavingGame()) {
-                    return; // the game in the editor was changed while this one was on its way
-                }
-                loadingGame = true;
-                try {
-                    setGame(GameTree.of(game), -1, null);
-                    MoveNode at = tree.root();
-                    for (int ply = game.plyOfPosition(position); ply > 0 && at.next() != null; ply--) {
-                        at = at.next();
-                    }
-                    select(at);
-                } finally {
-                    loadingGame = false;
-                }
-                followBoard();
-                focusBoard();
-            }
-        }.execute();
-    }
-
-    /** While a game is being loaded the list does not follow the board: only the position it is opened at counts. */
-    private boolean loadingGame;
-
     /** Shows the games with the position on the board in the list of the chosen database, if the user asked for that. */
     private void followBoard() {
         DatabaseTab chosen = active();
         for (DatabaseTab tab : List.copyOf(open)) {
             // a list in a window of its own is to be seen all the time, one in a tab only when chosen
-            if ((tab != chosen && !tab.detached) || loadingGame || !tab.games.followsBoard()) {
+            if ((tab != chosen && !tab.detached) || game().loadingGame || !tab.games.followsBoard()) {
                 continue;
             }
-            String fen = current.board().toFen();
+            String fen = game().current.board().toFen();
             if (!samePosition(fen, tab.searchedPosition)) {
                 tab.searchedPosition = fen;
                 reloadList(tab);
@@ -863,151 +1121,184 @@ public final class MainView extends JPanel {
 
     /** What {@link #saveState} shows: the state of the game in the editor with respect to its database. */
     enum SaveState { NEW, NEVER_SAVED, UNSAVED_CHANGES, SAVED }
-
-    SaveState saveState() {
-        if (dirty) {
-            return gameId < 0 ? SaveState.NEVER_SAVED : SaveState.UNSAVED_CHANGES;
-        }
-        return gameId < 0 ? SaveState.NEW : SaveState.SAVED;
-    }
-
-    private java.awt.Color saveStateColour() {
-        return switch (saveState()) {
-            case NEVER_SAVED, UNSAVED_CHANGES -> Theme.warning();
-            case SAVED -> Theme.accent();
-            case NEW -> javax.swing.UIManager.getColor("Label.disabledForeground");
-        };
-    }
-
-    String saveStateText() {
-        return saveState.getText();
-    }
-
-    private void updateSaveState() {
-        String key = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
-        switch (saveState()) {
-            case NEW -> {
-                saveState.setText(t("state.new"));
-                saveState.setToolTipText(null);
-            }
-            case NEVER_SAVED -> {
-                saveState.setText(t("state.neverSaved"));
-                saveState.setToolTipText(t("state.unsaved.tip", key));
-            }
-            case UNSAVED_CHANGES -> {
-                saveState.setText(t("state.unsaved"));
-                saveState.setToolTipText(t("state.unsaved.tip", key));
-            }
-            case SAVED -> {
-                saveState.setText(t("state.saved", gameTab == null ? "" : gameTab.name(), gameId + 1));
-                saveState.setToolTipText(gameTab == null ? null : gameTab.path().toAbsolutePath().toString());
-            }
-        }
-        saveState.repaint();
-    }
-
     private void updateTitle() {
-        updateSaveState();
-        String game = gameId < 0 ? t("title.newGame") : t("title.game", gameId + 1);
-        DatabaseTab of = gameTab != null ? gameTab : active(); // a saved game names its own database
+        game().updateSaveState();
+        String game = game().gameId < 0 ? t("title.newGame") : t("title.game", game().gameId + 1);
+        DatabaseTab of = game().gameTab != null ? game().gameTab : active(); // a saved game names its own database
         titleListener.accept("OpenChessDB \u2013 " + (of == null ? t("title.noDatabase") : of.name()) + " \u2013 " + game
-                + (dirty ? " *" : ""));
+                + (game().dirty ? " *" : ""));
     }
 
-    void select(MoveNode node) {
-        current = node;
-        notation.setCurrent(node);
-        showPosition();
-    }
+    // --- the game that commands act on, for the window frame and for tests in this package ---
 
-    private void changed() {
-        undone.push(last);
-        if (undone.size() > 200) {
-            undone.removeLast();
-        }
-        redone.clear();
-        last = new Step(tree.copy(), ++steps);
-        dirty = true;
-        showGame();
-    }
-
-    /** Takes back the last change to the game: a move entered, a comment, a variation promoted or deleted, the game data. */
-    void undo() {
-        if (!undone.isEmpty()) {
-            redone.push(last);
-            last = undone.pop();
-            restore();
-        }
-    }
-
-    /** Makes the change again that was taken back last. */
-    void redo() {
-        if (!redone.isEmpty()) {
-            undone.push(last);
-            last = redone.pop();
-            restore();
-        }
-    }
-
-    /** Shows the game of the step that is the last now, at the move the game was at - as far as that move is in it. */
-    private void restore() {
-        List<Integer> path = new ArrayList<>();
-        for (MoveNode node = current; !node.isRoot(); node = node.parent()) {
-            path.add(0, node.move());
-        }
-        tree = last.game().copy(); // the step stays as it is, whatever is done to the game next
-        current = tree.root();
-        for (int move : path) {
-            MoveNode next = tree.childPlaying(current, move);
-            if (next == null) {
-                break;
+    /** Asks what to do with unsaved changes; false means "stay here". */
+    public boolean confirmLeavingGame() {
+        for (GamePane pane : List.copyOf(games)) {
+            if (pane.dirty) {
+                choose(pane); // the question is about the game the user sees
+                if (!pane.confirmLeavingGame()) {
+                    return false;
+                }
             }
-            current = next;
         }
-        dirty = last.number() != savedStep;
-        showGame();
+        return true;
     }
 
-    /** A move entered on the board: follow it if it is already in the game, otherwise add it. */
-    private void movePlayed(int move) {
-        boolean existed = tree.childPlaying(current, move) != null;
-        current = tree.play(current, move);
-        if (existed) {
-            select(current);
-        } else {
-            changed();
+    /** Asks about the unsaved changes of those games of a database that are open; false means "stay here". */
+    private boolean confirmLeavingGames(DatabaseTab of, int[] ids) {
+        for (GamePane pane : List.copyOf(games)) {
+            if (pane.gameTab == of && pane.dirty && java.util.Arrays.stream(ids).anyMatch(id -> id == pane.gameId)) {
+                choose(pane);
+                if (!pane.confirmLeavingGame()) {
+                    return false;
+                }
+            }
         }
+        return true;
     }
 
-    /**
-     * A line of a kibitzer that was clicked: its moves go into the game from the move on the board,
-     * as moves entered there would - on at the end of a line, as a variation elsewhere. The board
-     * stays where it is, so the kibitzer goes on with the same position.
-     */
-    private void addEngineLine(cz.technecium.openchessdb.db.chess.Board from, List<Integer> moves) {
-        if (!from.toFen().equals(current.board().toFen())) {
-            return; // a line of a position that was left meanwhile
+    /** Asks about the unsaved changes of the games of a database; false means "stay here". */
+    private boolean confirmLeavingGames(DatabaseTab of) {
+        for (GamePane pane : List.copyOf(games)) {
+            if (pane.gameTab == of && pane.dirty) {
+                choose(pane);
+                if (!pane.confirmLeavingGame()) {
+                    return false;
+                }
+            }
         }
-        boolean added = false;
-        MoveNode at = current;
-        for (int move : moves) {
-            added |= tree.childPlaying(at, move) == null;
-            at = tree.play(at, move);
-        }
-        if (added) {
-            changed();
-        }
+        return true;
     }
-
-    // --- for tests in this package ---
 
     BoardPanel board() {
-        return board;
+        return game().board;
     }
 
     GameTree tree() {
-        return tree;
+        return game().tree;
     }
+
+    NotationPane notation() {
+        return game().notation;
+    }
+
+    KibitzerArea kibitzers() {
+        return game().kibitzers;
+    }
+
+    OpeningTreePanel openingTree() {
+        return game().openingTree;
+    }
+
+    OpeningTreePanel tablebase() {
+        return game().tablebase;
+    }
+
+    MoveNode current() {
+        return game().current;
+    }
+
+    boolean isDirty() {
+        return game().dirty;
+    }
+
+    int gameId() {
+        return game().gameId;
+    }
+
+    String detailsText() {
+        return game().detailsText();
+    }
+
+    SaveState saveState() {
+        return game().saveState();
+    }
+
+    String saveStateText() {
+        return game().saveStateText();
+    }
+
+    boolean tablebaseOffered() {
+        return game().tablebaseOffered();
+    }
+
+    boolean tablebaseShowing() {
+        return game().tablebaseShowing();
+    }
+
+    void showTablebase() {
+        game().showTablebase();
+    }
+
+    void showOpeningTree(boolean tree) {
+        game().showOpeningTree(tree);
+    }
+
+    boolean fetchingMasterGames() {
+        return game().fetchingMasterGames();
+    }
+
+    void select(MoveNode node) {
+        game().select(node);
+    }
+
+    void goToStart() {
+        game().goToStart();
+    }
+
+    void goBack() {
+        game().goBack();
+    }
+
+    void goForward() {
+        game().goForward();
+    }
+
+    void goToEnd() {
+        game().goToEnd();
+    }
+
+    void undo() {
+        game().undo();
+    }
+
+    void redo() {
+        game().redo();
+    }
+
+    void flipBoard() {
+        game().flipBoard();
+    }
+
+    void startGame(GameTree game) {
+        game().startGame(game);
+    }
+
+    void setSymbol(MoveNode node, int nag) {
+        game().setSymbol(node, nag);
+    }
+
+    void setEvaluation(MoveNode node, int nag) {
+        game().setEvaluation(node, nag);
+    }
+
+    void promote(MoveNode node) {
+        game().promote(node);
+    }
+
+    void deleteMove(MoveNode node) {
+        game().deleteMove(node);
+    }
+
+    void removeComments(boolean variations) {
+        game().removeComments(variations);
+    }
+
+    void annotated(Annotator.Result result, boolean clear) {
+        game().annotated(result, clear);
+    }
+
+    // --- for tests in this package ---
 
     /** The game list of the database whose tab is chosen, or null without a database. */
     GameListPanel games() {
@@ -1172,112 +1463,19 @@ public final class MainView extends JPanel {
                 front = null;
                 activeChanged();
             }
+            // the ribbon and the keys of the main window are for the game of the tab in front there; the
+            // games in windows have ribbons of their own
+            // - but a list that follows the board stays as it is until the game moves: the click that
+            // brought the window to the front may be one on a row of that list
+            if (inFront() != null) {
+                choose(inFront(), false);
+            }
         }
     };
     private Window listenedTo;
 
-    NotationPane notation() {
-        return notation;
-    }
-
-    KibitzerArea kibitzers() {
-        return kibitzers;
-    }
-
-    // --- kibitzers ---
-
-    /** Opens one more kibitzer and starts it; asks which engine if several are set up, and for one if none is. */
-    private void addKibitzer() {
-        List<EngineConfig> engines = EngineList.load();
-        if (engines.isEmpty()) {
-            JOptionPane.showMessageDialog(window(), t("engines.none"), t("action.kibitzer"), JOptionPane.INFORMATION_MESSAGE);
-            EngineDialog.show(window());
-            engines = EngineList.load();
-            if (engines.isEmpty()) {
-                return;
-            }
-        }
-        EngineConfig engine = engines.get(0);
-        if (engines.size() > 1) {
-            // offer first an engine that is not running yet
-            List<String> open = kibitzers.kibitzers().stream().map(k -> k.config().name()).toList();
-            EngineConfig suggested = engines.stream().filter(e -> !open.contains(e.name())).findFirst().orElse(engine);
-            engine = (EngineConfig) JOptionPane.showInputDialog(window(), t("engines.choose"), t("action.kibitzer"),
-                    JOptionPane.PLAIN_MESSAGE, null, engines.toArray(), suggested);
-            if (engine == null) {
-                return;
-            }
-        }
-        kibitzers.add(engine).setRunning(true);
-    }
-
-    /** Starts all kibitzers, or stops them if any is running; without a kibitzer, opens one. */
-    private void toggleKibitzers() {
-        if (kibitzers.kibitzers().isEmpty()) {
-            addKibitzer();
-        } else {
-            kibitzers.setAllRunning(!kibitzers.anyRunning());
-        }
-    }
-
     private void manageEngines() {
         EngineDialog.show(window());
-    }
-
-    /** Gives the kibitzers the room they want, up to half of the height they share with the notation. */
-    private void fitKibitzers() {
-        int height = analysis.getHeight();
-        if (height > 0) {
-            int wanted = Math.min(kibitzers.wantedHeight(), height / 2);
-            analysis.setDividerLocation(height - wanted - analysis.getDividerSize());
-        }
-        kibitzers.setPreferredSize(new Dimension(560, kibitzers.wantedHeight()));
-    }
-
-    /** The line under the players: event, site, round, date, opening, variant; for tests. */
-    String detailsText() {
-        return details.getText();
-    }
-
-    MoveNode current() {
-        return current;
-    }
-
-    boolean isDirty() {
-        return dirty;
-    }
-
-    int gameId() {
-        return gameId;
-    }
-
-    /** Turns the board around: Black's side at the bottom, or White's again. */
-    void flipBoard() {
-        board.setFlipped(!board.isFlipped());
-    }
-
-    void goToStart() {
-        select(tree.root());
-    }
-
-    void goBack() {
-        if (!current.isRoot()) {
-            select(current.parent());
-        }
-    }
-
-    void goForward() {
-        if (current.next() != null) {
-            select(current.next());
-        }
-    }
-
-    void goToEnd() {
-        MoveNode n = current;
-        while (n.next() != null) {
-            n = n.next();
-        }
-        select(n);
     }
 
     /** Opens the game listed below the one on the board. */
@@ -1295,14 +1493,26 @@ public final class MainView extends JPanel {
         if (tab == null) {
             return;
         }
-        int id = tab.games.neighbour(gameTab == tab ? gameId : -1, step);
+        int id = tab.games.neighbour(game().gameTab == tab ? game().gameId : -1, step);
+        // a game that is open in another tab is passed over: the keys go through the list in the tab they are pressed in
+        while (id >= 0 && paneHolding(tab, id) != null && paneHolding(tab, id) != game()) {
+            id = tab.games.neighbour(id, step);
+        }
         if (id < 0) {
             return;
         }
         openGame(id);
-        if (gameTab == tab && gameId == id) { // not if the user chose to stay with an unsaved game
+        if (game().gameTab == tab && game().gameId == id) { // not if the user chose to stay with an unsaved game
             tab.games.select(id);
         }
+    }
+
+    /** What the New game button offers: the kinds of a new game in place of the one on the board, and a new game beside it. */
+    private JPopupMenu newGameMenu() {
+        JPopupMenu menu = game().newGameMenu();
+        menu.addSeparator();
+        menu.add(item(t("menu.newGame.tab"), this::newGameTab));
+        return menu;
     }
 
     private void openSelectedGame() {
@@ -1310,187 +1520,6 @@ public final class MainView extends JPanel {
         int id = tab == null ? -1 : tab.games.selectedGame();
         if (id >= 0) {
             openGame(id);
-        }
-    }
-
-    /** Switches to the alternative listed before the current move (towards the main move). */
-    void previousVariation() {
-        switchVariation(-1);
-    }
-
-    /** Switches to the next alternative to the current move, i.e. into the next variation. */
-    void nextVariation() {
-        switchVariation(1);
-    }
-
-    private void switchVariation(int step) {
-        if (current.isRoot()) {
-            return;
-        }
-        List<MoveNode> alternatives = current.parent().children();
-        int i = alternatives.indexOf(current) + step;
-        if (i >= 0 && i < alternatives.size()) {
-            select(alternatives.get(i));
-        }
-    }
-
-    /** Asks, and then takes all comments and symbols out of the game - and the variations, if the user says so. */
-    private void removeComments() {
-        javax.swing.JCheckBox variations = new javax.swing.JCheckBox(t("uncomment.variations"));
-        if (JOptionPane.showConfirmDialog(window(), new Object[] {t("uncomment.ask"), variations}, t("action.uncomment"),
-                JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.OK_OPTION) {
-            removeComments(variations.isSelected());
-        }
-    }
-
-    void removeComments(boolean variations) {
-        if (variations) {
-            while (!tree.isMainLine(current)) {
-                current = current.parent();
-            }
-            tree.strip();
-        } else {
-            tree.clearComments();
-        }
-        changed();
-    }
-
-    // --- comments by an engine ---
-
-    /** Asks which engine is to comment the game and how, has it look at every move, and writes its notes into the game. */
-    private void annotateGame() {
-        if (tree.root().next() == null) {
-            JOptionPane.showMessageDialog(window(), t("annotate.noMoves"), t("action.annotate"), JOptionPane.INFORMATION_MESSAGE);
-            return;
-        }
-        List<EngineConfig> engines = EngineList.load();
-        if (engines.isEmpty()) {
-            JOptionPane.showMessageDialog(window(), t("engines.none"), t("action.annotate"), JOptionPane.INFORMATION_MESSAGE);
-            EngineDialog.show(window());
-            engines = EngineList.load();
-            if (engines.isEmpty()) {
-                return;
-            }
-        }
-        JComboBox<EngineConfig> engine = new JComboBox<>(engines.toArray(EngineConfig[]::new));
-        javax.swing.JSpinner seconds = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(annotationSeconds(), 0.1, 120.0, 0.5));
-        javax.swing.JCheckBox white = new javax.swing.JCheckBox(t("annotate.white"), true);
-        javax.swing.JCheckBox black = new javax.swing.JCheckBox(t("annotate.black"), true);
-        javax.swing.JCheckBox clear = new javax.swing.JCheckBox(t("annotate.clear"));
-        // what of the engine's findings goes into the game; remembered from the last time
-        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/technecium/openchessdb");
-        Annotator.Show usual = Annotator.Show.USUAL, last = usual;
-        try {
-            int lines = prefs.getInt("annotate.lines", usual.lines().ordinal());
-            last = new Annotator.Show(prefs.getBoolean("annotate.symbols", usual.symbols()), prefs.getBoolean("annotate.words", usual.words()),
-                    prefs.getBoolean("annotate.scores", usual.scores()),
-                    Annotator.Lines.values()[lines >= 0 && lines < Annotator.Lines.values().length ? lines : usual.lines().ordinal()]);
-        } catch (RuntimeException e) {
-            // as usual then
-        }
-        javax.swing.JCheckBox symbols = new javax.swing.JCheckBox(t("annotate.symbols"), last.symbols());
-        javax.swing.JCheckBox words = new javax.swing.JCheckBox(t("annotate.words"), last.words());
-        javax.swing.JCheckBox scores = new javax.swing.JCheckBox(t("annotate.scores"), last.scores());
-        JComboBox<String> lines = new JComboBox<>(new String[] {t("annotate.lines.none"), t("annotate.lines.mistakes"), t("annotate.lines.every")});
-        lines.setSelectedIndex(last.lines().ordinal());
-        JPanel variations = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
-        variations.add(new JLabel(t("annotate.lines")));
-        variations.add(lines);
-        JLabel write = new JLabel(t("annotate.show"));
-        int positions = Annotator.mainLine(tree).boards().size();
-        JLabel takes = new JLabel(" ");
-        Runnable estimate = () -> takes.setText(t("annotate.takes", Math.max(1, Math.round(positions * (Double) seconds.getValue() / 60))));
-        seconds.addChangeListener(e -> estimate.run());
-        estimate.run();
-        JPanel time = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
-        time.add(new JLabel(t("annotate.seconds")));
-        time.add(seconds);
-        JPanel which = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
-        which.add(new JLabel(t("annotate.engine")));
-        which.add(engine);
-        JPanel p = new JPanel();
-        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
-        for (javax.swing.JComponent c : new javax.swing.JComponent[] {which, time, takes, white, black, write, symbols, words, scores,
-                variations, clear}) {
-            c.setAlignmentX(Component.LEFT_ALIGNMENT);
-            p.add(c);
-            p.add(javax.swing.Box.createVerticalStrut(6));
-        }
-        if (JOptionPane.showConfirmDialog(window(), p, t("action.annotate"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                != JOptionPane.OK_OPTION || !(white.isSelected() || black.isSelected())) {
-            return;
-        }
-        EngineConfig config = (EngineConfig) engine.getSelectedItem();
-        double perMove = (Double) seconds.getValue();
-        Annotator.Show show = new Annotator.Show(symbols.isSelected(), words.isSelected(), scores.isSelected(),
-                Annotator.Lines.values()[lines.getSelectedIndex()]);
-        try {
-            prefs.putDouble("annotate.seconds", perMove);
-            prefs.putBoolean("annotate.symbols", show.symbols());
-            prefs.putBoolean("annotate.words", show.words());
-            prefs.putBoolean("annotate.scores", show.scores());
-            prefs.putInt("annotate.lines", show.lines().ordinal());
-        } catch (RuntimeException e) {
-            // asked again next time
-        }
-        Annotator.Line line = Annotator.mainLine(tree);
-
-        JDialog dialog = new JDialog(window(), t("action.annotate"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
-        JProgressBar bar = new JProgressBar(0, line.boards().size());
-        JLabel state = new JLabel(t("annotate.starting", config.name()));
-        JButton cancel = new JButton(t("annotate.cancel"));
-        JPanel content = new JPanel(new BorderLayout(0, 8));
-        content.setBorder(BorderFactory.createEmptyBorder(14, 16, 12, 16));
-        content.add(state, BorderLayout.NORTH);
-        content.add(bar, BorderLayout.CENTER);
-        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
-        buttons.add(cancel);
-        content.add(buttons, BorderLayout.SOUTH);
-        dialog.setContentPane(content);
-        dialog.setSize(420, 140);
-        dialog.setLocationRelativeTo(window());
-        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
-
-        Object[] outcome = new Object[1]; // the notes, or what went wrong; null if the user gave up
-        boolean[] cancelled = {false};
-        Thread worker = new Thread(() -> {
-            Object result;
-            try {
-                result = annotations(line, List.of(config.path()), config.threads(), config.hashMb(), Math.round(perMove * 1000),
-                        white.isSelected(), black.isSelected(), show, (done, of) -> SwingUtilities.invokeLater(() -> {
-                            bar.setValue(done);
-                            state.setText(t("annotate.progress", done, of));
-                        }));
-            } catch (InterruptedException e) {
-                result = null;
-            } catch (Throwable e) { // whatever it is, the dialog has to close
-                result = cancelled[0] ? null : e; // an engine stopped while starting says so with an error
-            }
-            Object found = result;
-            SwingUtilities.invokeLater(() -> {
-                outcome[0] = found;
-                dialog.dispose();
-            });
-        }, "annotator");
-        worker.setDaemon(true);
-        cancel.addActionListener(e -> {
-            cancelled[0] = true;
-            worker.interrupt();
-        });
-        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
-            @Override
-            public void windowClosing(java.awt.event.WindowEvent e) {
-                cancelled[0] = true;
-                worker.interrupt();
-            }
-        });
-        worker.start();
-        dialog.setVisible(true); // until the worker is done
-
-        if (outcome[0] instanceof Annotator.Result result) {
-            annotated(result, clear.isSelected());
-        } else if (outcome[0] instanceof Throwable e) {
-            error(t("annotate.failed"), e);
         }
     }
 
@@ -1597,10 +1626,16 @@ public final class MainView extends JPanel {
                 JOptionPane.WARNING_MESSAGE, null, choices, choices[1]) != 0) {
             return;
         }
-        if (tab == gameTab && !confirmLeavingGame()) {
+        if (!confirmLeavingGames(tab)) {
             return;
         }
-        int editorsGame = tab == gameTab ? gameId : -1;
+        // the games of the database that are open, each with the id it has there now
+        Map<GamePane, Integer> editorsGames = new java.util.LinkedHashMap<>();
+        for (GamePane pane : this.games) {
+            if (pane.gameTab == tab && pane.gameId >= 0) {
+                editorsGames.put(pane, pane.gameId);
+            }
+        }
         Path path = tab.path();
         java.awt.Point window = tab.detached && tab.window != null ? tab.window.getLocation() : null;
         compacting = true; // nothing may open the database meanwhile, see update()
@@ -1656,7 +1691,7 @@ public final class MainView extends JPanel {
                     error(t("error.compact"), e.getCause() != null ? e.getCause() : e);
                 }
                 try {
-                    compacted(path, compacted, editorsGame);
+                    compacted(path, compacted, editorsGames);
                 } finally {
                     compacting = false;
                 }
@@ -1677,16 +1712,26 @@ public final class MainView extends JPanel {
      * @param editorsGame the id the game in the editor had in the database before, -1 if it was not of this database
      */
     void compacted(Path path, ChessDatabase.Compacted compacted, int editorsGame) {
+        compacted(path, compacted, editorsGame < 0 ? Map.of() : Map.of(game(), editorsGame));
+    }
+
+    /** @param editorsGames the games of the database that were open, each with the id it had there before */
+    private void compacted(Path path, ChessDatabase.Compacted compacted, Map<GamePane, Integer> editorsGames) {
         openDatabase(path);
         DatabaseTab tab = active();
         if (tab == null || !tab.isAt(path)) {
             return; // it did not open: that was said already
         }
-        int id = editorsGame < 0 || compacted != null && editorsGame >= compacted.newIds().length ? -1
-                : compacted == null ? editorsGame : compacted.newIds()[editorsGame];
-        if (id >= 0) {
-            openGame(id);
-        }
+        GamePane front = game();
+        editorsGames.forEach((pane, editorsGame) -> {
+            int id = compacted != null && editorsGame >= compacted.newIds().length ? -1
+                    : compacted == null ? editorsGame : compacted.newIds()[editorsGame];
+            if (id >= 0 && games.contains(pane)) {
+                choose(pane);
+                openGame(id);
+            }
+        });
+        choose(front);
         if (compacted != null) {
             LOG.info("Compacted {}: {} deleted games removed, {} -> {} bytes", path, compacted.removed(), compacted.bytesBefore(), compacted.bytesAfter());
             status.setText(t("compact.done", compacted.removed(), compacted.bytesBefore() / 1048576.0, compacted.bytesAfter() / 1048576.0));
@@ -1863,7 +1908,7 @@ public final class MainView extends JPanel {
             } else if (choice == 1) {
                 int[] copies = found.duplicates();
                 // the game in the editor may be one of them: what was done to it since it was saved is not thrown away unasked
-                if (tab == gameTab && java.util.Arrays.stream(copies).anyMatch(id -> id == gameId) && !confirmLeavingGame()) {
+                if (!confirmLeavingGames(tab, copies)) {
                     return;
                 }
                 deleteGames(tab, copies);
@@ -1871,15 +1916,6 @@ public final class MainView extends JPanel {
         } catch (IOException | RuntimeException e) {
             error(t("error.gameDelete"), e);
             reloadList(tab);
-        }
-    }
-
-    private static double annotationSeconds() {
-        try {
-            double seconds = java.util.prefs.Preferences.userRoot().node("cz/technecium/openchessdb").getDouble("annotate.seconds", 1.0);
-            return seconds >= 0.1 && seconds <= 120 ? seconds : 1.0;
-        } catch (RuntimeException e) {
-            return 1.0;
         }
     }
 
@@ -1898,189 +1934,47 @@ public final class MainView extends JPanel {
         }
     }
 
-    /** Writes an engine's notes into the game in the editor. */
-    void annotated(Annotator.Result result, boolean clear) {
-        while (!tree.isMainLine(current)) {
-            current = current.parent(); // the variations may go, and the notes are about the main line
-        }
-        if (clear) {
-            tree.strip();
-        }
-        Annotator.apply(tree, result);
-        changed();
-        status.setText(t("annotate.done", result.notes().size()));
-    }
-
-    private void editComment(MoveNode node) {
-        JTextArea after = new JTextArea(node.commentText() == null ? "" : node.commentText(), 6, 44);
-        JTextArea before = new JTextArea(node.commentBefore() == null ? "" : node.commentBefore(), 3, 44);
-        for (JTextArea a : new JTextArea[] {after, before}) {
-            a.setLineWrap(true);
-            a.setWrapStyleWord(true);
-        }
-        JPanel p = new JPanel(new BorderLayout(0, 6));
-        String heading = node.isRoot() ? t("comment.afterStart")
-                : t("comment.after", node.moveNumber() + (node.white() ? ". " : "... ") + Texts.sanInLetters(node.san()));
-        JPanel top = new JPanel(new BorderLayout(0, 3));
-        top.add(new JLabel(heading), BorderLayout.NORTH);
-        top.add(new JScrollPane(after), BorderLayout.CENTER);
-        p.add(top, BorderLayout.CENTER);
-        if (!node.isRoot()) {
-            JPanel bottom = new JPanel(new BorderLayout(0, 3));
-            bottom.add(new JLabel(t("comment.before")), BorderLayout.NORTH);
-            bottom.add(new JScrollPane(before), BorderLayout.CENTER);
-            p.add(bottom, BorderLayout.SOUTH);
-        }
-        if (JOptionPane.showConfirmDialog(window(), p, t("comment.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                == JOptionPane.OK_OPTION) {
-            tree.setComments(node, node.isRoot() ? null : before.getText(), after.getText());
-            changed();
-        }
-    }
-
-    /** The symbols for a position that are on offer: equal, unclear, and an advantage of each side in three sizes. */
-    private static final int[] EVALUATIONS = {10, 13, 14, 15, 16, 17, 18, 19};
-
-    /** The symbols for the position after the move, as items of a menu; the last takes the symbol away. */
-    private List<JMenuItem> evaluationItems(MoveNode node) {
-        List<JMenuItem> items = new ArrayList<>();
-        for (int nag : EVALUATIONS) {
-            String meaning = switch (nag) {
-                case 10 -> t("evaluation.equal");
-                case 13 -> t("evaluation.unclear");
-                case 14 -> t("evaluation.whiteSlightly");
-                case 15 -> t("evaluation.blackSlightly");
-                case 16 -> t("evaluation.whiteBetter");
-                case 17 -> t("evaluation.blackBetter");
-                case 18 -> t("evaluation.whiteWinning");
-                default -> t("evaluation.blackWinning");
-            };
-            items.add(item(NotationPane.evaluation(nag) + "  " + meaning, () -> setEvaluation(node, nag)));
-        }
-        items.add(item(t("symbol.menuNone"), () -> setEvaluation(node, 0)));
-        return items;
-    }
-
-    /** Sets the symbol for the position after the move, as "±"; 0 takes it away. */
-    void setEvaluation(MoveNode node, int nag) {
-        if (!node.isRoot()) {
-            tree.setEvaluation(node, nag);
-            changed();
-        }
-    }
-
-    void setSymbol(MoveNode node, int nag) {
-        if (!node.isRoot()) {
-            tree.setSymbol(node, nag);
-            changed();
-        }
-    }
-
-    /** Asks for a diagram after the move when the game is printed, or - if one is asked for already - takes it back. */
-    void toggleDiagram(MoveNode node) {
-        tree.setDiagram(node, !node.diagram());
-        changed();
-    }
-
-    void promote(MoveNode node) {
-        if (!tree.isMainLine(node)) {
-            tree.promote(node);
-            changed();
-        }
-    }
-
-    void deleteMove(MoveNode node) {
-        if (node.isRoot()) {
-            return;
-        }
-        // stay where we are unless the current move is among the deleted ones
-        boolean currentDeleted = false;
-        for (MoveNode n = current; n != null; n = n.parent()) {
-            currentDeleted |= n == node;
-        }
-        MoveNode before = tree.delete(node);
-        if (currentDeleted) {
-            current = before;
-        }
-        changed();
-    }
-
-    private void editGameData() {
-        if (GameDataDialog.edit(window(), tree.tags())) {
-            changed();
-        }
-    }
-
-    private void newGame() {
-        startGame(GameTree.newGame());
-    }
-
-    /** Puts a new game into the editor, after asking about unsaved changes of the one that is there. */
-    void startGame(GameTree game) {
-        if (confirmLeavingGame()) {
-            setGame(game, -1, null);
-        }
-    }
-
-    /** What the New game button offers: a standard game, a Chess960 game or a game from any position. */
-    private JPopupMenu newGameMenu() {
-        JPopupMenu menu = new JPopupMenu();
-        menu.add(item(t("menu.newGame.standard"), this::newGame));
-        menu.add(item(t("menu.newGame.chess960"), () -> {
-            Integer number = Chess960Dialog.ask(window());
-            if (number != null) {
-                startGame(GameTree.newGame(cz.technecium.openchessdb.db.chess.Chess960.start(number), true));
-            }
-        }));
-        menu.add(item(t("menu.newGame.position"), () -> {
-            String fen = PositionSearchDialog.ask(window(), current.board(), t("newGame.start"), t("newGame.position.title"));
-            if (fen != null) {
-                startGame(GameTree.newGame(cz.technecium.openchessdb.db.chess.Board.fromFen(fen), false));
-            }
-        }));
-        return menu;
-    }
-
-    private void setGame(GameTree newTree, int id, DatabaseTab from) {
-        tablebaseWanted = false; // that was about the game that is left
-        gameTab = from;
-        tree = newTree;
-        current = tree.root();
-        gameId = id;
-        dirty = false;
-        undone.clear();
-        redone.clear();
-        last = new Step(tree.copy(), ++steps);
-        savedStep = last.number();
-        showGame();
-    }
-
     /** Loads a game of the database whose tab is chosen into the editor (after asking about unsaved changes). */
     public void openGame(int id) {
         DatabaseTab tab = active();
-        if (tab == null || !confirmLeavingGame()) {
+        if (tab == null) {
+            return;
+        }
+        GamePane there = paneHolding(tab, id);
+        if (there != null && there != game()) {
+            show(there); // it is open already: one game is not edited in two places
+            return;
+        }
+        if (!game().confirmLeavingGame()) {
             return;
         }
         try {
-            Game game = tab.db.game(id);
-            loadingGame = true;
-            try {
-                setGame(GameTree.of(game), id, tab);
-                if (tab.searchedPosition != null) {
-                    // opened from a position search: go straight to that position
-                    MoveNode at = tree.root();
-                    for (int ply = game.plyOfPosition(tab.searchedPosition); ply > 0 && at.next() != null; ply--) {
-                        at = at.next();
-                    }
-                    select(at);
-                }
-            } finally {
-                loadingGame = false;
-            }
+            load(game(), tab, id);
             followBoard();
+            if (game().window != null) {
+                game().window.toFront(); // the game went into a window of its own: that is where to look
+            }
             focusBoard();
         } catch (IOException | RuntimeException e) {
             error(t("error.gameOpen"), e);
+        }
+    }
+
+    /** Reads a game of a database into a game pane; a game from a position search is shown at that position. */
+    private void load(GamePane pane, DatabaseTab tab, int id) throws IOException {
+        Game game = tab.db.game(id);
+        pane.loadingGame = true;
+        try {
+            pane.setGame(GameTree.of(game), id, tab);
+            if (tab.searchedPosition != null) {
+                MoveNode at = pane.tree.root();
+                for (int ply = game.plyOfPosition(tab.searchedPosition); ply > 0 && at.next() != null; ply--) {
+                    at = at.next();
+                }
+                pane.select(at);
+            }
+        } finally {
+            pane.loadingGame = false;
         }
     }
 
@@ -2089,21 +1983,23 @@ public final class MainView extends JPanel {
      * the database whose tab is chosen. Returns false if it was not saved.
      */
     boolean saveGame() {
-        DatabaseTab target = gameId >= 0 ? gameTab : active();
+        return saveGame(game());
+    }
+
+    private boolean saveGame(GamePane pane) {
+        DatabaseTab target = pane.gameId >= 0 ? pane.gameTab : active();
         if (target == null) {
             JOptionPane.showMessageDialog(window(), t("needDatabase"),
                     t("save.title"), JOptionPane.INFORMATION_MESSAGE);
             return false;
         }
         try {
-            String pgn = tree.toPgn();
+            String pgn = pane.tree.toPgn();
             // a deleted game opened from a list of the deleted stays deleted: what is saved is a game of its own
-            gameId = gameId < 0 || target.db.isDeleted(gameId) ? target.db.addGame(pgn) : target.db.replaceGame(gameId, pgn);
-            gameTab = target;
-            dirty = false;
-            savedStep = last.number();
+            int id = pane.gameId < 0 || target.db.isDeleted(pane.gameId) ? target.db.addGame(pgn) : target.db.replaceGame(pane.gameId, pgn);
+            pane.saved(target, id);
             reloadList(target);
-            updateTitle();
+            pane.updateTitle();
             return true;
         } catch (InvalidGameException | IOException | RuntimeException e) {
             error(t("error.gameSave"), e);
@@ -2118,8 +2014,8 @@ public final class MainView extends JPanel {
     private void deleteGame() {
         DatabaseTab tab = active();
         int[] selected = tab == null ? new int[0] : tab.games.selectedGames();
-        DatabaseTab from = selected.length > 0 ? tab : gameTab;
-        int[] ids = selected.length > 0 ? selected : gameId >= 0 ? new int[] {gameId} : new int[0];
+        DatabaseTab from = selected.length > 0 ? tab : game().gameTab;
+        int[] ids = selected.length > 0 ? selected : game().gameId >= 0 ? new int[] {game().gameId} : new int[0];
         if (from == null || ids.length == 0) {
             JOptionPane.showMessageDialog(window(), t("delete.nothing"), t("delete.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
@@ -2128,6 +2024,9 @@ public final class MainView extends JPanel {
         if (JOptionPane.showConfirmDialog(window(), question, t("delete.title"),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE) != JOptionPane.OK_OPTION) {
             return;
+        }
+        if (!confirmLeavingGames(from, ids)) {
+            return; // one of them is open with changes that the user does not want to lose
         }
         try {
             deleteGames(from, ids);
@@ -2139,30 +2038,15 @@ public final class MainView extends JPanel {
 
     /** Deletes the games from the tab's database; if the game in the editor is among them, the editor starts a new one. */
     void deleteGames(DatabaseTab from, int[] ids) throws IOException {
-        boolean editorsGame = false;
-        for (int id : ids) {
-            editorsGame |= from == gameTab && id == gameId;
-        }
         from.db.deleteGames(ids);
         LOG.info("Deleted {} games from {}", ids.length, from.path());
-        if (editorsGame) {
-            setGame(GameTree.newGame(), -1, null);
+        for (GamePane pane : games) {
+            if (pane.gameTab == from && java.util.Arrays.stream(ids).anyMatch(id -> id == pane.gameId)) {
+                pane.setGame(GameTree.newGame(), -1, null);
+            }
         }
         reloadList(from);
         status.setText(t("delete.done", ids.length));
-    }
-
-    /** Asks what to do with unsaved changes; false means "stay here". */
-    public boolean confirmLeavingGame() {
-        if (!dirty) {
-            return true;
-        }
-        int answer = JOptionPane.showConfirmDialog(window(), t("unsaved"), "OpenChessDB",
-                JOptionPane.YES_NO_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (answer == JOptionPane.YES_OPTION) {
-            return saveGame();
-        }
-        return answer == JOptionPane.NO_OPTION;
     }
 
     // --- the database ---
@@ -2627,6 +2511,8 @@ public final class MainView extends JPanel {
             reloadList(tab);
         });
         tab.games.onOpen(this::openGame);
+        tab.games.onOpenInTab(this::openGameInTab);
+        tab.games.onMultiboard(this::openMultiboard);
         tab.games.onCopy(this::copyGames);
         tab.games.onPaste(this::pasteGames);
         tab.games.copyTargets(() -> {
@@ -2680,8 +2566,8 @@ public final class MainView extends JPanel {
     }
 
     /** The directory of the database the game in the editor is stored in, or null for a game never saved. */
-    public Path gameDatabasePath() {
-        return gameTab == null ? null : gameTab.path();
+    Path gameDatabasePath() {
+        return game().gameTab == null ? null : game().gameTab.path();
     }
 
     void closeActiveDatabase() {
@@ -2693,7 +2579,7 @@ public final class MainView extends JPanel {
 
     /** Closes one database on the user's request: asks first if the game in the editor would go with it. */
     private void closeDatabase(DatabaseTab tab) {
-        if (tab == gameTab && !confirmLeavingGame()) {
+        if (!confirmLeavingGames(tab)) {
             return;
         }
         close(tab);
@@ -2704,8 +2590,10 @@ public final class MainView extends JPanel {
         if (index < 0) {
             return;
         }
-        if (tab == gameTab) {
-            setGame(GameTree.newGame(), -1, null); // its game cannot be saved back any more
+        for (GamePane pane : games) {
+            if (pane.gameTab == tab) {
+                pane.setGame(GameTree.newGame(), -1, null); // its game cannot be saved back any more
+            }
         }
         open.remove(index);
         Running running = downloads.remove(tab.db); // at once: the database is no longer one to download into
@@ -2729,7 +2617,15 @@ public final class MainView extends JPanel {
 
     /** Stops what runs in the background (the engine); call when the application ends. */
     public void shutdown() {
-        kibitzers.shutdown();
+        multiboards().forEach(MultiBoard::shutdown);
+        for (GamePane pane : games) {
+            pane.shutdown();
+            if (pane.window != null) {
+                pane.window.setContentPane(new JPanel()); // the window of a game ends with the view it belongs to
+                pane.window.dispose();
+                pane.window = null;
+            }
+        }
     }
 
     /** Closes all open databases, without asking about the game in the editor. */
@@ -2755,9 +2651,9 @@ public final class MainView extends JPanel {
         languageListener = listener;
     }
 
-    /** The id of the game in the editor, or -1 if it is not in the database. */
-    public int openGameId() {
-        return gameId;
+    /** The id of the game that commands act on, or -1 if it is not in a database; for tests. */
+    int openGameId() {
+        return game().gameId;
     }
 
     /** Switches between the light and the dark look; nothing else changes, the game and the kibitzers stay. */
@@ -2883,20 +2779,24 @@ public final class MainView extends JPanel {
             SwingUtilities.updateComponentTreeUI(tab.games); // also the lists of the tabs that are not showing
             SwingUtilities.updateComponentTreeUI(tab.games.menu()); // and their menus, which are part of no window
         }
-        SwingUtilities.updateComponentTreeUI(openingTree.gameMenu());
-        if (gameTabs.getSelectedComponent() != openingTree) {
-            SwingUtilities.updateComponentTreeUI(openingTree); // the tab that is not showing
+        for (GamePane pane : games) {
+            if (pane.getParent() == null) {
+                SwingUtilities.updateComponentTreeUI(pane);
+            }
+            pane.themeChanged();
         }
-        notation.themeChanged();
-        notation.showGame(tree, current);
+        multiboards().forEach(MultiBoard::frame); // the frame of the game with the focus has the colour of the theme
         repaint();
     }
 
     /** Figurines in place of the letters of the pieces, or back: in the notation, the opening tree, the kibitzers' lines and on paper. */
     void toggleFigurines() {
         Texts.saveFigurines(!Texts.figurines());
-        notation.showGame(tree, current);
-        kibitzers.rewrite();
+        for (GamePane pane : games) {
+            pane.notation.showGame(pane.tree, pane.current);
+            pane.kibitzers.rewrite();
+            pane.repaint();
+        }
         repaint();
     }
 
@@ -2950,7 +2850,7 @@ public final class MainView extends JPanel {
                     t("search.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        String fen = PositionSearchDialog.ask(window(), current.board());
+        String fen = PositionSearchDialog.ask(window(), game().current.board());
         if (fen != null) {
             searchPosition(fen);
         }
@@ -2963,7 +2863,7 @@ public final class MainView extends JPanel {
             JOptionPane.showMessageDialog(window(), t("needDatabase"), t("find.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        GameSearch search = GameSearchDialog.ask(window(), tab.search.withPosition(tab.searchedPosition), current.board());
+        GameSearch search = GameSearchDialog.ask(window(), tab.search.withPosition(tab.searchedPosition), game().current.board());
         if (search != null) {
             searchGames(search);
         }
@@ -3051,12 +2951,7 @@ public final class MainView extends JPanel {
 
     /** Puts the game on the board on the clipboard as PGN, with all that was done to it since it was saved. */
     void copyBoardGame() {
-        try {
-            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(tree.toPgn()), null);
-            status.setText(t("copy.done.game"));
-        } catch (RuntimeException e) {
-            error(t("error.copy"), e);
-        }
+        game().copyBoardGame();
     }
 
     private void copyGames() {
@@ -3110,7 +3005,7 @@ public final class MainView extends JPanel {
         DatabaseTab tab = active();
         int[] ids = tab == null ? new int[0] : tab.games.selectedGames();
         if (ids.length == 0) {
-            return tree.toPgn();
+            return game().tree.toPgn();
         }
         StringBuilder sb = new StringBuilder();
         for (int id : ids) {
@@ -3259,7 +3154,7 @@ public final class MainView extends JPanel {
         DatabaseTab tab = active();
         int[] ids = tab == null ? new int[0] : gamesToExport(tab);
         boolean selection = tab != null && tab.games.selectedGames().length > 0;
-        PrintDialog.show(window(), tree, tab == null ? null : tab.db, ids, selection, fromList && ids.length > 0);
+        PrintDialog.show(window(), game().tree, tab == null ? null : tab.db, ids, selection, fromList && ids.length > 0);
     }
 
     /** The games an export takes: those selected in the tab's list, or - without a selection - all that are listed. */
@@ -3469,13 +3364,20 @@ public final class MainView extends JPanel {
     }
 
     private Window window() {
+        if (chosen != null && chosen.window != null && chosen.window.isActive()) {
+            return chosen.window; // a question asked from a game in a window of its own belongs to that window
+        }
         // a question asked from a game list in a window of its own belongs to that window
         return front != null && front.window != null && front.window.isActive() ? front.window : SwingUtilities.getWindowAncestor(this);
     }
 
     private void error(String what, Throwable e) {
+        error(window(), what, e);
+    }
+
+    private void error(Window over, String what, Throwable e) {
         LOG.error("{}", what, e); // the user sees only the message; the log keeps where it came from
         String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-        JOptionPane.showMessageDialog(window(), what + ":\n" + message, "OpenChessDB", JOptionPane.ERROR_MESSAGE);
+        JOptionPane.showMessageDialog(over, what + ":\n" + message, "OpenChessDB", JOptionPane.ERROR_MESSAGE);
     }
 }
