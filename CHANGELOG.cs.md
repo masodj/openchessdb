@@ -2,6 +2,26 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.8.0 – 2026-12-14
+
+- **Nulové tahy**: partie může mít tah, ve kterém strana vynechá, psaný `--`. Takové tahy jsou
+  v partiích s výhodou (bílý táhne dvakrát), zastupují tahy, které v zápisu chybějí, a v
+  komentářích ukazují hrozbu. Dosud u nich linie končila – v Mega Database 2027 to zkrátilo
+  2 123 partií, víc než polovinu z nich v hlavní linii – a partie z PGN s nulovým tahem v hlavní
+  linii se neimportovala vůbec. Nově se čtou z PGN i z databází ChessBase, ukládají, zobrazují,
+  tisknou a zapisují do PGN, v hlavní linii i ve variantách; pozici po nulovém tahu najde
+  hledání pozic. *Nulový tah* na kartě *Komentování* (Ctrl+U) ho zadá. Vynechat nemůže jen
+  strana v šachu. Automatický komentář nulový tah nehodnotí.
+  Dříve importované partie je potřeba importovat znovu, aby se jim chybějící tahy vrátily.
+  Databáze s nulovými tahy není pro starší verze OpenChessDB: takovou partii ohlásí jako
+  poškozenou a index pozic databáze, která nějakou má, nesestaví.
+- Pro ty, kdo používají `openchessdb-core`: nové jsou `GameMove.isNull()`, `Move.NULL`,
+  `San.NULL`, `Board.canPass()` a `GameCodec.NULL_MOVE`. U nulového tahu jsou `GameMove.from()`
+  a `to()` null a `San.parse()` pro „--“ vrací `Move.NULL` místo -1. Zase zmizelo, protože už
+  není co počítat, to, co 1.7.1 přidala pro linie zkrácené u nulového tahu:
+  `ImportResult.nullMoves()` (i v konstruktoru záznamu), `ImportResult.NOTE_TAG` a `NULL_MOVE`,
+  `CbhDatabase.Progress.withNullMoves()` a `GameCodec.Prepared.cutAtNullMove()`.
+
 ## 1.7.1 – 2026-12-14
 
 - **Okno je tam, kde bylo**: program si pamatuje polohu a velikost hlavního okna i to, zda bylo

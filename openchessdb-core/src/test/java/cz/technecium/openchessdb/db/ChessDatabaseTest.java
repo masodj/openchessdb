@@ -474,7 +474,7 @@ class ChessDatabaseTest {
             3. Bb5 ?! a6 {final} 1-0
             """;
     private static final String ANNOTATED_MOVETEXT = "{Game intro} 1. e4! {best by test} 1... e5 "
-            + "(1... c5 {Sicilian} 2. Nf3 (2. c3!? d5) 2... d6 {main}) (1... e6 2. d4) "
+            + "(1... c5 {Sicilian} 2. Nf3 (2. c3!? d5) 2... d6 {main}) (1... e6 2. d4 -- 3. Nc3) "
             + "{back to the game} 2. Nf3 $14 Nc6 {line comment} 3. Bb5?! a6 {final} 1-0";
 
     private static String movetext(Game g) {
@@ -485,12 +485,11 @@ class ChessDatabaseTest {
     @Test
     void theImportNamesTheGamesWithALineCutShort() throws Exception {
         try (ChessDatabase db = ChessDatabase.create(tmp.resolve("cut.tby"))) {
-            // a move that cannot be played, in a game that begins at move 30 with Black to move; the note is not kept as a tag
+            // a move that cannot be played, in a game that begins at move 30 with Black to move
             ImportResult r = db.importPgn(new java.io.StringReader("""
                     [White "Tal, Mihail"]
                     [Black "?"]
                     [FEN "4k3/8/8/8/8/8/4P3/4K3 b - - 0 30"]
-                    [OpenChessDBImportNote "not from a reader"]
 
                     30... Kd7 31. e4 (31. Kd2 Kd6 (31... Qh4 32. e3)) 31... Kd6 *
 
@@ -501,15 +500,12 @@ class ChessDatabaseTest {
                     """), null);
             assertEquals(2, r.imported());
             assertEquals(1, r.gamesWithTruncatedVariations());
-            assertEquals(0, r.nullMoves());
-            assertEquals(List.of("game 1: Tal, Mihail \u2013 ?: not from a reader; variation cut at the illegal move 31... Qh4"), r.cutGames(),
-                    "what the reader of another format says goes first");
-            assertFalse(db.game(0).pgn().contains("OpenChessDBImportNote"));
+            assertEquals(List.of("game 1: Tal, Mihail \u2013 ?: variation cut at the illegal move 31... Qh4"), r.cutGames());
             r = db.importPgn(new java.io.StringReader("[White \"X\"]\n[FEN \"4k3/8/8/8/8/8/4P3/4K3 b - - 0 30\"]\n\n"
                     + "30... Kd7 31. e4 (31. Kd2 Kd6 (31... Qh4 32. e3)) 31... Kd6 *\n"), null);
             assertEquals(List.of("game 3: X \u2013 ?: variation cut at the illegal move 31... Qh4"), r.cutGames());
 
-            // a null move after the first cut is counted too, and so is one in another spelling
+            // a null move is a move, however it is spelt: no line is cut at it
             r = db.importPgn(new java.io.StringReader("""
                     [White "Y"]
 
@@ -519,10 +515,44 @@ class ChessDatabaseTest {
 
                     1. e4 e5 2. Nf3 (2. 0000 Nc6 3. d4) (2. Nc3 null 3. d4) 2... Nc6 *
                     """), null);
-            assertEquals(2, r.gamesWithTruncatedVariations());
-            assertEquals(2, r.nullMoves());
-            assertEquals(List.of("game 4: Y \u2013 ?: variation cut at the illegal move 1... Qh4",
-                    "game 5: Z \u2013 ?: variation cut at a null move, 2."), r.cutGames());
+            assertEquals(1, r.gamesWithTruncatedVariations());
+            assertEquals(List.of("game 4: Y \u2013 ?: variation cut at the illegal move 1... Qh4"), r.cutGames());
+            assertTrue(db.game(3).pgn().contains("2. Nf3 (2. -- Nc6) *"), db.game(3).pgn());
+            assertTrue(db.game(4).pgn().contains("2. Nf3 (2. -- Nc6 3. d4) (2. Nc3 -- 3. d4) 2... Nc6 *"), db.game(4).pgn());
+
+            // except that of a side in check, which cannot pass: in a variation the line ends there, in the main line the game is refused
+            r = db.importPgn(new java.io.StringReader("""
+                    [White "Checked"]
+
+                    1. e4 f5 2. Qh5+ (2. d4 e6 3. Qh5+ -- 4. d5) 2... g6 *
+
+                    [White "Refused"]
+
+                    1. e4 f5 2. Qh5+ -- 3. Qxe8 *
+                    """), null);
+            assertEquals(1, r.imported());
+            assertEquals(1, r.rejected());
+            assertEquals(List.of("game 6: Checked \u2013 ?: variation cut at the illegal move 3... --"), r.cutGames());
+            assertTrue(db.game(5).pgn().contains("2. Qh5+ (2. d4 e6 3. Qh5+) 2... g6 *"), db.game(5).pgn());
+        }
+    }
+
+    @Test
+    void aNullMoveTakesASymbolAndStrayWordsAreNoGames() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            int id = db.addGame("1. e4 --? 2. d4 (2. Nf3 0000!? 3. d4 null $14) 2... e5 (2... pass!) *");
+            String pgn = db.game(id).pgn();
+            assertTrue(pgn.contains("1. e4 --? 2. d4 (2. Nf3 --!? 3. d4 -- $14) 2... e5 (2... --!) *"), pgn);
+            assertEquals(List.of(2), db.game(id).moves().get(1).nags());
+            assertEquals(pgn, db.game(db.addGame(pgn)).pgn(), "what is written reads back as the same game");
+
+            // a line of dashes or a stray word between the games is no game of one null move
+            ImportResult r = db.importPgn(new java.io.StringReader(
+                    "[White \"A\"]\n\n1. e4 e5 *\n\n--\n\nnull\n\n[White \"B\"]\n\n1. d4 *\n\npass\n"), null);
+            assertEquals("2 imported, 0 rejected", r.imported() + " imported, " + r.rejected() + " rejected");
+            assertEquals(4, db.gameCount());
+            // with tags, a game of nothing but a pass is one: a forfeit against "BYE" in a ChessBase database
+            assertEquals(1, db.game(db.addGame("[White \"Litvan, Gabor\"]\n[Black \"BYE\"]\n\n1. -- 1-0")).info().plyCount());
         }
     }
 
@@ -533,10 +563,8 @@ class ChessDatabaseTest {
         try (ChessDatabase db = ChessDatabase.create(dir)) {
             ImportResult r = db.importPgn(annotatedFile);
             assertEquals(1, r.imported());
-            assertEquals(1, r.gamesWithTruncatedVariations(), "the null move cuts its variation short");
-            assertEquals(1, r.nullMoves());
-            assertEquals(List.of("game 1: A \u2013 B: variation cut at a null move, 2..."), r.cutGames(),
-                    "which game it is, and where the line was cut");
+            assertEquals(0, r.gamesWithTruncatedVariations(), "the null move is a move of its variation");
+            assertEquals(List.of(), r.cutGames());
 
             Game g = db.game(0);
             assertTrue(g.info().hasComments() && g.info().hasVariations());
@@ -564,7 +592,13 @@ class ChessDatabaseTest {
             assertEquals("!?", alapin.moves().get(0).symbol());
             assertEquals(3, alapin.moves().get(0).ply());
             assertEquals("main", sicilian.moves().get(2).comment());
-            assertEquals(List.of("e6", "d4"), e5.variations().get(1).moves().stream().map(GameMove::san).toList());
+            List<GameMove> french = e5.variations().get(1).moves();
+            assertEquals(List.of("e6", "d4", "--", "Nc3"), french.stream().map(GameMove::san).toList());
+            GameMove pass = french.get(2);
+            assertTrue(pass.isNull() && pass.from() == null && pass.to() == null && !pass.white());
+            assertEquals("0000", pass.uci());
+            assertEquals("rnbqkbnr/pppp1ppp/4p3/8/3PP3/8/PPP2PPP/RNBQKBNR w KQkq - 1 3", pass.fenAfter(), "the same position, White to move again");
+            assertEquals(3, french.get(3).moveNumber());
 
             GameMove nf3 = g.moves().get(2);
             assertEquals("back to the game", nf3.commentBefore());

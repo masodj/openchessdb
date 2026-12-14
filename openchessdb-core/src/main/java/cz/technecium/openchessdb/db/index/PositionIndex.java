@@ -442,10 +442,11 @@ public final class PositionIndex implements AutoCloseable {
             for (int i = 0; i < plies; i++) {
                 int count = board.legalMoves(legal);
                 int idx = line[i] & 0xFF;
-                if (idx >= count) {
+                if (idx == GameCodec.NULL_MOVE ? !board.canPass() : idx >= count) {
                     throw new IllegalStateException("Corrupt move data in game " + id + " at ply " + (i + 1));
                 }
-                board.make(legal[idx]);
+                // after a null move the position is that before it with the other side to move: also a position of the game
+                board.make(idx == GameCodec.NULL_MOVE ? cz.technecium.openchessdb.db.chess.Move.NULL : legal[idx]);
                 keys[n] = board.hash();
                 ids[n++] = id;
             }

@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import cz.technecium.openchessdb.db.ChessDatabase;
+import cz.technecium.openchessdb.db.Game;
+import cz.technecium.openchessdb.db.GameFilter;
 import cz.technecium.openchessdb.db.ImportResult;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -21,7 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Reads a small ChessBase database that the test writes itself, byte by byte, the way the format is
- * described: six records - two games, a text, a deleted game, a damaged game and one with a null move.
+ * described: seven records - two games, a text, a deleted game, a damaged game, one with a null move
+ * and one with a null move by a side in check.
  */
 class CbhDatabaseTest {
     private static final Charset CZECH = Charset.forName("windows-1250");
@@ -158,10 +161,12 @@ class CbhDatabaseTest {
         byte[] damaged = movesRecord(0, null, stream(CbhTables.MODE_0, true, 128, 128, 128, 255));
         // 1. e4, a null move with a move after it - and 1... e5 as the alternative to the null move
         byte[] withPass = movesRecord(0, null, stream(CbhTables.MODE_0, true, 128, 254, 0, 132, 255, 128, 105, 255));
+        // 1. e4 f5 2. Qh5+ and a null move: Black is in check and cannot pass
+        byte[] passInCheck = movesRecord(0, null, stream(CbhTables.MODE_0, true, 128, 132, 28, 0, 255));
         ByteArrayOutputStream cbg = new ByteArrayOutputStream();
         cbg.write(new byte[26]);
-        int[] movesAt = new int[4];
-        byte[][] records = {first, second, damaged, withPass};
+        int[] movesAt = new int[5];
+        byte[][] records = {first, second, damaged, withPass, passInCheck};
         for (int i = 0; i < records.length; i++) {
             movesAt[i] = cbg.size();
             cbg.write(records[i]);
@@ -193,6 +198,7 @@ class CbhDatabaseTest {
         headers.write(header(0x81, movesAt[0], 0, 0, 1, 0, 0, 1999, 5, 17, 2, 0, 0, 0, 0, 0)); // a deleted game
         headers.write(header(1, movesAt[2], 0, 0, 1, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0));
         headers.write(header(1, movesAt[3], 0, 5, 1, 7, 0, 2010, 1, 2, 0, 0, 0, 0, 0, 0)); // a player and a tournament that do not exist
+        headers.write(header(1, movesAt[4], 0, 0, 1, 0, 0, 2011, 0, 0, 2, 0, 0, 0, 0, 0));
 
         Path cbh = tmp.resolve("Games.cbh");
         Files.write(cbh, headers.toByteArray());
@@ -213,7 +219,7 @@ class CbhDatabaseTest {
     @Test
     void gamesAreReadWithTheirDataVariationsCommentsAndSymbols() throws Exception {
         try (CbhDatabase db = CbhDatabase.open(cbh, CZECH)) {
-            assertEquals(6, db.records());
+            assertEquals(7, db.records());
             assertEquals("""
                     [Event "Open \\"A\\""]
                     [Site "Krom\u011b\u0159\u00ed\u017e"]
@@ -250,11 +256,13 @@ class CbhDatabaseTest {
             assertNull(db.pgn(4), "a deleted game");
             CbhException damaged = assertThrows(CbhException.class, () -> db.pgn(5));
             assertEquals("move 3: illegal move e4e6", damaged.getMessage());
-            // a null move ends its line; names the files do not have are unknown
+            // a null move is a move of its line like any other; names the files do not have are unknown
             String withPass = db.pgn(6);
             assertTrue(withPass.contains("[White \"?\"]") && withPass.contains("[Event \"?\"]"), withPass);
-            assertTrue(withPass.endsWith("\n1. e4 e5 2. Nf3 0-1\n\n"), withPass);
-            assertThrows(CbhException.class, () -> db.pgn(7));
+            assertTrue(withPass.endsWith("\n1. e4 -- ( 1... e5 2. Nf3 ) 2. f4 0-1\n\n"), withPass);
+            // but not that of a side in check: such a game cannot be read
+            assertEquals("move 4: null move by a side in check", assertThrows(CbhException.class, () -> db.pgn(7)).getMessage());
+            assertThrows(CbhException.class, () -> db.pgn(8));
         }
         // read as western text, the Czech name comes out wrong - which is what the choice of the code page is for
         try (CbhDatabase db = CbhDatabase.open(cbh)) {
@@ -267,13 +275,18 @@ class CbhDatabaseTest {
         try (ChessDatabase db = ChessDatabase.create(tmp.resolve("target.tby"))) {
             ImportResult result = db.importCbh(cbh, CZECH, null);
             assertEquals(3, result.imported());
-            assertEquals(1, result.rejected());
-            assertEquals(1, result.gamesWithTruncatedVariations(), "the game with the null move");
-            assertEquals(1, result.nullMoves());
-            assertEquals(java.util.List.of("game 3: ? \u2013 Müller: variation cut at a null move, 1... (ChessBase game 6)"),
-                    result.cutGames(), "its number here and in the source, and where the line was cut");
-            assertEquals(java.util.List.of("ChessBase game 5: move 3: illegal move e4e6"), result.errors());
-            assertEquals(java.util.Map.of("move N: illegal move …", 1L), result.reasons());
+            assertEquals(2, result.rejected());
+            assertEquals(0, result.gamesWithTruncatedVariations(), "a null move cuts no line");
+            assertEquals(java.util.List.of(), result.cutGames());
+            Game withPass = db.game(2);
+            assertTrue(withPass.pgn().contains("\n1. e4 -- (1... e5 2. Nf3) 2. f4 0-1\n"), withPass.pgn());
+            assertEquals(3, withPass.info().plyCount(), "the null move counts as a move");
+            cz.technecium.openchessdb.db.GameList found = db.find(GameFilter.all().position(withPass.fenAfter(2)));
+            assertEquals("1 game, number 2", found.size() + " game, number " + found.id(0),
+                    "the position after it is one of the game: found, with the other side to move");
+            assertEquals(java.util.List.of("ChessBase game 5: move 3: illegal move e4e6",
+                    "ChessBase game 7: move 4: null move by a side in check"), result.errors());
+            assertEquals(java.util.Map.of("move N: illegal move …", 1L, "move N: null move by a side in check", 1L), result.reasons());
             assertEquals("deleted 1, texts 1", "deleted " + result.deleted() + ", texts " + result.texts(), "what is left out without being an error is counted too");
             assertEquals(3, db.gameCount());
             String pgn = db.game(0).pgn();

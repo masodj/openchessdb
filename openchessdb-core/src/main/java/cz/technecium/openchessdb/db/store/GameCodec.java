@@ -2,6 +2,7 @@ package cz.technecium.openchessdb.db.store;
 
 import cz.technecium.openchessdb.db.chess.Board;
 import cz.technecium.openchessdb.db.chess.Chess960;
+import cz.technecium.openchessdb.db.chess.Move;
 import cz.technecium.openchessdb.db.chess.San;
 import cz.technecium.openchessdb.db.pgn.PgnGame;
 import cz.technecium.openchessdb.db.pgn.PgnLine;
@@ -18,7 +19,8 @@ import java.util.Map;
  * <p>Moves record, little-endian:
  *
  * <pre>
- * u8[plyCount]   main line, one byte per move: index into Board.legalMoves() of the position before it
+ * u8[plyCount]   main line, one byte per move: index into Board.legalMoves() of the position before it,
+ *                or 255 for a null move (a pass); no position has that many legal moves
  * u8             sections: bit 0 = start position, bit 1 = extra tags, bit 2 = annotations
  * [start]        u16 len, utf8 FEN
  * [tags]         u16 count, then per tag: u16 len, utf8 name, u16 len, utf8 value
@@ -50,6 +52,8 @@ public final class GameCodec {
     private static final int COMMENT_BEFORE = 1, COMMENT_AFTER = 2, NAGS = 4, VARIATIONS = 8;
     private static final int MAX_PLIES = 0xFFFF;
     private static final int MAX_DEPTH = 64;
+    /** The byte of a null move among the moves of a line. */
+    public static final int NULL_MOVE = 0xFF;
 
     private GameCodec() {}
 
@@ -59,13 +63,11 @@ public final class GameCodec {
      * A validated game whose names are not yet resolved to dictionary ids.
      *
      * @param truncatedVariations a variation had an illegal move (or was nested too deep) and was cut there
-     * @param cut                 where and why a line of the game was cut short, here or by who read the game from
-     *                            another format; null if the game is whole
-     * @param cutAtNullMove       one of the lines cut short ended at a null move
+     * @param cut                 where and why a line of the game was cut short; null if the game is whole
      */
     public record Prepared(String white, String black, String event, String site, int date, int round, int subround,
             int whiteElo, int blackElo, int eco, int plies, int result, int flags, byte[] movesRecord,
-            boolean truncatedVariations, String cut, boolean cutAtNullMove) {
+            boolean truncatedVariations, String cut) {
 
         /** Builds the header, adding the names to the dictionary. */
         public GameHeader header(NameDictionary names) throws IOException {
@@ -140,8 +142,6 @@ public final class GameCodec {
         boolean comments, variations, truncated;
         /** Where and why the first line was cut. */
         String cut;
-        /** One of the lines was cut at a null move. */
-        boolean nullMove;
     }
 
     /** Validates and encodes a game; names are added to the dictionary only once the game is valid. */
@@ -235,9 +235,6 @@ public final class GameCodec {
         int date = 0, round = 0, subround = 0, whiteElo = 0, blackElo = 0, eco = GameHeader.ECO_UNKNOWN, result = 0;
         Map<String, String> extra = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : g.tags.entrySet()) {
-            if (e.getKey().equals(cz.technecium.openchessdb.db.ImportResult.NOTE_TAG)) {
-                continue; // for the report of the import, not for the database
-            }
             String v = e.getValue();
             String canonical;
             switch (e.getKey()) {
@@ -289,20 +286,18 @@ public final class GameCodec {
         if (annotated) {
             rec.bytes(annotations);
         }
-        String note = g.tags.get(cz.technecium.openchessdb.db.ImportResult.NOTE_TAG); // of who read the game from another format
         int flags = (fen != null ? GameHeader.FLAG_CUSTOM_START : 0)
                 | (chess960 || played960 ? GameHeader.FLAG_CHESS960 : 0)
                 | (found.comments ? GameHeader.FLAG_HAS_COMMENTS : 0)
                 | (found.variations ? GameHeader.FLAG_HAS_VARIATIONS : 0);
         return new Prepared(white, black, event, site, date, round, subround, whiteElo, blackElo, eco, plies, result,
-                flags, Arrays.copyOf(rec.a, rec.n), found.truncated, note == null ? found.cut : found.cut == null ? note : note + "; " + found.cut,
-                found.nullMove || note != null && note.contains(cz.technecium.openchessdb.db.ImportResult.NULL_MOVE));
+                flags, Arrays.copyOf(rec.a, rec.n), found.truncated, found.cut);
     }
 
     /**
      * Encodes one line: its moves into {@code moves}, its annotations into {@code out}. The board is
-     * left after the last encoded move. An illegal move fails the game in the main line (depth 0)
-     * and cuts the line short in a variation.
+     * left after the last encoded move. An illegal move - a null move by a side in check is one -
+     * fails the game in the main line (depth 0) and cuts the line short in a variation.
      */
     private static void encodeLine(PgnLine line, Board board, int[] legal, Buf moves, Buf out, Found found, int depth, int ply)
             throws GameFormatException {
@@ -317,12 +312,10 @@ public final class GameCodec {
                     throw new GameFormatException("Illegal or ambiguous move '" + pm.san + "' at ply " + (count + 1));
                 }
                 found.truncated = true;
-                boolean pass = pm.san.equals("--") || pm.san.equals("Z0");
-                found.nullMove |= pass;
                 if (found.cut == null) {
-                    String at = cz.technecium.openchessdb.db.ImportResult.moveNumber(ply + count);
-                    found.cut = pass ? "variation cut at a " + cz.technecium.openchessdb.db.ImportResult.NULL_MOVE + ", " + at
-                            : "variation cut at the illegal move " + at + " " + pm.san;
+                    // a null move is one too where its side is in check
+                    found.cut = "variation cut at the illegal move " + cz.technecium.openchessdb.db.ImportResult.moveNumber(ply + count)
+                            + " " + pm.san;
                 }
                 cut = true;
                 break;
@@ -375,7 +368,7 @@ public final class GameCodec {
                 found.comments |= (kinds & (COMMENT_BEFORE | COMMENT_AFTER)) != 0;
                 entryCount++;
             }
-            moves.put(Arrays.binarySearch(legal, 0, n, move));
+            moves.put(move == Move.NULL ? NULL_MOVE : Arrays.binarySearch(legal, 0, n, move));
             board.make(move);
             count++;
         }
@@ -524,10 +517,11 @@ public final class GameCodec {
         for (int i = 0; i < count; i++) {
             int n = board.legalMoves(legal);
             int idx = moves[offset + i] & 0xFF;
-            if (idx >= n) {
+            if (idx == NULL_MOVE ? !board.canPass() : idx >= n) {
                 throw new IllegalStateException("Corrupt move data at ply " + (i + 1));
             }
-            PgnMove pm = new PgnMove(San.format(board, legal[idx], legal, n));
+            int move = idx == NULL_MOVE ? Move.NULL : legal[idx];
+            PgnMove pm = new PgnMove(San.format(board, move, legal, n));
             if (next == i) {
                 int kinds = in.u8();
                 if ((kinds & COMMENT_BEFORE) != 0) pm.commentBefore = in.text(in.varint());
@@ -550,7 +544,7 @@ public final class GameCodec {
                 next = --entries > 0 ? i + in.varint() : -1;
             }
             line.moves.add(pm);
-            board.make(legal[idx]);
+            board.make(move);
         }
         if (next == count) {
             in.u8();

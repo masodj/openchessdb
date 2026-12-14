@@ -176,7 +176,7 @@ public final class ChessDatabase implements AutoCloseable {
         }
         index().refresh(listener == null ? null : listener::indexingProgress);
         return new ImportResult(s.imported, s.rejected, s.truncatedVariations, List.copyOf(s.errors), 0, 0,
-                ImportResult.sorted(s.reasons, java.util.Map.of()), s.nullMoves, List.copyOf(s.cutGames));
+                ImportResult.sorted(s.reasons, java.util.Map.of()), List.copyOf(s.cutGames));
     }
 
     /**
@@ -226,10 +226,9 @@ public final class ChessDatabase implements AutoCloseable {
             }
             List<String> errors = new java.util.ArrayList<>(progress.errors());
             errors.addAll(r.errors());
-            // a line that ended at a null move is among the lines cut short: the reader of the source says so with each game
             return new ImportResult(r.imported(), r.rejected() + progress.failed(), r.gamesWithTruncatedVariations(),
                     List.copyOf(errors), progress.deleted(), progress.texts(), ImportResult.sorted(progress.reasons(), r.reasons()),
-                    r.nullMoves(), r.cutGames());
+                    r.cutGames());
         }
     }
 
@@ -723,7 +722,7 @@ public final class ChessDatabase implements AutoCloseable {
             board.make(m);
             String fenAfter = board.toFen();
             moves.add(new GameMove(firstPly + moves.size(), number, white, pm.san,
-                    Move.square(Move.from(m)), Move.square(to),
+                    m == Move.NULL ? null : Move.square(Move.from(m)), m == Move.NULL ? null : Move.square(to),
                     promo == 0 ? null : String.valueOf("PNBRQK".charAt(promo - 1)),
                     fenBefore, fenAfter, List.copyOf(pm.nags), pm.commentBefore, pm.commentAfter,
                     List.copyOf(variations)));

@@ -835,6 +835,7 @@ public final class MainView extends JPanel {
                 case KeyEvent.VK_G -> this::searchGames;
                 case KeyEvent.VK_P -> () -> print(false);
                 case KeyEvent.VK_K -> () -> game().editComment(game().current);
+                case KeyEvent.VK_U -> target instanceof JTextComponent text && text.isEditable() ? null : () -> game().nullMove();
                 // in a list the key copies the games selected, in a text what is selected; elsewhere the game on the board
                 case KeyEvent.VK_C -> target instanceof JTable || target instanceof JList
                         || target instanceof JTextComponent text && (text.isEditable() || text.getSelectedText() != null)
@@ -992,6 +993,7 @@ public final class MainView extends JPanel {
             return menu;
         });
         annotate.group(t("group.variation"))
+                .button(t("action.nullMove"), cz.technecium.openchessdb.db.chess.San.NULL, t("action.nullMove.tip", key), on(pane, GamePane::nullMove))
                 .button(t("action.promote"), Ribbon.Glyph.PROMOTE, t("action.promote.tip"), on(pane, g -> g.promote(g.current)))
                 .button(t("action.deleteMove"), Ribbon.Glyph.CUT, t("action.deleteMove.tip"), on(pane, g -> g.deleteMove(g.current)));
     }
@@ -3321,9 +3323,9 @@ public final class MainView extends JPanel {
                 try {
                     ImportResult result = get();
                     Path report = writeImportReport(file, target.path(), result);
-                    LOG.info("Imported {} into {}: {} games, {} rejected, {} deleted and {} texts left out, lines cut short in {} games"
-                            + " ({} at a null move); {}; report: {}", file, target.path(), result.imported(), result.rejected(),
-                            result.deleted(), result.texts(), result.gamesWithTruncatedVariations(), result.nullMoves(),
+                    LOG.info("Imported {} into {}: {} games, {} rejected, {} deleted and {} texts left out, lines cut short in {} games; {};"
+                            + " report: {}", file, target.path(), result.imported(), result.rejected(),
+                            result.deleted(), result.texts(), result.gamesWithTruncatedVariations(),
                             result.reasons(), report == null ? "none" : report);
                     showImportResult(file.getFileName().toString(), t("import.title"), result, report);
                 } catch (Exception e) {
@@ -3391,9 +3393,6 @@ public final class MainView extends JPanel {
         StringBuilder sb = new StringBuilder(t("import.result.imported", r.imported()) + "\n");
         if (r.gamesWithTruncatedVariations() > 0) {
             sb.append(t("import.result.truncated", r.gamesWithTruncatedVariations())).append('\n');
-            if (r.nullMoves() > 0) {
-                sb.append(t("import.result.nullMoves", r.nullMoves())).append('\n');
-            }
             r.cutGames().stream().limit(cutGames).forEach(game -> sb.append("  ").append(game).append('\n'));
             if (r.gamesWithTruncatedVariations() > Math.min(cutGames, r.cutGames().size())) {
                 sb.append("  …\n");

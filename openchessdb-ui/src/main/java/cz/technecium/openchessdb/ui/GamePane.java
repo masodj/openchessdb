@@ -823,6 +823,15 @@ final class GamePane extends JPanel {
         showGame();
     }
 
+    /** Plays a null move in the position on the board: the side to move passes. Not in check, where there is no passing. */
+    void nullMove() {
+        if (!current.board().canPass()) {
+            host.status(t("nullMove.inCheck"));
+            return;
+        }
+        movePlayed(cz.technecium.openchessdb.db.chess.Move.NULL);
+    }
+
     /** A move entered on the board: follow it if it is already in the game, otherwise add it. */
     void movePlayed(int move) {
         boolean existed = tree.childPlaying(current, move) != null;

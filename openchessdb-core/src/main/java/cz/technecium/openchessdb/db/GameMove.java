@@ -8,9 +8,9 @@ import java.util.List;
  * @param ply            half-move number within the game: 1 for the first half-move from the start position
  * @param moveNumber     the full-move number shown in notation
  * @param white          true if White made the move
- * @param san            standard algebraic notation, e.g. "Nbd7", "O-O", "exd8=Q+"
- * @param from           origin square, e.g. "e2" (for castling the king's square)
- * @param to             destination square, e.g. "e4" (for castling the king's destination)
+ * @param san            standard algebraic notation, e.g. "Nbd7", "O-O", "exd8=Q+"; "--" for a null move
+ * @param from           origin square, e.g. "e2" (for castling the king's square); null for a null move
+ * @param to             destination square, e.g. "e4" (for castling the king's destination); null for a null move
  * @param promotion      "Q", "R", "B" or "N" for a promotion, otherwise null
  * @param fenBefore      the position the move is played in
  * @param fenAfter       the position after the move
@@ -25,8 +25,16 @@ public record GameMove(int ply, int moveNumber, boolean white, String san, Strin
 
     private static final String[] GLYPHS = {"!", "?", "!!", "??", "!?", "?!"};
 
-    /** Coordinate notation as used by engines, e.g. "e2e4", "e7e8q". */
+    /** True for a null move, a pass: the side to move lets the other move again. */
+    public boolean isNull() {
+        return from == null;
+    }
+
+    /** Coordinate notation as used by engines, e.g. "e2e4", "e7e8q"; "0000" for a null move. */
     public String uci() {
+        if (from == null) {
+            return "0000";
+        }
         return from + to + (promotion == null ? "" : promotion.toLowerCase());
     }
 

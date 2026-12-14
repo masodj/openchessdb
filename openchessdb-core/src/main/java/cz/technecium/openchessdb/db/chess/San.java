@@ -2,12 +2,16 @@ package cz.technecium.openchessdb.db.chess;
 
 /** Standard Algebraic Notation: parsing against and formatting from a list of legal moves. */
 public final class San {
+    /** How the null move (a pass) is written. */
+    public static final String NULL = "--";
+
     private San() {}
 
     /**
      * Resolves a SAN token against the legal moves of {@code b}.
      *
-     * @return the move, or -1 if the token matches no legal move or more than one
+     * @return the move, or -1 if the token matches no legal move or more than one; {@link Move#NULL}
+     *         for "--" (or "Z0") where the side to move may pass
      */
     public static int parse(Board b, String token, int[] legal, int n) {
         int len = token.length();
@@ -18,6 +22,9 @@ public final class San {
             return -1;
         }
         String s = token.substring(0, len);
+        if (s.equals(NULL) || s.equals("Z0")) {
+            return b.canPass() ? Move.NULL : -1;
+        }
         if (s.equals("O-O") || s.equals("0-0")) {
             return castle(b, legal, n, true);
         }
@@ -88,8 +95,11 @@ public final class San {
         return -1;
     }
 
-    /** Formats a legal move of {@code b}, including disambiguation and the check / mate suffix. */
+    /** Formats a legal move of {@code b}, including disambiguation and the check / mate suffix; a null move as "--". */
     public static String format(Board b, int m, int[] legal, int n) {
+        if (m == Move.NULL) {
+            return NULL;
+        }
         int from = Move.from(m), to = Move.to(m), promo = Move.promo(m);
         int type = b.pieceAt(from) & 7;
         StringBuilder sb = new StringBuilder(8);

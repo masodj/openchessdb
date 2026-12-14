@@ -384,7 +384,7 @@ public final class Board {
     public boolean isCastling(int m) {
         int from = Move.from(m), to = Move.to(m);
         int p = sq[from];
-        return (p & 7) == KING && (Math.abs(to - from) == 2 || sq[to] != 0 && ((sq[to] ^ p) & BLACK) == 0);
+        return m != Move.NULL && (p & 7) == KING && (Math.abs(to - from) == 2 || sq[to] != 0 && ((sq[to] ^ p) & BLACK) == 0);
     }
 
     /** For a castling move: true if it is castling short (O-O). */
@@ -628,8 +628,29 @@ public final class Board {
         pieceKey ^= Z_PIECE[piece][s];
     }
 
-    /** Plays a move without checking its legality; pass only moves from {@link #legalMoves(int[])}. */
+    /**
+     * Whether the side to move may pass ({@link Move#NULL}): not when it is in check, for the other
+     * side could then take the king.
+     */
+    public boolean canPass() {
+        return !inCheck();
+    }
+
+    /**
+     * Plays a move without checking its legality; pass only moves from {@link #legalMoves(int[])},
+     * or {@link Move#NULL} where {@link #canPass()}.
+     */
     public void make(int m) {
+        if (m == Move.NULL) {
+            // a pass: nothing moves, so there is nothing to take in passing either
+            ep = -1;
+            halfmove++;
+            if (!white) {
+                fullmove++;
+            }
+            white = !white;
+            return;
+        }
         int from = Move.from(m), to = Move.to(m), promo = Move.promo(m);
         int p = sq[from];
         int type = p & 7;

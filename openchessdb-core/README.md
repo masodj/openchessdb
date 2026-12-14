@@ -23,11 +23,11 @@ Java 25 and Maven.
 mvn package
 ```
 
-This runs the tests and produces `target/openchessdb-core-1.7.1.jar`.
+This runs the tests and produces `target/openchessdb-core-1.8.0.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.technecium:openchessdb-core:1.7.1`.
+Maven coordinates: `cz.technecium:openchessdb-core:1.8.0`.
 
 Everything an application needs is in the package `cz.technecium.openchessdb.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `cbh`, `util`) are internals.
@@ -121,9 +121,12 @@ cancelled. Only one process may have a database open at a time; nothing enforces
 
 - A game with an illegal or ambiguous move in the **main line**, or with an invalid start position,
   is rejected. `ImportResult.errors()` lists the first rejections with their line in the file.
-- An illegal move inside a **variation** (annotators' null moves `--`, typos) cuts that variation
+- An illegal move inside a **variation** (a typo) cuts that variation
   short at that move; the rest of the game is imported. `gamesWithTruncatedVariations()` counts
   the games this happened to.
+- A null move - a pass, written `--`, `Z0`, `0000`, `@@@@`, `<>`, `null` or `pass` - is a move of
+  its line, in the main line and in a variation: `GameMove.isNull()`, with `san()` "--" and no
+  squares. Only a side in check cannot pass; there it is an illegal move like any other.
 - Text between games that is neither tags nor moves (a stray character, the DOS end-of-file mark)
   is ignored. A comment right after a game's result is kept as part of that game.
 - Bytes that cannot be decoded in the given charset are replaced, they do not stop the import.
@@ -144,7 +147,7 @@ western Europe, windows-1250 for Czech).
   and squares, clock times and engine evaluations, training questions, pictures and sounds, and
   the texts between the games.
 - Games deleted in ChessBase are left out. A game that cannot be read counts as rejected.
-- A line with a null move ends at it; such games are counted in `gamesWithTruncatedVariations()`.
+- A null move is read as one. A game in which a side in check passes counts as rejected.
 
 The format is not published. The reader follows the description of it in the MIT-licensed cbvault
 project; see `THIRD-PARTY.md` in the root of the repository.
@@ -155,7 +158,7 @@ The jar is also a small command-line tool on top of the same API. It imports PGN
 import, restoring deleted games and compacting are in the API, not on the command line.
 
 ```
-java -jar target/openchessdb-core-1.7.1.jar <command> <db> ...
+java -jar target/openchessdb-core-1.8.0.jar <command> <db> ...
 ```
 
 | Command | What it does |
@@ -185,9 +188,9 @@ Search filters:
 Example:
 
 ```
-java -jar target/openchessdb-core-1.7.1.jar import mydb.tby games.pgn
-java -jar target/openchessdb-core-1.7.1.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
-java -jar target/openchessdb-core-1.7.1.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+java -jar target/openchessdb-core-1.8.0.jar import mydb.tby games.pgn
+java -jar target/openchessdb-core-1.8.0.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/openchessdb-core-1.8.0.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
 ```
 
 ## How position search works
@@ -257,7 +260,7 @@ memory-mapped file without allocating.
 An 8-byte magic (`TBY-MOV1`), then one record per game:
 
 ```
-u8[plyCount]   main line, one byte per move
+u8[plyCount]   main line, one byte per move (255: a null move)
 u8             sections: bit 0 = start position, bit 1 = extra tags, bit 2 = annotations
 [start]        u16 length, UTF-8 FEN (castling rights of a Chess960 position by the files of the rooks, e.g. HAha)
 [tags]         u16 count, then per tag: u16 length + name, u16 length + value
@@ -268,7 +271,9 @@ u8             sections: bit 0 = start position, bit 1 = extra tags, bit 2 = ann
 played in, with that list sorted by (from square, to square, promotion piece); squares are numbered
 a1 = 0 to h8 = 63 and promotions N < B < R < Q. This order is part of the format and independent of
 how a move generator produces its moves. A position has at most 218 legal moves, so one byte is
-always enough. Variations use the same encoding.
+always enough - and 255 is free for the null move, a pass: the same position with the other side
+to move and nothing to take in passing. It is written since version 1.8.0; a reader older than
+that takes the byte for damage. Variations use the same encoding.
 Castling is the king's move of two squares. In a Chess960 position - one whose castling rights
 belong to a king off the e-file or to a rook out of the corner - it is the king's move onto its own
 rook, a move no king can make otherwise.

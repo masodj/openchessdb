@@ -626,15 +626,14 @@ class MainViewTest {
 
     @Test
     void theResultOfAnImportNamesTheGamesWithALineCutShort() {
-        List<String> cut = List.of("game 7: A \u2013 B: variation cut at a null move, 15... (ChessBase game 9)",
-                "game 8: C \u2013 D: variation cut at the illegal move 3. Qxh7", "game 9: E \u2013 F: main line cut at a null move, 20.");
+        List<String> cut = List.of("game 7: A \u2013 B: variation cut at the illegal move 15... Rd9",
+                "game 8: C \u2013 D: variation cut at the illegal move 3. Qxh7", "game 9: E \u2013 F: variation cut at the illegal move 20. --");
         cz.technecium.openchessdb.db.ImportResult result = new cz.technecium.openchessdb.db.ImportResult(
-                12, 0, 5, List.of(), 0, 2, java.util.Map.of(), 4, cut);
+                12, 0, 5, List.of(), 0, 2, java.util.Map.of(), cut);
         assertEquals("""
                 Imported: 12 games
                 Lines cut short at a move that cannot be played: in 5 games
-                  of them at a null move (a pass), which OpenChessDB does not have: 4
-                  game 7: A \u2013 B: variation cut at a null move, 15... (ChessBase game 9)
+                  game 7: A \u2013 B: variation cut at the illegal move 15... Rd9
                   game 8: C \u2013 D: variation cut at the illegal move 3. Qxh7
                   \u2026
                 Left out, texts that are not games: 2
@@ -1245,6 +1244,47 @@ class MainViewTest {
             await(() -> kibitzer.text().startsWith("-0.30   1... a5 "), "analysis after resuming");
         } finally {
             view.shutdown();
+        }
+    }
+
+    @Test
+    void aNullMoveIsPlayedSavedAndReadBack() throws Exception {
+        drag("e2", "e4");
+        view.game().nullMove(); // Black passes
+        assertTrue(view.current().isNull());
+        assertEquals("--", view.current().san());
+        assertEquals("-1 -1", view.current().fromSquare() + " " + view.current().toSquare(), "no piece moved: nothing to mark on the board");
+        assertTrue(view.current().board().whiteToMove());
+        assertEquals(-1, view.current().board().epSquare(), "the pawn that went two squares cannot be taken in passing any more");
+        drag("d2", "d4"); // and White moves again
+        assertEquals("1. e4 -- 2. d4 *", movetext());
+
+        // the pass that is there already is that move, not a variation
+        view.goBack();
+        view.goBack();
+        view.game().nullMove();
+        assertTrue(view.current().isNull());
+        assertEquals("1. e4 -- 2. d4 *", movetext());
+
+        // a side in check cannot pass
+        view.goToEnd();
+        drag("f7", "f6");
+        drag("d1", "h5");
+        view.game().nullMove();
+        assertEquals("Qh5+", view.current().san());
+        assertEquals("A side in check cannot pass.", view.statusText());
+        assertEquals("1. e4 -- 2. d4 f6 3. Qh5+ *", movetext());
+
+        assertTrue(view.saveGame());
+        int id = view.gameId();
+        view.closeDatabase();
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            cz.technecium.openchessdb.db.Game game = db.game(id);
+            assertEquals(5, game.info().plyCount());
+            assertTrue(game.moves().get(1).isNull());
+            assertTrue(cz.technecium.openchessdb.model.GameTree.of(game).toPgn().contains("1. e4 -- 2. d4 f6 3. Qh5+"));
+            // the position after the pass is one of the game
+            assertEquals(1, db.find(cz.technecium.openchessdb.db.GameFilter.all().position(game.fenAfter(2))).size());
         }
     }
 

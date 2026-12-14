@@ -187,6 +187,9 @@ public final class GameTree {
         }
         int[] legal = new int[Board.MAX_MOVES];
         int n = at.board().legalMoves(legal);
+        if (move == cz.technecium.openchessdb.db.chess.Move.NULL && at.board().canPass()) {
+            return add(at, move, legal, n); // a pass is no legal move, but one that a game can have
+        }
         for (int i = 0; i < n; i++) {
             if (legal[i] == move) {
                 return add(at, move, legal, n);

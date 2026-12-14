@@ -73,12 +73,25 @@ public final class PgnReader implements Closeable {
     public PgnGame next() throws IOException {
         PgnGame g;
         // Text between games that is neither tags nor moves (a stray character, the DOS end-of-file
-        // mark) parses as a game with nothing in it; such "games" are skipped.
-        while ((g = parseGame()) != null && !hadTags && g.main.moves.isEmpty()) {
+        // mark) parses as a game with nothing in it; such "games" are skipped. So is text that reads
+        // as nothing but null moves: a line of dashes, a stray word like "null".
+        while ((g = parseGame()) != null && !hadTags && onlyNullMoves(g.main)) {
             // keep looking
         }
         return g;
     }
+
+    private static boolean onlyNullMoves(PgnLine line) {
+        for (PgnMove m : line.moves) {
+            if (!m.san.equals(NULL_MOVE)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** How a null move leaves this reader, however the text spelt it. */
+    private static final String NULL_MOVE = "--";
 
     /** Whether the game returned last by {@link #parseGame} had tag pairs in the text. */
     private boolean hadTags;
@@ -261,8 +274,15 @@ public final class PgnReader implements Closeable {
 
     /** Strips a leading move number; returns null for tokens that are not moves (numbers, stray punctuation). */
     private static String moveToken(String t) {
-        if (t.equals("0000") || t.equals("@@@@") || t.equals("<>")) {
-            return "--"; // a null move as engines and some programs write it; not a number, not punctuation
+        // a null move may carry a symbol like any move: "--?", "0000!?"
+        int bare = t.length();
+        while (bare > 0 && "!?+#".indexOf(t.charAt(bare - 1)) >= 0) {
+            bare--;
+        }
+        String symbol = t.substring(bare).replace("+", "").replace("#", "");
+        String core = t.substring(0, bare);
+        if (core.equals("0000") || core.equals("@@@@") || core.equals("<>")) {
+            return NULL_MOVE + symbol; // a null move as engines and some programs write it; not a number, not punctuation
         }
         int n = t.length();
         int i = 0;
@@ -279,9 +299,10 @@ public final class PgnReader implements Closeable {
             return null;
         }
         String rest = i == 0 ? t : t.substring(i);
-        if (rest.equals("--") || rest.equals("Z0") || rest.equals("0000") || rest.equals("@@@@") || rest.equals("<>")
-                || rest.equalsIgnoreCase("null") || rest.equalsIgnoreCase("pass")) {
-            return "--"; // null move, however it is spelt: kept so that the line fails validation instead of silently shifting sides
+        String move = i >= bare ? "" : t.substring(i, bare);
+        if (move.equals("--") || move.equals("Z0") || move.equals("0000") || move.equals("@@@@") || move.equals("<>")
+                || move.equalsIgnoreCase("null") || move.equalsIgnoreCase("pass")) {
+            return NULL_MOVE + symbol; // null move, however it is spelt
         }
         char c = rest.charAt(0);
         if (rest.equals("e.p.") || !(Character.isLetter(c) || c == '0')) {

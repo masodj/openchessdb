@@ -198,7 +198,7 @@ class CbvArchiveTest {
         try (ChessDatabase db = ChessDatabase.create(tmp.resolve("target.tby"))) {
             ImportResult result = db.importCbv(cbv, Charset.forName("windows-1250"), null);
             assertEquals(3, result.imported());
-            assertEquals(1, result.rejected());
+            assertEquals(2, result.rejected());
             assertTrue(db.game(0).pgn().contains("[White \"Dvořák, Jan\"]"));
         }
     }

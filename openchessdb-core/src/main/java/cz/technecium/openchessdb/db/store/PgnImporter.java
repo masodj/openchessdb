@@ -28,8 +28,6 @@ public final class PgnImporter {
         public long rejected;
         /** Imported games in which a variation was cut short at an illegal move. */
         public long truncatedVariations;
-        /** Of those, the games where the line was cut at a null move. */
-        public long nullMoves;
         /** Which games those are and where they were cut, see {@link cz.technecium.openchessdb.db.ImportResult#cutGames}. */
         public final List<String> cutGames = new ArrayList<>();
         /** The first rejection reasons, each prefixed with the source line of the game. */
@@ -89,9 +87,6 @@ public final class PgnImporter {
                         stats.imported++;
                         if (p.cut() != null) {
                             stats.truncatedVariations++;
-                            if (p.cutAtNullMove()) {
-                                stats.nullMoves++;
-                            }
                             if (stats.cutGames.size() < cz.technecium.openchessdb.db.ImportResult.CUT_GAMES_AT_MOST) {
                                 stats.cutGames.add("game " + (id + 1) + ": " + p.white() + " \u2013 " + p.black() + ": " + p.cut());
                             }

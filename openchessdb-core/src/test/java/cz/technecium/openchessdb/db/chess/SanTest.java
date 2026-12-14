@@ -1,6 +1,7 @@
 package cz.technecium.openchessdb.db.chess;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -80,8 +81,32 @@ class SanTest {
     void rejectsGarbage() {
         Board b = Board.start();
         assertEquals(-1, parse(b, "e5"));
-        assertEquals(-1, parse(b, "--"));
         assertEquals(-1, parse(b, "Zz9"));
         assertEquals(-1, parse(b, "O-O"));
+    }
+
+    @Test
+    void aNullMoveIsAPass() {
+        Board b = play("e4");
+        int[] legal = new int[Board.MAX_MOVES];
+        assertEquals(Move.NULL, parse(b, "--"));
+        assertEquals(Move.NULL, parse(b, "Z0"));
+        assertEquals("--", San.format(b, Move.NULL, legal, b.legalMoves(legal)));
+        assertEquals("0000", Move.uci(Move.NULL));
+        b.make(Move.NULL);
+        // White moves again; the pawn that went two squares cannot be taken in passing any more
+        assertEquals("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 1 2", b.toFen());
+        assertEquals("d4", roundTrip(b, "d4"));
+
+        // a side in check cannot pass: the other would take its king
+        Board check = play("e4", "f5", "Qh5");
+        assertFalse(check.canPass());
+        assertEquals(-1, parse(check, "--"));
+
+        // with a king on a1, where the null move "goes from and to", it is still no castling
+        Board corner = Board.fromFen("4k3/8/8/8/8/8/8/K6R w - - 0 1");
+        assertFalse(corner.isCastling(Move.NULL));
+        corner.make(Move.NULL);
+        assertEquals("4k3/8/8/8/8/8/8/K6R b - - 1 1", corner.toFen());
     }
 }

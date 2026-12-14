@@ -24,7 +24,7 @@ import java.util.List;
 final class CbhMoves {
     /** Most variations open at once; a record that nests deeper is damaged. */
     private static final int MAX_DEPTH = 1024;
-    /** What {@link Node#move} holds for a null move (a pass), which ChessBase allows in analysis. */
+    /** What {@link Node#move} holds for a null move (a pass), which ChessBase has in games at odds, for missing moves and in analysis. */
     static final int NULL_MOVE = -1;
 
     /** A move of the game with what follows it: the first child continues the line, the others are alternatives to it. */
@@ -56,7 +56,6 @@ final class CbhMoves {
         final Node root = new Node(null, 0, null, 0);
         /** The moves in the order the record stores them, which is how annotations name them. */
         final List<Node> stored = new ArrayList<>();
-        boolean hasNullMove;
     }
 
     /** A castling move was met that the start position gives no right to. */
@@ -383,9 +382,11 @@ final class CbhMoves {
         branchNext = false;
         Node node;
         if (move == NULL_MOVE) {
-            node = new Node(current, move, "--", current == tree.root ? 0 : current.ply + 1);
-            board = pass(board);
-            tree.hasNullMove = true;
+            node = new Node(current, move, San.NULL, current == tree.root ? 0 : current.ply + 1);
+            if (!board.canPass()) {
+                throw fail("null move by a side in check");
+            }
+            board.make(Move.NULL);
         } else {
             int n = board.legalMoves(legal);
             boolean found = false;
@@ -406,22 +407,6 @@ final class CbhMoves {
             open.push(saved);
         }
         current = node;
-    }
-
-    /** The position after a null move: the other side is to move, and nothing else changed. */
-    private static Board pass(Board b) throws CbhException {
-        String[] f = b.toFen().split(" ");
-        boolean white = f[1].equals("w");
-        f[1] = white ? "b" : "w";
-        f[3] = "-";
-        if (!white) {
-            f[5] = String.valueOf(Integer.parseInt(f[5]) + 1);
-        }
-        try {
-            return Board.fromFen(String.join(" ", f), b.isChess960());
-        } catch (RuntimeException e) {
-            throw new CbhException("null move: " + e.getMessage());
-        }
     }
 
     // --- moves ---

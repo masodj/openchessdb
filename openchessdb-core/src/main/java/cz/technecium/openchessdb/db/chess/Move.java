@@ -8,8 +8,15 @@ package cz.technecium.openchessdb.db.chess;
  *
  * <p>The natural int order of this packing (from, to, promotion) is the canonical
  * move order of the database format - see {@link Board#legalMoves(int[])}.
+ *
+ * <p>{@link #NULL} is the null move, a pass: the side to move lets the other move again. It is
+ * no legal move of chess and never among {@link Board#legalMoves(int[])}; games have it where one
+ * side moves twice (a game at odds), where a move is not known, and in commentary that shows a threat.
  */
 public final class Move {
+    /** The null move: a pass. As a move of a piece it would go from a1 to a1, which no move does. */
+    public static final int NULL = 0;
+
     private Move() {}
 
     public static int of(int from, int to, int promo) {
@@ -32,7 +39,11 @@ public final class Move {
         return "" + (char) ('a' + (s & 7)) + (char) ('1' + (s >> 3));
     }
 
+    /** Coordinate notation as engines write it; "0000" for the null move. */
     public static String uci(int m) {
+        if (m == NULL) {
+            return "0000";
+        }
         String s = square(from(m)) + square(to(m));
         return promo(m) == 0 ? s : s + " nbrq".charAt(promo(m) - 1);
     }

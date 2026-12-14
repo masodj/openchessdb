@@ -249,6 +249,9 @@ public final class Annotator {
                 continue;
             }
             int move = game.moves().get(ply);
+            if (move == Move.NULL) {
+                continue; // a pass is no move to judge: it stands for the terms of a game at odds, or for a move that is not known
+            }
             List<Integer> bestLine = moves(before, lines.get(0).moves());
             if (bestLine.isEmpty()) {
                 continue; // a line that cannot be played: not an answer to this position

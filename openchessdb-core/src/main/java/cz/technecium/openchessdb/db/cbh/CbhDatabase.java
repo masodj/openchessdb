@@ -45,7 +45,7 @@ public final class CbhDatabase implements Closeable {
 
     /** What became of the records that {@link #pgnReader} went through. */
     public static final class Progress {
-        private long games, texts, deleted, failed, withNullMoves;
+        private long games, texts, deleted, failed;
         private final List<String> errors = new ArrayList<>();
         private final java.util.Map<String, Long> reasons = new java.util.HashMap<>();
 
@@ -69,10 +69,6 @@ public final class CbhDatabase implements Closeable {
             return failed;
         }
 
-        /** Games handed out without their null moves and what followed those. */
-        public long withNullMoves() {
-            return withNullMoves;
-        }
 
         /** How many games could not be read for which reason, see {@link cz.technecium.openchessdb.db.ImportResult#reason}. */
         public java.util.Map<String, Long> reasons() {
@@ -302,22 +298,15 @@ public final class CbhDatabase implements Closeable {
             tag(out, "FEN", tree.fen);
         }
         int start = (tree.firstMoveNumber - 1) * 2 + (tree.blackStarts ? 1 : 0);
-        if (tree.hasNullMove && progress != null) {
-            // for the report of the import: which game it is here, and where its line ends
-            tag(out, cz.technecium.openchessdb.db.ImportResult.NOTE_TAG, nullMoveNote(tree, start) + " (ChessBase game " + id + ")");
-        }
         out.append('\n');
         if (tree.root.after != null) {
             comment(out, tree.root.after);
         }
-        List<CbhMoves.Node> first = moves(tree.root);
+        List<CbhMoves.Node> first = tree.root.children;
         if (!first.isEmpty()) {
             line(out, first.get(0), first.subList(1, first.size()), start);
         }
         out.append(result).append("\n\n");
-        if (tree.hasNullMove && progress != null) {
-            progress.withNullMoves++;
-        }
         return out.toString();
     }
 
@@ -364,51 +353,13 @@ public final class CbhDatabase implements Closeable {
         out.append("\"]\n");
     }
 
-    /** Where the first null move of the game stands and what is cut there: the main line, or a variation. */
-    private static String nullMoveNote(CbhMoves.Tree tree, int start) {
-        CbhMoves.Node pass = null;
-        boolean main = false;
-        for (CbhMoves.Node n = tree.root; pass == null && !n.children.isEmpty(); n = n.children.get(0)) {
-            if (n.children.get(0).move == CbhMoves.NULL_MOVE) {
-                pass = n.children.get(0);
-                main = moves(n).isEmpty(); // with another move there, that one is the main line
-            }
-        }
-        if (pass == null) {
-            java.util.ArrayDeque<CbhMoves.Node> open = new java.util.ArrayDeque<>(List.of(tree.root));
-            while (pass == null && !open.isEmpty()) {
-                for (CbhMoves.Node child : open.pop().children) {
-                    if (child.move == CbhMoves.NULL_MOVE) {
-                        pass = child;
-                        break;
-                    }
-                    open.add(child);
-                }
-            }
-        }
-        String what = (main ? "main line" : "variation") + " cut at a " + cz.technecium.openchessdb.db.ImportResult.NULL_MOVE;
-        return pass == null ? what : what + ", " + cz.technecium.openchessdb.db.ImportResult.moveNumber(start + pass.ply);
-    }
-
     private static void comment(StringBuilder out, String text) {
         out.append('{').append(text).append("} ");
     }
 
-    /** The moves that can be played after a move, the null moves left out: the application has no such move. */
-    private static List<CbhMoves.Node> moves(CbhMoves.Node after) {
-        List<CbhMoves.Node> real = new ArrayList<>(after.children.size());
-        for (CbhMoves.Node n : after.children) {
-            if (n.move != CbhMoves.NULL_MOVE) {
-                real.add(n);
-            }
-        }
-        return real;
-    }
-
     /**
      * Writes a line from the given move on, with the alternatives to each of its moves in brackets.
-     * A null move and what follows it is left out; where it was the first of several moves, the
-     * next of them takes its place.
+     * A null move is written as "--".
      */
     private static void line(StringBuilder out, CbhMoves.Node first, List<CbhMoves.Node> alternatives, int start) {
         boolean number = true;
@@ -441,7 +392,7 @@ public final class CbhDatabase implements Closeable {
                 out.append(") ");
                 number = true;
             }
-            List<CbhMoves.Node> next = moves(n);
+            List<CbhMoves.Node> next = n.children;
             if (next.isEmpty()) {
                 return;
             }
@@ -470,7 +421,7 @@ public final class CbhDatabase implements Closeable {
         }
         // the last move of the main line gets what is said about moves the game does not have
         CbhMoves.Node last = tree.root;
-        for (List<CbhMoves.Node> next = moves(last); !next.isEmpty(); next = moves(last)) {
+        for (List<CbhMoves.Node> next = last.children; !next.isEmpty(); next = last.children) {
             last = next.get(0);
         }
         int i = 14;

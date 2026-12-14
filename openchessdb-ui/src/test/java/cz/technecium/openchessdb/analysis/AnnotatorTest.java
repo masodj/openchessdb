@@ -61,6 +61,16 @@ class AnnotatorTest {
     }
 
     @Test
+    void aNullMoveIsNotJudged() throws Exception {
+        // Black passes where the engine sees a move that wins: a pass is no move of the player's to blame
+        GameTree tree = game("e4", "--", "d4", "e5");
+        Annotator.Result result = comment(tree, Map.of(1, List.of(line(1, 900, null, "e7e5"))));
+        assertTrue(result.notes().isEmpty(), result.notes().toString());
+        Annotator.apply(tree, result);
+        assertTrue(movetext(tree).startsWith("1. e4 -- 2. d4 e5 "), movetext(tree));
+    }
+
+    @Test
     void aMoveThatAllowsMateIsMarkedExplainedAndGivenABetterOne() throws Exception {
         GameTree tree = game("e4", "e5", "Qh5", "Nc6", "Bc4", "Nf6", "Qxf7#");
         Annotator.Result result = comment(tree, Map.of(

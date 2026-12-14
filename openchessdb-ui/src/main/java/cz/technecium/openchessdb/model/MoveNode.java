@@ -76,13 +76,19 @@ public final class MoveNode {
         return board;
     }
 
+    /** True for a null move, a pass: the side to move let the other move again. */
+    public boolean isNull() {
+        return !isRoot() && move == Move.NULL;
+    }
+
+    /** Where the moved piece came from; -1 for the start of the game and for a null move, which moves none. */
     public int fromSquare() {
-        return isRoot() ? -1 : Move.from(move);
+        return isRoot() || move == Move.NULL ? -1 : Move.from(move);
     }
 
     /** Where the moved piece went; for castling the king's square, also where Chess960 stores it as the king's move onto the rook. */
     public int toSquare() {
-        return isRoot() ? -1 : parent.board.isCastling(move) ? Board.castlingKingTarget(move) : Move.to(move);
+        return isRoot() || move == Move.NULL ? -1 : parent.board.isCastling(move) ? Board.castlingKingTarget(move) : Move.to(move);
     }
 
     public boolean white() {

@@ -197,6 +197,8 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
    with its result, the moves to mate and DTZ (half-moves to the next capture or pawn move).
 5. **Edit**: drag pieces to enter moves. A different move in the middle of a game starts a
    variation. The *Annotate* tab and the right-click menu in the notation add comments and symbols.
+   *Null move* there lets the side to move pass (`--`): for a game at odds, for a move that is not
+   known, or to show what one side threatens.
    Arrows and coloured squares are drawn on the board with the right mouse button: drag for an arrow
    (orange; with Ctrl red, with Shift green, with Alt blue), click for a square (red, or the colour of
    the key held). The same again takes one away. They are kept with the move, in the way ChessBase,
@@ -226,6 +228,7 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 | Ctrl+N / Ctrl+S | New game / save game |
 | Ctrl+D | Game data |
 | Ctrl+K | Comment on the current move |
+| Ctrl+U | Null move: the side to move passes |
 | Ctrl+O / Ctrl+I | Open a database / import PGN |
 | Ctrl+F | Search for a position |
 | Ctrl+G | Search games by players, event, date, Elo, result … |
@@ -267,14 +270,14 @@ docs/        the website (GitHub Pages) and the images for this page
 
 ## Limitations
 
-- Null moves (`Z0`, `--`) are not supported: a game with one in its main line is not imported, a
-  variation is cut at it.
+- A database with null moves in it is not for versions before 1.8.0: they call such a game
+  damaged and cannot build the index of positions of such a database.
 - Position search covers the main line of a game, not its variations.
 - Of ChessBase databases, the classic format is read, and only read: a `.cbh` file with its
   `.cbg`, `.cba`, `.cbp`, `.cbt` files beside it, or all of them packed in a `.cbv` archive. Not
   read: the newer `.2cbh` format, archives protected by a password (`.cbz`), coloured arrows and
   squares, clock times and engine evaluations, training questions, pictures and sounds, and the
-  texts between the games. A line with a null move is cut at it. Names and comments
+  texts between the games. Names and comments
   that are not UTF-8 are read in the code page chosen as *Encoding* in the import dialog
   (windows-1250 for Czech; UTF-8 there stands for western Europe).
 - A database can be open in one process at a time.

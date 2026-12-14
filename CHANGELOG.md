@@ -2,6 +2,26 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.8.0 – 2026-12-14
+
+- **Null moves**: a game can have a move in which a side passes, written `--`. Such moves are in
+  games at odds (White moves twice), stand for moves that the score does not have, and show a
+  threat in commentary. Until now a line ended at one - in Mega Database 2027 that cut 2,123
+  games short, more than half of them in the main line - and a PGN game with one in its main
+  line was not imported at all. Now they are read from PGN and from ChessBase databases, kept,
+  shown, printed and written to PGN, in the main line and in variations; the position after one
+  is found by the position search. *Null move* on the *Annotate* tab (Ctrl+U) enters one. Only a
+  side in check cannot pass. The automatic commentary does not judge a pass.
+  Games imported before have to be imported again to get their missing moves back. A database
+  with null moves is not for older versions of OpenChessDB: they call such a game damaged, and
+  cannot build the index of positions of a database that has one.
+- For those who use `openchessdb-core`: new are `GameMove.isNull()`, `Move.NULL`, `San.NULL`,
+  `Board.canPass()` and `GameCodec.NULL_MOVE`. For a null move `GameMove.from()` and `to()` are
+  null, and `San.parse()` gives `Move.NULL` for "--" instead of -1. Gone again, there being
+  nothing left to count, is what 1.7.1 added for lines cut at a null move:
+  `ImportResult.nullMoves()` (also in the record's constructor), `ImportResult.NOTE_TAG` and
+  `NULL_MOVE`, `CbhDatabase.Progress.withNullMoves()` and `GameCodec.Prepared.cutAtNullMove()`.
+
 ## 1.7.1 – 2026-12-14
 
 - **The window is where it was**: the application remembers the place and the size of its main
