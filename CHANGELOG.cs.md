@@ -2,6 +2,52 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.8.2 – 2026-12-15
+
+- **Otevřené partie se vrátí tak, jak jste je opustili**: při příštím spuštění je každá znovu
+  otevřená partie – ve své záložce i mezi šachovnicemi multiboardu – na tahu, na kterém byla,
+  i ve variantě, a šachovnice je otočená jako předtím. Dosud začínala každá na prvním tahu.
+  Totéž platí při změně jazyka nebo velikosti písma.
+- **Vysílání z Lichess v multiboardu**: *Databáze → Vysílání* ukáže turnaje, které Lichess vysílá,
+  s jejich koly, v dialogu, který jde zvětšit; kolo se vybere tam, nebo adresou z prohlížeče (kola, některé jeho partie, nebo
+  turnaje – pak se vezme právě hrané kolo). Partie kola se otevřou vedle sebe v multiboardu
+  pojmenovaném podle kola – šestnáct šachovnic, kolo s více partiemi dostane další multiboardy,
+  nejvýš osm – a každá šachovnice se posouvá s partií:
+  na posledním tahu se ukáže nový, kdo se v partii vrátil, zůstane, kde je, a partie, do které
+  se psalo, se už nemění. Taková šachovnice má pod sebou tlačítko *Zpět k vysílání*: na poslední
+  tah, bez toho, co se na ní hrálo nebo psalo, a dál se posouvá s partií. *Uložit partie kola do …* v nabídce záložky zkopíruje všechny partie
+  kola do databáze, která je vpředu. Partie kola otevřená ve vlastní
+  záložce zůstává i v multiboardu a sleduje se na obou místech. Záložka sledovaného kola – nebo
+  takové partie – má červenou tečku. Na kolo, které ještě
+  nezačalo, se čeká – když o ně požádáte znovu, nabídne se čekání ukončit – a kolo se sleduje,
+  dokud je Lichess neoznačí za dohrané, protože partie do něj může přibýt později. Prázdná
+  kapitola, kterou má kolo na Lichess, než přijdou jeho partie, není partie: nedostane šachovnici a neukládá se.
+  Partie vysílání a jiné partie se nemíchají: multiboard kola
+  bere jen partie toho kola a ty do jiného multiboardu nejdou. Kolo se sleduje, dokud je jeho multiboard
+  otevřený a hraje se; ztracené spojení se naváže znovu. Lichess dává kolo číst jen s přístupovým tokenem účtu
+  (oprávnění `study:read`): program se na něj zeptá napoprvé, změní se v *Nastavení → Token
+  Lichess*, uchovává se v nastavení na tomto počítači a posílá se jen na Lichess.
+- **Nová partie nikdy nepřepíše otevřenou partii**: *Nová partie* (Ctrl+N; standardní, Chess960
+č  nebo z pozice) dosud dávala novou partii do záložky, která je vpředu, po dotazu na neuložené
+  změny partie v ní. Nově partie zůstane, jak je, a nová dostane vlastní záložku; je-li vpředu
+  multiboard, stane se další šachovnicí toho multiboardu, dokud v něm je místo. Ustoupí jen
+  prázdná nová partie, na které se nic neudělalo. *Nová partie v nové záložce* z nabídky
+  tlačítka zmizela: taková je teď každá.
+
+- **Okno přes celou obrazovku je takové i po dalším startu** (macOS): zelené tlačítko dá okno
+  přes celou obrazovku, což pro Javu není maximalizace, takže se program vracel jako běžné
+  okno o velikosti obrazovky. Nově se vrátí přes celou obrazovku a po opuštění toho režimu má
+  okno velikost, jakou mělo předtím. Systém pustí okno do toho režimu, až když je vidět;
+  ukáže se proto ve velikosti obrazovky, aby přechod byl jen malý krok.
+- **Okno přesahující okraj obrazovky se vrátí tam, kde bylo**: okno se při startu posouvalo celé
+  na obrazovku, takže okno ponechané zčásti mimo ni, nebo níž, než může být okno vysoké jako
+  obrazovka, se vrátilo jinam. Nově se vrátí tam, kde bylo, pokud je vidět dost jeho záhlaví;
+  jen okno větší než obrazovka se na ni zmenší. A kde systém okno ukáže jinde, než bylo
+  umístěno, vrátí se na své místo.
+- **Poloha okna se pamatuje průběžně**: dosud se zapisovala jen při ukončení programu zavřením
+  okna nebo příkazem *Ukončit*. Program zastavený zvenku – tlačítkem Stop ve vývojovém
+  prostředí, signálem – se vrátil tam, kde byl předminule.
+
 ## 1.8.1 – 2026-12-14
 
 - **Více vybraných partií se otevře každá ve své záložce**: když bylo v seznamu vybráno víc

@@ -44,6 +44,10 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
 - **Your games from Lichess and Chess.com.** Name a player and OpenChessDB downloads their games
   into a database of its own; later downloads fetch only what is new. Copy the games you want to
   keep into your own database.
+- **Broadcasts of Lichess, live.** *Broadcast* lists the tournaments Lichess relays; pick a round,
+  or paste its address from the browser, and its games open side by side in a multiboard, every
+  board moving on as the moves are played. The games of the round go into your database with one
+  command. Lichess reads a round only with the access token of an account, which you give once.
 - **Czech team competitions.** Pick a league or a regional competition from www.chess.cz and get
   the games its organisers publish, whether they attach a file per round or one that grows.
 - **Tournaments on chess-results.com.** Give the address of a tournament's or league's page there
@@ -87,7 +91,7 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
   tab of the multiboard) are added to a
   multiboard that is open, tabs of games are joined into a new one, and a multiboard can be
   given a name (right-click its tab). The saved games that are open when you leave - tabs and multiboards -
-  are open again at the next start.
+  are open again at the next start, each at the move it was at and with its board turned as it was.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings. A double click on a line adds it to the game.
 - **Open source.** MIT licensed, the database library included.
@@ -214,6 +218,20 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
    ones while you go on working; *Download by itself* in the same dialog has the application fetch the new
    games of a source in the background - at every start, once a day or once a week - without opening its database; *Copy to
    database* in the right-click menu of the list puts the selected games into another open database.
+   **Broadcasts**: *Database → Broadcast* shows the broadcasts of Lichess with their rounds; choose
+   one, or paste the address of a round, of one of its games or of a tournament from the browser. The
+   first time it asks for an access token of your Lichess account that may read studies
+   (`study:read`) - *Make a token at Lichess* opens the page where it is made; *Settings → Lichess
+   token* changes it later. The games of the round come into a multiboard called as the round, sixteen
+   boards; a round with more games gets further multiboards, up to eight. A board at the last move shows every new move; if you go back in a game, it stays
+   where you are; a game you write into is yours and is not touched any more. *Back to the broadcast*
+   (↺ under such a board) returns it to the last move of the game as it is played, without what you
+   played or wrote there. A game of the round you open in a tab of its own keeps its board in the multiboard and is
+   followed in both places; the tab of what is followed has a red dot. The multiboard of a round takes the games of that
+   round only, and they go into no other multiboard. The menu of the tab has
+   *Save the games of the round into …* for the database in front - all games of the round, also those
+   that have no board. The round is followed for as long as its multiboard is open and its games are
+   being played; it is not opened again at the next start.
 7. **Print**: *Database → Print* (or the right-click menu of the game list) shows a preview of the
    pages. *Annotate → Diagram* marks the moves after which a diagram is printed.
 8. **Analyse**: *Analysis → Kibitzer* opens an engine on the current position; double-click one of its
@@ -229,9 +247,9 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 | ↑ / ↓ | Switch between variations (the alternatives to the current move) |
 | Ctrl+↓ / Ctrl+↑ | Next / previous game of the list (also F10 / Ctrl+F10) |
 | Enter or double-click in the game list | Open the game in a new tab - with Enter all selected games, a tab each; the list keeps the focus |
-| Ctrl+T / Ctrl+W | New game in a new tab / close the tab of the game |
+| Ctrl+T / Ctrl+W | New game in a tab of its own, also with a multiboard in front / close the tab of the game |
 | Drag a tab of a game | To another place among the tabs; onto the tab of a multiboard to add the game to it; out of the tabs for a window of its own |
-| Ctrl+N / Ctrl+S | New game / save game |
+| Ctrl+N / Ctrl+S | New game – in a tab of its own, or as another board of the multiboard in front; the game that is open stays / save game |
 | Ctrl+D | Game data |
 | Ctrl+K | Comment on the current move |
 | Ctrl+U | Null move: the side to move passes |
@@ -294,11 +312,11 @@ docs/        the website (GitHub Pages) and the images for this page
 
 When it starts, at most once a day, OpenChessDB asks GitHub (api.github.com) for the number of the
 latest release, to tell you about a newer version; it sends its own name and version and nothing
-else, and *Settings → Updates* switches it off. Apart from that it sends nothing, unless you download games under *Sources* (by hand, or by itself for the sources you set that for - none to begin with) or look at the *Opening tree* or the *Tablebase*. For a download it asks lichess.org or api.chess.com for
+else, and *Settings → Updates* switches it off. Apart from that it sends nothing, unless you download games under *Sources* (by hand, or by itself for the sources you set that for - none to begin with) follow a *Broadcast* or look at the *Opening tree* or the *Tablebase*. For a download it asks lichess.org or api.chess.com for
 the public games of the user name you entered, reads the pages and PGN files of the competition
 you chose from www.chess.cz, or the page of the tournament you named on chess-results.com and its
 page of games, whose form it sends for the rounds that have new games, or the list of issues and the game files of The Week in Chess from
-theweekinchess.com, or the file at the address you gave, and tells the server its own name and version. While the *Opening tree* tab is showing - and
+theweekinchess.com, or the file at the address you gave, and tells the server its own name and version. For a *Broadcast* it asks lichess.org for the list of its broadcasts and for the games of the round you chose, as long as its multiboard is open; with the round goes the access token of your Lichess account, which you gave for that and which is kept in the settings of the application on your computer and sent nowhere else. While the *Opening tree* tab is showing - and
 only then - the position on the board is sent to the opening explorer of Lichess; likewise to its endgame tablebase while the *Tablebase* tab is showing. The
 downloaded games are kept in the data folder of the application (`%LOCALAPPDATA%\OpenChessDB\sources`,
 `~/Library/Application Support/OpenChessDB/sources`, `~/.local/share/openchessdb/sources`).
@@ -325,7 +343,7 @@ See the [changelog](CHANGELOG.md) ([česky](CHANGELOG.cs.md)).
 
 To [Lichess](https://lichess.org), the free and open-source chess server. The *Opening tree* and
 the *Tablebase* show what its opening explorer and its Syzygy endgame tablebase answer, and the
-games of a player on Lichess come through its public interface. The names of the openings in the
+games of a player on Lichess and the rounds of its broadcasts come through its public interface. The names of the openings in the
 *Player profile* are from its table of openings; the Czech names were added for OpenChessDB. Lichess runs on donations; if
 you use it, consider [supporting it](https://lichess.org/patron).
 

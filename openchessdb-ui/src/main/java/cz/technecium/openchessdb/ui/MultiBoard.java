@@ -32,6 +32,8 @@ final class MultiBoard extends JPanel {
     private final List<GamePane> members = new ArrayList<>();
     private final Map<GamePane, JPanel> cells = new IdentityHashMap<>();
     private final Map<GamePane, JLabel> captions = new IdentityHashMap<>();
+    private final java.util.Map<GamePane, javax.swing.JButton> backs = new java.util.HashMap<>();
+    private java.util.function.Function<GamePane, Runnable> back = pane -> null;
     /** The boards, in as many columns as make them largest in the room there is. */
     private final JPanel grid = new JPanel(new GridLayout(0, 1, GAP, GAP)) {
         private static final long serialVersionUID = 1L;
@@ -97,6 +99,12 @@ final class MultiBoard extends JPanel {
         caption.setMinimumSize(new Dimension(0, 0)); // a long name gives way to the buttons beside it
         // under the board: who plays, and the two things that are done to a game as one of several
         JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+        // only on a board of a broadcast that is not at the game as it is played
+        javax.swing.JButton live = small("\u21ba", t("broadcast.back"), () -> goBack(pane));
+        live.setForeground(Theme.accent());
+        live.setVisible(back.apply(pane) != null);
+        backs.put(pane, live);
+        buttons.add(live);
         buttons.add(small("\u2197", t("multiboard.toTab"), () -> toTab.accept(pane)));
         buttons.add(small("\u00d7", t("multiboard.remove"), () -> remove.accept(pane)));
         JPanel foot = new JPanel(new BorderLayout());
@@ -116,6 +124,9 @@ final class MultiBoard extends JPanel {
             private void show(java.awt.event.MouseEvent e) {
                 if (e.isPopupTrigger()) {
                     javax.swing.JPopupMenu popup = new javax.swing.JPopupMenu();
+                    if (back.apply(pane) != null) {
+                        popup.add(t("broadcast.back")).addActionListener(a -> goBack(pane));
+                    }
                     popup.add(t("multiboard.toTab")).addActionListener(a -> toTab.accept(pane));
                     popup.add(t("multiboard.remove")).addActionListener(a -> remove.accept(pane));
                     popup.show(e.getComponent(), e.getX(), e.getY());
@@ -193,6 +204,27 @@ final class MultiBoard extends JPanel {
         return button;
     }
 
+    /**
+     * For a board of a broadcast: what takes it back to its game as it is played, or null while it
+     * is there - or is no such board.
+     */
+    void onBack(java.util.function.Function<GamePane, Runnable> back) {
+        this.back = back;
+    }
+
+    private void goBack(GamePane pane) {
+        Runnable go = back.apply(pane);
+        if (go != null) {
+            go.run();
+        }
+        refresh(pane);
+    }
+
+    /** The button under a board that takes it back to the broadcast; it shows only where there is a way back. */
+    javax.swing.JButton backButton(GamePane pane) {
+        return backs.get(pane);
+    }
+
     /** What the buttons under a board do: move its game into a tab of its own, and take it out of the multiboard. */
     void onGame(java.util.function.Consumer<GamePane> toTab, java.util.function.Consumer<GamePane> remove) {
         this.toTab = toTab;
@@ -209,6 +241,7 @@ final class MultiBoard extends JPanel {
         grid.remove(places.remove(pane));
         cells.remove(pane);
         captions.remove(pane);
+        backs.remove(pane);
         side.remove(pane);
         if (focused == pane) {
             focused = members.isEmpty() ? null : members.get(Math.max(0, index - 1));
@@ -257,6 +290,10 @@ final class MultiBoard extends JPanel {
         if (caption != null) {
             caption.setText(pane.caption());
         }
+        javax.swing.JButton live = backs.get(pane);
+        if (live != null) {
+            live.setVisible(back.apply(pane) != null);
+        }
     }
 
     /** What the user called the multiboard, or null: then it goes by "Multiboard" and its number. */
@@ -290,6 +327,17 @@ final class MultiBoard extends JPanel {
     /** The name and how many games there are: what a menu offers it by. */
     String label() {
         return t("multiboard.title", name(), members.size());
+    }
+
+    private boolean live;
+
+    /** Whether its games are those of a broadcast that is being followed: its tab says so. */
+    boolean live() {
+        return live;
+    }
+
+    void setLive(boolean on) {
+        live = on;
     }
 
     /** What the tab is called; a star says that a game of it has changes that are not saved. */

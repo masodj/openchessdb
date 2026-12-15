@@ -105,6 +105,7 @@ public class SourceDownloadTest {
         Tablebase.site = address;
         UpdateCheck.site = address;
         SourceDownload.pauseSeconds = 1;
+        BroadcastFollower.secondMillis = 20; // a round is asked for again in a third of a second
         System.setProperty(SourceList.DIRECTORY_PROPERTY, directory.toString());
     }
 

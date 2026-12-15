@@ -25,6 +25,15 @@ class OpenGamesTest {
         assertEquals(List.of(new OpenGame(A, 7, false, true, -1, null)),
                 OpenGames.parse(OpenGames.text(List.of(new OpenGame(A, 7, true, true, -1, null)), 8192)));
         assertEquals("", OpenGames.text(List.of(), 8192));
+
+        // where in the game the board was, and whether it was turned
+        games = List.of(new OpenGame(A, 7, false, true, -1, null, "12.v1.3", false), new OpenGame(A, 8, false, false, 0, "Mine", "", true),
+                new OpenGame(A, 9, false, false, 0, "Mine", "40", true), new OpenGame(A, 10, false, false, -1, null));
+        text = OpenGames.text(games, 8192);
+        assertEquals("=" + A + "\n0\t7\t1\t-1\t\t12.v1.3\t0\n0\t8\t0\t0\tMine\t\t1\n0\t9\t0\t0\tMine\t40\t1\n0\t10\t0\t-1\t\n", text);
+        assertEquals(games, OpenGames.parse(text));
+        assertEquals(List.of(new OpenGame(A, 7, false, false, -1, null)), OpenGames.parse("=" + A + "\n0\t7\t0\t-1\t\tnot a way\t0\n"),
+                "a place that is none is the start");
     }
 
     @Test

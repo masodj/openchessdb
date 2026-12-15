@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, FIGURINES, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, FIGURINES, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT, BROADCAST
     }
 
     Ribbon() {
@@ -294,6 +294,16 @@ final class Ribbon extends JTabbedPane {
                     g.setColor(ACCENT);
                     g.draw(new java.awt.geom.Arc2D.Double(10, 11, 9, 9, -120, 250, java.awt.geom.Arc2D.OPEN));
                     g.draw(path(9.5, 11, 10.5, 15, 14.5, 14));
+                }
+                case BROADCAST -> { // a mast that sends: waves to both sides of its top
+                    g.draw(path(8, 21, 12, 10, 16, 21));
+                    g.draw(new Line2D.Double(9.5, 17, 14.5, 17));
+                    g.setColor(ACCENT);
+                    g.fill(new java.awt.geom.Ellipse2D.Double(10.5, 6.5, 3, 3));
+                    g.draw(new java.awt.geom.Arc2D.Double(7, 3, 10, 10, 125, 110, java.awt.geom.Arc2D.OPEN));
+                    g.draw(new java.awt.geom.Arc2D.Double(7, 3, 10, 10, -55, 110, java.awt.geom.Arc2D.OPEN));
+                    g.draw(new java.awt.geom.Arc2D.Double(3, -1, 18, 18, 135, 90, java.awt.geom.Arc2D.OPEN));
+                    g.draw(new java.awt.geom.Arc2D.Double(3, -1, 18, 18, -45, 90, java.awt.geom.Arc2D.OPEN));
                 }
                 case COMPACT -> { // two arrows pressing a bar together
                     g.draw(new RoundRectangle2D.Double(4, 10, 16, 4, 2, 2));

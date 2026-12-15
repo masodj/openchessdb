@@ -74,6 +74,9 @@ final class GamePane extends JPanel {
         /** The game, its data or its state of being saved changed: titles are to say so. */
         void gameChanged(GamePane game);
 
+        /** Begins a new game beside the one that asks for it: a game that is open is never given up for a new one. */
+        void newGame(GamePane from, GameTree game);
+
         /** Where master games picked in the opening tree can be copied to: what to call each place, and how to copy there. */
         Map<String, java.util.function.Consumer<List<String>>> masterGameTargets(GamePane game);
     }
@@ -430,6 +433,75 @@ final class GamePane extends JPanel {
     }
 
     /** Whether this is a new game nothing was done to: not of a database, without a move and without a change. */
+    /**
+     * Where in the game the board is, as the way there from its start: "12.v1.3" is twelve moves
+     * on, then the second of the moves that can follow, then three more on. Empty at the start.
+     */
+    String place() {
+        java.util.Deque<Integer> way = new java.util.ArrayDeque<>();
+        for (MoveNode n = current; !n.isRoot(); n = n.parent()) {
+            way.push(n.parent().children().indexOf(n));
+        }
+        StringBuilder text = new StringBuilder();
+        int on = 0;
+        for (int child : way) {
+            if (child == 0) {
+                on++;
+                continue;
+            }
+            if (on > 0) {
+                text.append(on).append('.');
+                on = 0;
+            }
+            text.append('v').append(child).append('.');
+        }
+        if (on > 0) {
+            text.append(on).append('.');
+        }
+        return text.isEmpty() ? "" : text.substring(0, text.length() - 1);
+    }
+
+    /** Goes where {@link #place} said - as far as the game goes that way, if it is not the game it was. */
+    void goTo(String place) {
+        MoveNode to = tree.root();
+        try {
+            way:
+            for (String step : place.split("\\.")) {
+                if (step.isEmpty()) {
+                    continue;
+                }
+                if (step.charAt(0) == 'v') {
+                    int child = Integer.parseInt(step.substring(1));
+                    if (child < 0 || child >= to.children().size()) {
+                        break;
+                    }
+                    to = to.children().get(child);
+                    continue;
+                }
+                for (int on = Integer.parseInt(step); on > 0; on--) {
+                    if (to.next() == null) {
+                        break way;
+                    }
+                    to = to.next();
+                }
+            }
+        } catch (NumberFormatException e) {
+            // not a way of ours: as far as it was read
+        }
+        select(to);
+    }
+
+    /** How many games were put into the pane so far: who put one there knows by it whether it is still the one. */
+    int loaded() {
+        return loaded;
+    }
+
+    /** The game has changes that are not saved, whatever is done and taken back from here on. */
+    void markChanged() {
+        dirty = true;
+        savedStep = -1;
+    }
+
     boolean untouched() {
         return gameId < 0 && !dirty && tree.root().next() == null;
     }
@@ -1249,11 +1321,9 @@ final class GamePane extends JPanel {
         startGame(GameTree.newGame());
     }
 
-    /** Puts a new game into the editor, after asking about unsaved changes of the one that is there. */
+    /** Begins a new game - beside this one, which stays as it is: in a tab of its own, or as another board of its multiboard. */
     void startGame(GameTree game) {
-        if (confirmLeavingGame()) {
-            setGame(game, -1, null);
-        }
+        host.newGame(this, game);
     }
 
     /** What the New game button offers: a standard game, a Chess960 game or a game from any position. */

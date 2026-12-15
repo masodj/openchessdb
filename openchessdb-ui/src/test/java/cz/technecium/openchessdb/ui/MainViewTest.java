@@ -413,7 +413,9 @@ class MainViewTest {
         // what a window built anew needs to open the games again
         view.detachGame(first, null);
         List<MainView.OpenGame> saved = view.openGames();
-        assertEquals(List.of(new MainView.OpenGame(dir, 0, true, true, -1, null), new MainView.OpenGame(dir, 1, false, false, -1, null)), saved);
+        // ... the first one a move on and its board turned, as it was left above
+        assertEquals(List.of(new MainView.OpenGame(dir, 0, true, true, -1, null, "1", true), new MainView.OpenGame(dir, 1, false, false, -1, null)),
+                saved);
         MainView fresh = new MainView();
         view.closeDatabase();
         fresh.openDatabase(dir);
@@ -556,7 +558,8 @@ class MainViewTest {
             // the tab is closed with all its games, and a view built anew has them side by side again
             view.renameMultiboard(several, "Karpov");
             List<MainView.OpenGame> saved = view.openGames();
-            assertEquals(List.of(new MainView.OpenGame(dir, 0, false, false, 0, "Karpov"), new MainView.OpenGame(dir, 1, false, true, 0, "Karpov")), saved);
+            assertEquals(List.of(new MainView.OpenGame(dir, 0, false, false, 0, "Karpov", "1", false),
+                    new MainView.OpenGame(dir, 1, false, true, 0, "Karpov")), saved);
             view.closeGame(view.game());
             assertEquals(1, view.gameTabs().getTabCount());
             assertEquals(1, view.gamePanes().size());
@@ -884,8 +887,20 @@ class MainViewTest {
         view.moveTab(tabs.getComponentAt(0), 1);
         view.toMultiboard((GamePane) tabs.getComponentAt(0), (MultiBoard) tabs.getComponentAt(1));
         assertEquals(List.of("M", "0", "3", "1"), order.get());
+        // ... every game at the move it is at, and its board turned as it is
+        GamePane inTab = (GamePane) tabs.getComponentAt(1), onBoard = ((MultiBoard) tabs.getComponentAt(0)).members().get(1);
+        inTab.goToEnd();
+        inTab.flipBoard();
+        String lastMove = inTab.current.san();
+        onBoard.goToStart();
+        onBoard.goForward();
+        onBoard.goForward();
+        String third = onBoard.current.san();
+        assertEquals("2", onBoard.place());
         List<MainView.OpenGame> saved = view.openGames();
         assertEquals(List.of(4, 5, 2, 0, 3, 1), saved.stream().map(MainView.OpenGame::id).toList());
+        assertEquals(List.of("", "2", "", String.valueOf(plies(inTab)), "", ""), saved.stream().map(MainView.OpenGame::place).toList());
+        assertEquals(List.of(false, false, false, true, false, false), saved.stream().map(MainView.OpenGame::flipped).toList());
 
         // the menu of a tab closes the tabs on one side of it, or all of them
         java.util.function.Function<Integer, List<javax.swing.JMenuItem>> closing = i -> {
@@ -914,6 +929,12 @@ class MainViewTest {
                 .mapToObj(i -> again.getComponentAt(i) instanceof GamePane g ? String.valueOf(g.gameId) : "M").toList());
         assertEquals(List.of(4, 5, 2), ((MultiBoard) again.getComponentAt(0)).members().stream().map(g -> g.gameId).toList());
         assertEquals(saved, fresh.openGames());
+        GamePane tabAgain = (GamePane) again.getComponentAt(1), boardAgain = ((MultiBoard) again.getComponentAt(0)).members().get(1);
+        assertEquals(lastMove, tabAgain.current.san());
+        assertNull(tabAgain.current.next());
+        assertTrue(tabAgain.board.isFlipped());
+        assertEquals(third, boardAgain.current.san());
+        assertFalse(boardAgain.board.isFlipped());
         // only multiboards: the empty game the view begins with does not stay in front of them
         MainView boardsOnly = new MainView();
         fresh.closeDatabase();
@@ -924,6 +945,65 @@ class MainViewTest {
         assertEquals(3, boardsOnly.gamePanes().size());
         boardsOnly.closeDatabase();
         boardsOnly.shutdown();
+    }
+
+    @Test
+    void aNewGameNeverTakesThePlaceOfAGameThatIsOpen() throws Exception {
+        addSecondGame();
+        // the empty game the view begins with gives way: nothing was done to it
+        GamePane empty = view.game();
+        assertSame(empty, view.startGame(cz.technecium.openchessdb.model.GameTree.newGame()));
+        assertEquals(1, view.gamePanes().size());
+
+        // a game that is open stays; the new one gets a tab of its own - with Ctrl+N, and from the menu of the button
+        view.openGame(0);
+        assertSame(empty, view.game());
+        assertTrue(press(board, java.awt.event.KeyEvent.VK_N, java.awt.event.InputEvent.CTRL_DOWN_MASK));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(List.of(0, -1), view.gamePanes().stream().map(g -> g.gameId).toList());
+        assertEquals("new game", view.gameTabs().getTitleAt(1));
+        GamePane fresh = view.game();
+        assertSame(fresh, view.gameTabs().getSelectedComponent());
+        assertEquals(0, empty.gameId, "the game that was in front is as it was");
+        javax.swing.JPopupMenu kinds = fresh.newGameMenu();
+        assertEquals(List.of("Standard game", "Chess960 game\u2026", "Game from a position\u2026"),
+                java.util.Arrays.stream(kinds.getComponents()).map(c -> ((javax.swing.JMenuItem) c).getText()).toList());
+        ((javax.swing.JMenuItem) kinds.getComponent(0)).doClick();
+        assertSame(fresh, view.game(), "an empty new game is as good as a new one");
+        assertEquals(2, view.gamePanes().size());
+        view.validate();
+        board = view.board();
+        drag("e2", "e4"); // also a game with changes that are not saved stays, and nothing is asked
+        ((javax.swing.JMenuItem) fresh.newGameMenu().getComponent(0)).doClick();
+        assertEquals(3, view.gamePanes().size());
+        assertTrue(fresh.dirty);
+        assertEquals("e4", fresh.current.san());
+        view.closeGame(view.game());
+        fresh.dirty = false;
+        view.closeGame(fresh);
+
+        // in a multiboard the new game is another board of it - until the multiboard is full
+        MultiBoard several = view.openMultiboard(new int[] {1});
+        assertEquals("Multiboard (1)", view.gameTabs().getTitleAt(1));
+        GamePane added = view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
+                cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/8/8/8/8/8/8/4K2R w K - 0 1"), false));
+        assertEquals(List.of(1, -1), several.members().stream().map(g -> g.gameId).toList());
+        assertSame(added, several.focused());
+        assertSame(added, view.game());
+        assertEquals("Multiboard (2)", view.gameTabs().getTitleAt(1));
+        assertEquals(2, view.gameTabs().getTabCount());
+        assertEquals("4k3/8/8/8/8/8/8/4K2R w K - 0 1", added.current.board().toFen());
+        assertSame(added, view.startGame(cz.technecium.openchessdb.model.GameTree.newGame()), "the empty board is the new game");
+        view.choose(several.members().get(0));
+        while (several.members().size() < MultiBoard.MOST) {
+            GamePane more = view.startGame(cz.technecium.openchessdb.model.GameTree.newGame());
+            more.dirty = true; // not an empty game to be taken again
+            view.choose(several.members().get(0));
+        }
+        GamePane beside = view.startGame(cz.technecium.openchessdb.model.GameTree.newGame());
+        assertNull(beside.multiboard, "a full multiboard takes no more: the game gets a tab");
+        assertEquals(3, view.gameTabs().getTabCount());
+        several.members().forEach(g -> g.dirty = false);
     }
 
     @Test
@@ -1249,6 +1329,233 @@ class MainViewTest {
     }
 
     @Test
+    void aRoundOfABroadcastIsFollowedInAMultiboard() throws Exception {
+        var server = new cz.technecium.openchessdb.source.SourceDownloadTest();
+        java.lang.reflect.Method start = server.getClass().getDeclaredMethod("startServer");
+        java.lang.reflect.Method stop = server.getClass().getDeclaredMethod("stopServer");
+        start.setAccessible(true);
+        stop.setAccessible(true);
+        java.lang.reflect.Field serverTmp = server.getClass().getDeclaredField("tmp");
+        serverTmp.setAccessible(true);
+        serverTmp.set(server, tmp);
+        start.invoke(server);
+        System.setProperty(cz.technecium.openchessdb.source.Broadcasts.TOKEN_PROPERTY, "tok");
+        try {
+            String stream = "/api/stream/broadcast/round/abcdEFG1.pgn";
+            java.util.function.BiFunction<String, String, String> round = (moves, result) ->
+                    // the empty chapter a round of Lichess has before its games come, as Lichess sends it: never a board, never saved
+                    "[Event \"Round 3: Chapter 1\"]\n[Site \"https://lichess.org/broadcast/open-2026/round-3/abcdEFG1/chapTER1\"]\n"
+                    + "[Result \"*\"]\n[Variant \"Standard\"]\n[GameURL \"https://lichess.org/broadcast/open-2026/round-3/abcdEFG1/chapTER1\"]\n\n *\n\n\n"
+                    + "[Event \"Open 2026\"]\n[White \"Carlsen, Magnus\"]\n[Black \"Nakamura, Hikaru\"]\n[Result \"" + result + "\"]\n\n"
+                    + moves + " " + result + "\n\n"
+                    + "[Event \"Open 2026\"]\n[White \"Caruana, Fabiano\"]\n[Black \"So, Wesley\"]\n[Result \"1/2-1/2\"]\n\n"
+                    + "1. d4 d5 2. c4 1/2-1/2\n\n";
+            server.page(stream, round.apply("1. e4 e5", "*"));
+            server.page("/api/broadcast/-/-/abcdEFG1", "{\"round\":{\"name\":\"Round 3\"},\"tour\":{\"name\":\"Open 2026\"},\"games\":[]}");
+            boolean[] taken = new boolean[2];
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                taken[0] = view.followBroadcastAt("no address at all");
+                taken[1] = view.followBroadcastAt("https://lichess.org/broadcast/open-2026/round-3/abcdEFG1");
+            });
+            assertFalse(taken[0]);
+            assertTrue(taken[1]);
+            await(() -> view.gameTabs().getSelectedComponent() instanceof MultiBoard m && m.members().size() == 2, "the games of the round");
+            MultiBoard[] several = new MultiBoard[1];
+            GamePane[] boards = new GamePane[2];
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                several[0] = (MultiBoard) view.gameTabs().getSelectedComponent();
+                boards[0] = several[0].members().get(0);
+                boards[1] = several[0].members().get(1);
+            });
+            assertEquals("Open 2026 \u2013 Round 3 (2)", view.gameTabs().getTitleAt(view.gameTabs().getSelectedIndex()), "called as the round");
+            assertNotNull(view.gameTabs().getIconAt(view.gameTabs().getSelectedIndex()), "and marked as one that is being followed");
+            assertNull(view.gameTabs().getIconAt(0), "the tab of a game is not");
+            assertEquals(List.of("e5", "c4"), List.of(boards[0].current.san(), boards[1].current.san()), "every board at the last move");
+            assertEquals(List.of(-1, -1), List.of(boards[0].gameId, boards[1].gameId), "games of no database");
+            assertFalse(several[0].backButton(boards[0]).isVisible(), "the board is at the game as it is played");
+            assertFalse(boards[0].dirty);
+            assertSame(boards[0], view.game());
+
+            // a move is played: who is at the last move sees it
+            server.page(stream, round.apply("1. e4 e5 2. Nf3", "*"));
+            await(() -> boards[0].current.san().equals("Nf3"), "the next move");
+            assertFalse(boards[0].dirty);
+            javax.swing.SwingUtilities.invokeAndWait(() -> assertFalse(several[0].backButton(boards[0]).isVisible(), "still at the game as it is played"));
+            assertSame(boards[0], several[0].members().get(0), "the same board");
+            // who went back in the game stays there, and has the new moves after it
+            javax.swing.SwingUtilities.invokeAndWait(() -> boards[0].select(boards[0].tree.root().next()));
+            server.page(stream, round.apply("1. e4 e5 2. Nf3 Nc6", "*"));
+            await(() -> boards[0].tree.root().next().next().next().next() != null, "the move after that");
+            assertEquals("e4", boards[0].current.san());
+            assertTrue(several[0].backButton(boards[0]).isVisible(), "and a way back to the broadcast");
+            assertEquals("Back to the broadcast", several[0].backButton(boards[0]).getToolTipText());
+            // a game the user wrote into is theirs: it is left as it is
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.choose(boards[1]);
+                boards[1].dirty = true;
+            });
+
+            // a game opened in a tab of its own stays among the boards of its round, and is followed in both places
+            GamePane[] own = new GamePane[1];
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                own[0] = view.toOwnTab(boards[0]);
+                javax.swing.JTabbedPane tabs = view.gameTabs();
+                assertEquals(List.of(boards[0], boards[1]), several[0].members(), "its board is where it was");
+                assertSame(own[0], view.game());
+                assertEquals("e4", own[0].current.san(), "at the move its board is at");
+                assertNotNull(tabs.getIconAt(tabs.indexOfComponent(own[0])), "marked as followed, like the multiboard");
+                assertEquals("Back to the broadcast", ((javax.swing.JMenuItem) view.tabMenu(own[0]).getComponent(0)).getText());
+            });
+            server.page(stream, round.apply("1. e4 e5 2. Nf3 Nc6 3. Bb5", "*"));
+            await(() -> own[0].tree.root().next().next().next().next().next() != null, "the next move in the tab of the game");
+            await(() -> boards[0].tree.root().next().next().next().next().next() != null, "and on its board in the multiboard");
+            assertEquals(List.of("e4", "e4"), List.of(own[0].current.san(), boards[0].current.san()));
+            assertEquals(1, view.following().size());
+            // the games of a broadcast and other games are not mixed in a multiboard
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                GamePane plain = view.gamePanes().stream().filter(g -> g.multiboard == null && g != own[0]).findFirst().orElseThrow();
+                assertNull(view.toMultiboard(plain, several[0]), "no other game among the boards of the round");
+                assertTrue(java.util.Arrays.stream(view.tabMenu(plain).getComponents())
+                        .noneMatch(c -> c instanceof javax.swing.JMenu m && m.getText().equals("Add to a multiboard")));
+                assertNull(view.joinTabs(List.of(plain, own[0])), "and no game of the round in a multiboard of other games");
+                view.addToMultiboard(several[0], new int[] {0});
+                assertNull(view.toMultiboard(own[0], several[0]), "it has its board there");
+                assertEquals(2, several[0].members().size());
+                view.choose(boards[0]);
+                GamePane begun = view.startGame(cz.technecium.openchessdb.model.GameTree.newGame());
+                assertNull(begun.multiboard, "a new game begun at a board of the round gets a tab of its own");
+                view.closeGame(begun);
+                view.closeGame(own[0]);
+                assertEquals(1, view.following().size());
+            });
+            server.page(stream, round.apply("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6", "*"));
+            await(() -> boards[0].tree.root().next().next().next().next().next().next() != null, "the board goes on without the tab");
+            assertEquals(2, several[0].members().size());
+
+            // a board with a move of the user's own is left alone - and has the moves played meanwhile once that is taken back
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.choose(boards[0]);
+                boards[0].goToEnd();
+                view.validate();
+                board = view.board();
+            });
+            drag("b5", "a4");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                assertTrue(boards[0].dirty);
+                assertEquals("Ba4", boards[0].current.san());
+            });
+            server.page(stream, round.apply("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6", "*"));
+            await(() -> view.following().get(0).pgn.values().stream().anyMatch(pgn -> pgn.contains("dxc6")), "the moves that were played");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                assertEquals("Ba4", boards[0].current.san(), "the board is the user's");
+                assertTrue(several[0].backButton(boards[0]).isVisible());
+                view.undo();
+                assertFalse(boards[0].dirty);
+            });
+            await(() -> boards[0].current.san().equals("dxc6"), "the game as it is played, from its last move on");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                assertFalse(boards[0].dirty);
+                assertFalse(several[0].backButton(boards[0]).isVisible());
+                boards[0].select(boards[0].tree.root().next()); // back at the first move, as before
+            });
+
+            // the games of the round go into the database in front, as they are now
+            MainView.Live[] live = new MainView.Live[1];
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                live[0] = view.following().get(0);
+                assertEquals(List.of("Rename\u2026", "Save the games of the round into games.tby"),
+                        java.util.Arrays.stream(view.tabMenu(several[0]).getComponents()).limit(2)
+                                .map(c -> ((javax.swing.JMenuItem) c).getText()).toList());
+                view.saveBroadcast(live[0]);
+            });
+            assertEquals("Pasted games: 2 into games.tby", view.statusText());
+            assertEquals(3, view.games().table().getRowCount());
+
+            // a game of the database does not take a board of the round: asked for there, it gets a tab of its own
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.choose(boards[0]);
+                view.openGame(0);
+                assertEquals(List.of(boards[0], boards[1]), several[0].members());
+                assertEquals(-1, boards[0].gameId);
+                assertEquals(0, view.game().gameId);
+                assertNull(view.game().multiboard);
+                view.closeGame(view.game());
+            });
+
+            // the round that is followed already is not opened twice
+            javax.swing.SwingUtilities.invokeAndWait(() -> assertSame(live[0], view.followBroadcast("abcdEFG1", "again")));
+            assertEquals(1, view.following().size());
+
+            // the last game ends - but a round may get another game: it is followed until Lichess calls it finished
+            server.page(stream, round.apply("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Bxc6 dxc6 5. O-O", "1-0"));
+            await(() -> "1-0".equals(boards[0].tree.tags().get("Result")), "the result");
+            int before = server.requestCount();
+            await(() -> server.requestCount() >= before + 4, "asked again and again");
+            assertTrue(live[0].on);
+            assertNotNull(view.gameTabs().getIconAt(view.gameTabs().indexOfComponent(several[0])));
+            // then the round is not asked for any more, and its games stay
+            server.page("/api/broadcast/-/-/abcdEFG1", "{\"round\":{\"name\":\"Round 3\",\"finished\":true},\"tour\":{\"name\":\"Open 2026\"},\"games\":[]}");
+            await(() -> view.statusText().equals("Open 2026 \u2013 Round 3: all games are over"), "the end of the round");
+            assertEquals("1-0", boards[0].tree.tags().get("Result"));
+            assertEquals("e4", boards[0].current.san());
+            assertNull(view.gameTabs().getIconAt(view.gameTabs().indexOfComponent(several[0])), "not followed any more: no mark");
+            int asked = server.requestCount();
+            Thread.sleep(700);
+            assertEquals(asked, server.requestCount());
+            // back to the broadcast: to the last move, and without what the user did to the game - also once the round is over
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                several[0].backButton(boards[0]).doClick();
+                assertEquals("O-O", boards[0].current.san());
+                assertFalse(several[0].backButton(boards[0]).isVisible());
+                view.choose(boards[1]);
+                view.validate();
+                board = view.board();
+            });
+            drag("d5", "c4"); // a move of the user's own on the board of the other game
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                assertTrue(boards[1].dirty);
+                assertEquals("dxc4", boards[1].current.san());
+                assertTrue(several[0].backButton(boards[1]).isVisible());
+                several[0].backButton(boards[1]).doClick();
+                assertFalse(boards[1].dirty);
+                assertEquals("c4", boards[1].current.san());
+                assertNull(boards[1].current.next());
+                assertFalse(several[0].backButton(boards[1]).isVisible());
+            });
+            // with its multiboard closed the round is forgotten
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.closeGame(view.game()));
+            assertTrue(view.following().isEmpty());
+
+            // a round with more games than a multiboard holds gets another one, and so on
+            StringBuilder many = new StringBuilder();
+            for (int i = 1; i <= 2 * MultiBoard.MOST + 3; i++) {
+                many.append("[White \"White ").append(i).append("\"]\n[Black \"Black ").append(i).append("\"]\n[Result \"1-0\"]\n\n1. e4 1-0\n\n");
+            }
+            server.page("/api/stream/broadcast/round/manyGAME.pgn", many.toString());
+            server.page("/api/broadcast/-/-/manyGAME", "{\"round\":{\"name\":\"Round 1\",\"finished\":true},\"tour\":{\"name\":\"Open\"}}");
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.followBroadcast("manyGAME", "Open"));
+            await(() -> view.gamePanes().stream().filter(g -> g.multiboard != null).count() == 2 * MultiBoard.MOST + 3, "all its games");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JTabbedPane tabs = view.gameTabs();
+                assertEquals(List.of("Open (16)", "Open \u00b7 2 (16)", "Open \u00b7 3 (3)"),
+                        java.util.stream.IntStream.range(0, tabs.getTabCount()).filter(i -> tabs.getComponentAt(i) instanceof MultiBoard)
+                                .mapToObj(tabs::getTitleAt).toList());
+                assertEquals("Open (16)", tabs.getTitleAt(tabs.getSelectedIndex()), "the first one stays in front");
+                assertEquals("White 17", ((MultiBoard) tabs.getComponentAt(tabs.getTabCount() - 2)).members().get(0).tree.tags().get("White"));
+                // the round is followed until the last of its multiboards is closed
+                view.closeGame(view.game());
+                assertEquals(1, view.following().size());
+                view.closeGame(((MultiBoard) tabs.getComponentAt(tabs.getTabCount() - 1)).focused());
+                view.closeGame(((MultiBoard) tabs.getComponentAt(tabs.getTabCount() - 1)).focused());
+                assertTrue(view.following().isEmpty());
+            });
+        } finally {
+            System.clearProperty(cz.technecium.openchessdb.source.Broadcasts.TOKEN_PROPERTY);
+            stop.invoke(server);
+        }
+    }
+
+    @Test
     void gamesOfASourceAreDownloadedIntoATabOfTheirOwn() throws Exception {
         var server = new cz.technecium.openchessdb.source.SourceDownloadTest();
         java.lang.reflect.Method start = server.getClass().getDeclaredMethod("startServer");
@@ -1429,10 +1736,14 @@ class MainViewTest {
             // with seven men or fewer a tab of its own offers the endgame tablebase: every move and what it leads to
             assertFalse(view.tablebaseOffered());
             server.page("/standard", cz.technecium.openchessdb.source.SourceDownloadTest.PAWN_ENDING);
-            OpeningTreePanel tablebase = view.tablebase();
             before = server.requestCount();
+            int tabsBefore = view.gamePanes().size();
             javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
                     cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"), false)));
+            assertEquals(tabsBefore + 1, view.gamePanes().size(), "the new game is beside the one that was open, not in its place");
+            OpeningTreePanel tablebase = view.tablebase(); // that of the new game
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.validate());
+            board = view.board();
             assertTrue(view.tablebaseOffered());
             Thread.sleep(400);
             assertEquals(before, server.requestCount(), "the tab is not showing yet: nobody is asked anything");
@@ -1471,9 +1782,8 @@ class MainViewTest {
             }
 
             // a position with more men has no such tab; back among seven men, who was looking at it sees it again
-            view.game().dirty = false;
-            javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
-                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/ppp3KP/5n2/8/8/8/7p/8 w - - 0 1"), false)));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().setGame(cz.technecium.openchessdb.model.GameTree.newGame(
+                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/ppp3KP/5n2/8/8/8/7p/8 w - - 0 1"), false), -1, null));
             assertFalse(view.tablebaseOffered());
             assertFalse(tablebase.loading());
             drag("g7", "f6"); // the king takes the knight: seven men
@@ -1491,9 +1801,8 @@ class MainViewTest {
 
             // in another game the tab is offered again, but does not push itself in front of the notation
             javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
-            view.game().dirty = false;
-            javax.swing.SwingUtilities.invokeAndWait(() -> view.startGame(cz.technecium.openchessdb.model.GameTree.newGame(
-                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"), false)));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().setGame(cz.technecium.openchessdb.model.GameTree.newGame(
+                    cz.technecium.openchessdb.db.chess.Board.fromFen("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"), false), -1, null));
             assertTrue(view.tablebaseOffered());
             assertFalse(view.tablebaseShowing());
         } finally {
@@ -2628,5 +2937,47 @@ class MainViewTest {
         assertTrue(GameDataDialog.problem("17.5.2024", "", "", "").contains("date"));
         assertTrue(GameDataDialog.problem("", "strong", "", "").contains("Elo"));
         assertTrue(GameDataDialog.problem("", "", "", "Z99").contains("ECO"));
+    }
+
+    @Test
+    void thePlaceInAGameIsWrittenAndFoundAgain() {
+        GamePane pane = view.game();
+        try (PgnGames reader = new PgnGames()) {
+            pane.setGame(cz.technecium.openchessdb.model.GameTree.of(
+                    reader.read("[White \"A\"]\n[Black \"B\"]\n\n1. e4 e5 (1... c5 2. Nf3 d6 (2... e6 3. d4)) 2. Nf3 Nc6 3. Bb5 *\n")), -1, null);
+        }
+        assertEquals("", pane.place(), "the start");
+        pane.goToEnd();
+        assertEquals("5", pane.place());
+        cz.technecium.openchessdb.model.MoveNode e4 = pane.tree.root().next();
+        cz.technecium.openchessdb.model.MoveNode c5 = e4.children().get(1);
+        pane.select(c5.next().next());
+        assertEquals("d6", pane.current.san());
+        assertEquals("1.v1.2", pane.place(), "one move on, the second of the answers, two more on");
+        pane.select(c5.next().children().get(1).next());
+        assertEquals("d4", pane.current.san());
+        assertEquals("1.v1.1.v1.1", pane.place());
+        for (String place : List.of("", "5", "1.v1.2", "1.v1.1.v1.1", "2")) {
+            pane.goToStart();
+            pane.goTo(place);
+            assertEquals(place, pane.place());
+        }
+        // a game that is not what it was: as far as the way goes
+        pane.goTo("1.v1.9");
+        assertEquals("d6", pane.current.san());
+        pane.goTo("1.v7.2");
+        assertEquals("e4", pane.current.san());
+        pane.goTo("99");
+        assertEquals("Bb5", pane.current.san());
+        pane.goTo("2.x.1");
+        assertEquals("e5", pane.current.san());
+    }
+
+    private static int plies(GamePane pane) {
+        int plies = 0;
+        for (cz.technecium.openchessdb.model.MoveNode n = pane.tree.root().next(); n != null; n = n.next()) {
+            plies++;
+        }
+        return plies;
     }
 }

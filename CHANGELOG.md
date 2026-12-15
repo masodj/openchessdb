@@ -2,6 +2,57 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.8.2 – 2026-12-15
+
+- **The open games come back as they were left**: at the next start every game that is open
+  again - in its tab or among the boards of a multiboard - is at the move it was at, in a
+  variation too, and its board is turned as it was. Until now each began at its first move.
+  The same holds when the language or the size of the letters is changed.
+- **Broadcasts of Lichess in a multiboard**: *Database → Broadcast* lists the tournaments
+  Lichess relays, with their rounds, in a dialog that can be made larger; a round is chosen there, or by its address from the
+  browser (of the round, of one of its games, or of the tournament - then the round being
+  played). Its games open side by side in a multiboard called as the round - sixteen
+  boards, and a round with more games gets further multiboards, up to eight - and every board
+  moves on as the moves are played: at the last move the new one
+  shows, who went back in a game stays there, and a game that was written into is left as it
+  is. Such a board has a button under it, *Back to the broadcast*: to the last move, without
+  what was played or written there, and moving on with the game again. *Save the games of the round into …* in the menu of the tab copies all games of the
+  round into the database in front. A game of the round
+  opened in a tab of its own keeps its board in the multiboard and is followed in both places. The tab of a round -
+  or of such a game - that is followed has a red dot. A round that has
+  not begun is waited for - asking for it again offers to stop waiting - and a round is
+  followed until Lichess calls it finished, since a game may be added to it later. The empty
+  chapter Lichess keeps in a round before its games come is no game: it gets no board and is not saved. The
+  games of a broadcast and other games are not mixed: a multiboard of a round takes the games of that round only, and they go into
+  no other multiboard. The round is followed while its
+  multiboard is open and games are played; a lost connection is taken up again. Lichess reads a round only with the
+  access token of an account (permission `study:read`): the application asks for it the first
+  time, *Settings → Lichess token* changes it, and it is kept in the settings on this computer
+  and sent to Lichess only.
+- **A new game never takes the place of a game that is open**: *New game* (Ctrl+N; standard,
+  Chess960 or from a position) used to put the new game in the tab in front, after asking
+  about the unsaved changes of the game there. Now the game there stays as it is and the new
+  one gets a tab of its own; with a multiboard in front it is another board of that
+  multiboard, as long as it has room. Only an empty new game nothing was done to gives way.
+  *New game in a new tab* is gone from the menu of the button: every new game is one.
+
+- **A window over the whole screen is so again at the next start** (macOS): the green button
+  puts a window over the whole screen, which is not what Java calls maximized, so the
+  application came back as an ordinary window of the size of the screen. Now it comes back
+  over the whole screen, and leaving that mode gives the size the window had before. The
+  system lets a window go there only once it shows; it shows in the size of the screen, so
+  that the way there is a small step.
+- **A window that hangs over an edge of the screen comes back there**: the window used to be
+  brought wholly onto its screen at the start, so one that was left partly off the screen, or
+  lower than a window of the height of the screen can be, came back somewhere else. It now
+  comes back where it was left as long as enough of its title shows; only a window larger
+  than the screen is cut to it. And where the system shows the window elsewhere than it was
+  placed, it is put back.
+- **The website gives another address to write to**: martin@openchessdb.cz.
+- **The place of the window is remembered as it changes**: it used to be written down only when
+  the application was left by closing its window or by *Quit*. One that was stopped from
+  outside - the stop button of an IDE, a signal - came back where it was the time before.
+
 ## 1.8.1 – 2026-12-14
 
 - **Several selected games open in a tab each**: with more than one game selected in the list,

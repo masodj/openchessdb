@@ -27,6 +27,22 @@ public final class OpenChessDB {
     private static JFrame frame;
     /** Where the main window is while it is not maximized: what is remembered for the next start. */
     private static java.awt.Rectangle normalBounds;
+    /** The place of the window that was written to the preferences last. */
+    private static WindowPlace placeRemembered;
+    /** Whether the window was over the whole screen when the application was left, and is to be so again once it shows. */
+    private static boolean fullScreenWanted;
+    /**
+     * While the window is over the whole screen as it was when the application was left: the
+     * bounds it gets once that is left. Until then it has the size of its screen - see
+     * {@link #placeWindow} - which is not a size to note or to come back to.
+     */
+    private static java.awt.Rectangle afterFullScreen;
+    /** Looks at the place of the window once more, a while after the last word of it. */
+    private static Timer atRest;
+    /** What {@link #logPlace} wrote last. */
+    private static String placeLogged;
+    /** Where the window was put before it was shown, if that was a remembered place of an ordinary window. */
+    private static java.awt.Rectangle placedBounds;
     /** Where it was before that: the place to remember if the latest one turns out to be that of the maximized window. */
     private static java.awt.Rectangle earlierBounds;
     /** The window's content; replaced by a new one when the language changes. */
@@ -120,6 +136,15 @@ public final class OpenChessDB {
                     splash.close();
                 }
                 frame.setVisible(true);
+                logPlace("shown,");
+                // not where it was put: nobody has had the time to move it, so that was the system - once now, once a moment later
+                SwingUtilities.invokeLater(OpenChessDB::putBack);
+                Timer again = new Timer(400, tick -> putBack());
+                again.setRepeats(false);
+                again.start();
+                if (fullScreenWanted) {
+                    SwingUtilities.invokeLater(OpenChessDB::enterFullScreen); // only a window that shows can be asked to
+                }
                 view.focusBoard(); // otherwise the search field takes the focus and with it the arrow keys
                 view.checkForUpdate(false);
                 view.updateSources(true);
@@ -208,6 +233,7 @@ public final class OpenChessDB {
         var games = view.openGames(); // every saved game that is open, in its tab or its window
         List<Path> inWindows = databases.stream().filter(view::isDetached).toList();
         var updates = view.pendingUpdates(); // the downloads the application had started or planned by itself go on
+        var rounds = view.followedRounds(); // the broadcasts that are followed are followed again: their games come anew
         view.closeDatabase();
         view.shutdown();
         showView(databases, chosen);
@@ -220,12 +246,14 @@ public final class OpenChessDB {
         }
         view.focusBoard();
         view.queueUpdates(updates);
+        view.followRounds(rounds);
     }
 
     /** Puts the main window where it was when the application was left, or - the first time - in the middle of the screen. */
     private static void placeWindow() {
         WindowPlace place = WindowPlace.remembered();
         java.awt.Rectangle bounds = null;
+        java.awt.Rectangle whole = null; // the screen of a window that was over the whole of it
         if (place != null) {
             List<java.awt.Rectangle> screens = new ArrayList<>();
             try {
@@ -241,14 +269,37 @@ public final class OpenChessDB {
                 // no screens to ask about: the window is placed anew
             }
             bounds = WindowPlace.fit(place.bounds(), screens);
+            if (bounds != null && place.fullScreen() && fullScreenKnown()) {
+                // the screen most of the window is on: it may hang over an edge of it
+                long most = 0;
+                for (java.awt.Rectangle screen : screens) {
+                    java.awt.Rectangle seen = screen.intersection(bounds);
+                    long area = seen.isEmpty() ? 0 : (long) seen.width * seen.height;
+                    if (area > most) {
+                        most = area;
+                        whole = screen;
+                    }
+                }
+            }
         }
         if (bounds != null) {
             frame.setBounds(bounds);
+            placedBounds = place.maximized() ? null : bounds;
         } else {
             frame.setSize(1280, 900);
             frame.setLocationRelativeTo(null);
         }
         normalBounds = frame.getBounds();
+        if (whole != null) {
+            // A Mac lets a window go over the whole screen only once it shows, and animates the way
+            // there. From the size of the screen that is a small step; from the size the window had
+            // before, it is a small window that jumps to a large one.
+            afterFullScreen = normalBounds;
+            frame.setBounds(whole);
+        }
+        org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).info("Window: remembered {}, placed at {}",
+                place == null ? "nothing" : place.text(), bounds == null ? "the middle of the screen" : new WindowPlace(bounds, false).text());
+        fullScreenWanted = whole != null;
         if (place != null && place.maximized()) {
             frame.setExtendedState(JFrame.MAXIMIZED_BOTH);
         }
@@ -263,29 +314,168 @@ public final class OpenChessDB {
                 noteBounds();
             }
         });
+        frame.addWindowStateListener(e -> SwingUtilities.invokeLater(OpenChessDB::rememberPlace)); // maximized, or not any more
     }
 
     /** Notes where the window is, unless it is maximized or minimized: then its place is that of before. */
     private static void noteBounds() {
         // later: where maximizing is told by the new size first, the state is the new one by then
-        SwingUtilities.invokeLater(() -> {
-            if (frame.getExtendedState() == JFrame.NORMAL && frame.isShowing() && !frame.getBounds().equals(normalBounds)) {
-                earlierBounds = normalBounds;
-                normalBounds = frame.getBounds();
+        SwingUtilities.invokeLater(OpenChessDB::rememberPlace);
+        // And once more when the window is at rest. A Mac tells of the size a window gets back on
+        // leaving the whole screen while it still calls it a window over the whole screen: that
+        // size was not noted, and nothing tells of it again.
+        if (atRest == null) {
+            atRest = new Timer(1500, e -> {
+                rememberPlace();
+                logPlace("at rest");
+            });
+            atRest.setRepeats(false);
+        }
+        atRest.restart();
+    }
+
+    /** Puts the window that has just been shown where it was placed, if showing it took it elsewhere. */
+    private static void putBack() {
+        java.awt.Rectangle placed = fullScreenWanted ? null : placedBounds;
+        if (placed == null || frame.getExtendedState() != JFrame.NORMAL || fullScreen() || frame.getBounds().equals(placed)) {
+            return;
+        }
+        logPlace("after showing");
+        org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).info("Window: put back to {}", new WindowPlace(placed, false).text());
+        frame.setBounds(placed);
+    }
+
+    /** Writes into the log where the window is, if that is not where the log has it: what moved it and when is told by the lines around. */
+    private static void logPlace(String when) {
+        java.awt.Rectangle now = frame.getBounds();
+        String place = now.x + "," + now.y + "," + now.width + "," + now.height + ", state " + frame.getExtendedState()
+                + ", over the whole screen: " + fullScreen();
+        if (!place.equals(placeLogged)) {
+            placeLogged = place;
+            org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).info("Window: {} it is at {}", when, place);
+        }
+    }
+
+    /**
+     * Remembers where the window is. That is done as its place changes and not only when the
+     * application is left: one that is stopped from outside - the stop button of an IDE, a signal -
+     * is not asked to quit, and would come back where it was the time before.
+     */
+    private static void rememberPlace() {
+        if (normalBounds == null || !frame.isShowing()) {
+            return;
+        }
+        boolean fullScreen = fullScreen() || afterFullScreen != null; // on its way there, or just back
+        // the place of the window as it is now, unless it is maximized, minimized or over the whole screen:
+        // then its place is that of before
+        if (!fullScreen && frame.getExtendedState() == JFrame.NORMAL && !frame.getBounds().equals(normalBounds)) {
+            earlierBounds = normalBounds;
+            normalBounds = frame.getBounds();
+        }
+        boolean maximized = !fullScreen && (frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) == JFrame.MAXIMIZED_BOTH;
+        // where maximizing is told by the new size before the new state, that size was noted as the usual one
+        boolean mistaken = (maximized || fullScreen) && earlierBounds != null && normalBounds.equals(frame.getBounds());
+        WindowPlace place = new WindowPlace(mistaken ? earlierBounds : normalBounds, maximized, fullScreen);
+        if (!place.equals(placeRemembered)) {
+            place.remember();
+            placeRemembered = place;
+        }
+    }
+
+    /**
+     * Whether the window is over the whole screen, as the green button of a Mac makes it: a state
+     * of its own there, which Java does not call maximized - and the size of the screen is not the
+     * size to come back to.
+     */
+    private static boolean fullScreen() {
+        try {
+            return System.getProperty("os.name", "").toLowerCase().contains("mac") && frame != null && frame.isDisplayable()
+                    && com.formdev.flatlaf.ui.FlatNativeMacLibrary.isLoaded()
+                    && com.formdev.flatlaf.ui.FlatNativeMacLibrary.isWindowFullScreen(frame);
+        } catch (LinkageError | RuntimeException e) {
+            return false; // not to be told: the window is taken for an ordinary one
+        }
+    }
+
+    /** Whether {@link #fullScreen} can tell at all, and the window can be put over the whole screen. */
+    private static boolean fullScreenKnown() {
+        try {
+            return System.getProperty("os.name", "").toLowerCase().contains("mac") && com.formdev.flatlaf.ui.FlatNativeMacLibrary.isLoaded();
+        } catch (LinkageError | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Puts the window, which shows by now in the size of its screen, over the whole screen, and
+     * watches for that being left: the window then gets the size it had before - the system would
+     * leave it as large as the screen.
+     */
+    private static void enterFullScreen() {
+        java.awt.Rectangle large = frame.getBounds();
+        askForFullScreen();
+        boolean[] reached = {false};
+        int[] out = {0};
+        Timer watch = new Timer(500, null);
+        watch.addActionListener(e -> {
+            if (afterFullScreen == null || !frame.isDisplayable()) {
+                watch.stop();
+                return;
             }
+            if (fullScreen()) {
+                reached[0] = true;
+                out[0] = 0;
+                return;
+            }
+            // the way out is animated: not before it is over; and a window that never got there is given up after a while
+            if (++out[0] < (reached[0] ? 3 : 20)) {
+                // The system does not always do as it is asked right after the window shows - seen on a
+                // second screen, where the window stayed as it was. Asked again once a first way there
+                // would be over, and once more later.
+                if (!reached[0] && (out[0] == 3 || out[0] == 8)) {
+                    frame.toFront();
+                    askForFullScreen();
+                }
+                return;
+            }
+            watch.stop();
+            java.awt.Rectangle before = afterFullScreen;
+            afterFullScreen = null;
+            // also from what the system calls maximized: a window of the size of its screen is that to it;
+            // not if the user gave it another size meanwhile
+            if ((frame.getExtendedState() & JFrame.ICONIFIED) == 0 && frame.getBounds().equals(large)) {
+                frame.setBounds(before);
+            }
+            noteBounds();
         });
+        watch.start();
+    }
+
+    private static void askForFullScreen() {
+        try {
+            if (!fullScreen()) {
+                boolean asked = com.formdev.flatlaf.ui.FlatNativeMacLibrary.toggleWindowFullScreen(frame);
+                org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).info("Window: asked to go over the whole screen: {}", asked);
+            }
+        } catch (LinkageError | RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).warn("The window did not go over the whole screen", e);
+        }
     }
 
     private static void quit() {
         org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).info("OpenChessDB quits");
-        if (normalBounds != null) {
-            boolean maximized = (frame.getExtendedState() & JFrame.MAXIMIZED_BOTH) == JFrame.MAXIMIZED_BOTH;
-            // where maximizing is told by the new size before the new state, that size was noted as the usual one
-            boolean mistaken = maximized && earlierBounds != null && normalBounds.equals(frame.getBounds());
-            new WindowPlace(mistaken ? earlierBounds : normalBounds, maximized).remember();
-        }
+        rememberPlace();
+        java.awt.Rectangle now = frame.getBounds();
+        org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).info("Window: left at {}; it is at {},{},{},{}, state {}, over the whole screen: {}",
+                placeRemembered == null ? "nothing" : placeRemembered.text(), now.x, now.y, now.width, now.height,
+                frame.getExtendedState(), fullScreen());
         remember(view.databasePaths(), view.databasePath());
         OpenGames.remember(view.openGames());
+        try {
+            Preferences.userNodeForPackage(OpenChessDB.class).flush(); // now, and not when the Java machine gets to it on its way out
+        } catch (java.util.prefs.BackingStoreException | RuntimeException e) {
+            org.slf4j.LoggerFactory.getLogger(OpenChessDB.class).warn("The settings were not written", e);
+        }
         view.closeDatabase();
         view.shutdown();
     }

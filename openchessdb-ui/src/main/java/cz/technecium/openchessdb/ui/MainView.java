@@ -125,15 +125,26 @@ public final class MainView extends JPanel {
 
         @Override
         public void positionShown(GamePane pane) {
+            if (pane.multiboard != null) {
+                pane.multiboard.refresh(pane); // a board of a broadcast that is not at the last move has a way back there
+            }
             if (pane == game()) {
                 followBoard();
             }
         }
 
         @Override
+        public void newGame(GamePane from, GameTree game) {
+            beginGame(from, game);
+        }
+
+        @Override
         public void gameChanged(GamePane pane) {
             pane.updateSaveState();
             nameGame(pane);
+            if (!pane.dirty && following.stream().anyMatch(live -> live.behind.contains(pane))) {
+                SwingUtilities.invokeLater(() -> catchUp(pane)); // what the user did was taken back: the game goes on from where it is now
+            }
             if (pane == game()) {
                 updateTitle();
             }
@@ -312,8 +323,8 @@ public final class MainView extends JPanel {
      */
     void addToMultiboard(MultiBoard several, int[] ids) {
         DatabaseTab tab = active();
-        if (tab == null || !multiboards().contains(several)) {
-            return;
+        if (tab == null || !multiboards().contains(several) || roundOf(several) != null) {
+            return; // the boards of a broadcast are for its games only
         }
         GamePane first = null;
         int added = 0;
@@ -338,11 +349,18 @@ public final class MainView extends JPanel {
         String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
         JPopupMenu menu = new JPopupMenu();
         if (tab instanceof GamePane pane) {
+            Runnable back = backToBroadcast(pane);
+            if (back != null) {
+                menu.add(item(t("broadcast.back"), back)); // a game of a broadcast in a tab of its own, not at its last move
+            }
             menu.add(item(t("game.tab.window"), () -> detachGame(pane, null)));
-            if (!multiboards().isEmpty()) {
-                // the game goes out of its tab to the boards of a multiboard that is open
+            // the game goes out of its tab to the boards of a multiboard that is open - but no game
+            // to the boards of a broadcast, and a game of a broadcast, which has its board there, to none
+            List<MultiBoard> fitting = roundOf(pane) != null ? List.of()
+                    : multiboards().stream().filter(several -> roundOf(several) == null).toList();
+            if (!fitting.isEmpty()) {
                 javax.swing.JMenu into = new javax.swing.JMenu(t("list.multiboard.add"));
-                for (MultiBoard several : multiboards()) {
+                for (MultiBoard several : fitting) {
                     JMenuItem one = item(several.label(), () -> toMultiboard(pane, several));
                     one.setEnabled(several.members().size() < MultiBoard.MOST);
                     into.add(one);
@@ -350,8 +368,8 @@ public final class MainView extends JPanel {
                 menu.add(into);
             }
             // the games that have tabs of their own, joined: this one with another, or all of them
-            List<GamePane> others = games.stream().filter(g -> g != pane && g.multiboard == null && !g.detached).toList();
-            if (!others.isEmpty()) {
+            List<GamePane> others = games.stream().filter(g -> g != pane && g.multiboard == null && !g.detached && roundOf(g) == null).toList();
+            if (!others.isEmpty() && roundOf(pane) == null) {
                 javax.swing.JMenu with = new javax.swing.JMenu(t("game.tab.join"));
                 for (GamePane other : others) {
                     with.add(item(other.title(), () -> joinTabs(List.of(pane, other))));
@@ -367,6 +385,10 @@ public final class MainView extends JPanel {
         }
         if (tab instanceof MultiBoard several) {
             menu.add(item(t("multiboard.rename"), () -> askMultiboardName(several)));
+            Live live = roundOf(several);
+            if (live != null && active() != null) {
+                menu.add(item(t("broadcast.save", active().name()), () -> saveBroadcast(live)));
+            }
         }
         menu.add(item(tab instanceof MultiBoard ? t("multiboard.close", shortcut) : t("game.tab.close.tip", shortcut),
                 () -> closeTab(tab)));
@@ -414,6 +436,8 @@ public final class MainView extends JPanel {
         try {
             boards.remove(tab);
             boards.insertTab(tab instanceof MultiBoard several ? several.title() : ((GamePane) tab).title(), null, tab, null, to);
+            boards.setIconAt(to, iconOf(tab));
+            boards.setToolTipTextAt(to, tab instanceof MultiBoard several && several.live() ? t("broadcast.live.tip") : null);
             boards.setSelectedComponent(selected);
         } finally {
             arrangingGames = false;
@@ -451,8 +475,8 @@ public final class MainView extends JPanel {
      */
     GamePane toMultiboard(GamePane pane, MultiBoard several) {
         if (pane.multiboard != null || pane.detached || !games.contains(pane) || !multiboards().contains(several)
-                || several.members().size() >= MultiBoard.MOST) {
-            return null;
+                || several.members().size() >= MultiBoard.MOST || roundOf(pane) != null || roundOf(several) != null) {
+            return null; // a game of a broadcast has its board among those of its round, and no other game goes there
         }
         GamePane member = moveInto(pane, several, -1);
         orderGamesAsTabs();
@@ -469,7 +493,9 @@ public final class MainView extends JPanel {
      * back; games beyond {@link MultiBoard#MOST} keep their tabs. Null if there are not two to join.
      */
     MultiBoard joinTabs(List<GamePane> panes) {
-        List<GamePane> tabs = panes.stream().filter(g -> games.contains(g) && g.multiboard == null && !g.detached).distinct().toList();
+        // a game of a broadcast goes among the boards of its round only
+        List<GamePane> tabs = panes.stream().filter(g -> games.contains(g) && g.multiboard == null && !g.detached && roundOf(g) == null)
+                .distinct().toList();
         if (tabs.size() < 2) {
             return null;
         }
@@ -537,6 +563,7 @@ public final class MainView extends JPanel {
         }
         several.setNumber(number);
         several.onGame(this::toOwnTab, this::removeFromMultiboard);
+        several.onBack(this::backToBroadcast);
         return several;
     }
 
@@ -554,10 +581,18 @@ public final class MainView extends JPanel {
         leaveMultiboard(pane, null);
     }
 
-    /** Moves a game of a multiboard into a tab of its own as it is, with its changes and what can be taken back. */
+    /**
+     * Moves a game of a multiboard into a tab of its own as it is, with its changes and what can be
+     * taken back. A game of a broadcast stays among the boards of its round, and the tab gets
+     * another board of it, which moves on with the game as well.
+     */
     GamePane toOwnTab(GamePane pane) {
         if (pane.multiboard == null || !games.contains(pane)) {
             return null;
+        }
+        Live live = roundOf(pane);
+        if (live != null && holds(live, pane)) {
+            return besideItsRound(live, pane);
         }
         GamePane own = addGame();
         own.loadingGame = true; // not a new position for a list that follows the board
@@ -567,6 +602,39 @@ public final class MainView extends JPanel {
             own.loadingGame = false;
         }
         leaveMultiboard(pane, own);
+        own.focusBoard();
+        return own;
+    }
+
+    /** A game of a round in a tab of its own, as it is on its board in the multiboard - which it keeps: at the same move, with what was played there. */
+    private GamePane besideItsRound(Live live, GamePane pane) {
+        Game game;
+        try (PgnGames once = new PgnGames()) {
+            game = once.read(pane.tree.toPgn());
+        }
+        if (game == null) {
+            return null;
+        }
+        GamePane own = addGame();
+        own.loadingGame = true; // not a new position for a list that follows the board
+        try {
+            own.setGame(GameTree.of(game), -1, null);
+            put(live, own);
+            own.goTo(pane.place()); // the move the board is at
+            if (pane.dirty) {
+                own.markChanged(); // what was played or written on the board is in the tab too, and is not saved
+            }
+            own.board.setFlipped(pane.board.isFlipped());
+        } finally {
+            own.loadingGame = false;
+        }
+        if (live.behind.contains(pane)) {
+            live.behind.add(own); // as its board, it has not all the moves that were played
+        }
+        live.copies.put(own, keyOf(live, pane));
+        chosen = null;
+        choose(own);
+        nameGame(own);
         own.focusBoard();
         return own;
     }
@@ -623,9 +691,12 @@ public final class MainView extends JPanel {
             String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
             several.putClientProperty("JTabbedPane.tabCloseToolTipText", t("multiboard.close", shortcut)); // all its games go
             boards.insertTab(several.title(), null, several, null, at < 0 ? boards.getTabCount() : Math.min(at, boards.getTabCount()));
+            index = boards.indexOfComponent(several);
         } else {
             boards.setTitleAt(index, several.title());
         }
+        boards.setIconAt(index, iconOf(several));
+        boards.setToolTipTextAt(index, several.live() ? t("broadcast.live.tip") : null);
     }
 
     private GamePane addGame() {
@@ -645,6 +716,7 @@ public final class MainView extends JPanel {
         int index = boards.indexOfComponent(tabOf(pane));
         if (index >= 0) {
             boards.setTitleAt(index, pane.multiboard != null ? pane.multiboard.title() : pane.title());
+            boards.setIconAt(index, iconOf(tabOf(pane)));
         }
         if (pane.multiboard != null) {
             pane.multiboard.refresh(pane);
@@ -700,6 +772,564 @@ public final class MainView extends JPanel {
             g.setChosen(g == chosen || inSight < 2);
         }
         boardCards.show(boardArea, boards.getTabCount() == 0 ? "windows" : "tabs");
+        // a broadcast is followed for as long as its multiboard is open
+        for (Live live : List.copyOf(following)) {
+            // ... or one of its games has a tab or a window of its own
+            if (!live.boards.isEmpty() && live.shown.values().stream().noneMatch(games::contains)
+                    && live.copies.keySet().stream().noneMatch(games::contains)) {
+                stopFollowing(live);
+            }
+        }
+    }
+
+    /**
+     * A round of a broadcast of Lichess that is followed: its games side by side in a multiboard -
+     * in several, if it has more games than one holds - every board moving on with its game.
+     */
+    final class Live {
+        final String round;
+        final String name;
+        final PgnGames reader = new PgnGames();
+        /** The multiboards of the round, in the order they were opened in; none until its first game has come. */
+        final List<MultiBoard> boards = new ArrayList<>();
+        /** The board of every game that is shown, by what tells the games of the round apart. */
+        final Map<String, GamePane> shown = new java.util.LinkedHashMap<>();
+        /** Every game of the round as it came last, as PGN: also those that have no board. */
+        final Map<String, String> pgn = new java.util.LinkedHashMap<>();
+        /** Games of the round opened in tabs of their own beside their boards: the pane, and which game it is. */
+        final Map<GamePane, String> copies = new java.util.IdentityHashMap<>();
+        /** For every pane of the round, how many games had been put into it when its game of the round was: see {@link #holds}. */
+        final Map<GamePane, Integer> ours = new java.util.IdentityHashMap<>();
+        /** The panes that did not get moves that were played, because they had what the user did to the game. */
+        final java.util.Set<GamePane> behind = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        /** How many times in a row Lichess could not be reached before a single game came. */
+        int failures;
+        /** Whether the round is followed still: false once all its games are over. */
+        boolean on = true;
+        /** Games whose board the user closed: they are not put on a board again. */
+        final java.util.Set<String> gone = new java.util.HashSet<>();
+        cz.technecium.openchessdb.source.BroadcastFollower follower;
+
+        Live(String round, String name) {
+            this.round = round;
+            this.name = name;
+        }
+    }
+
+    /** On the tab of a multiboard whose games are being played and followed: a red dot, as on the air. */
+    private static final javax.swing.Icon LIVE = new javax.swing.Icon() {
+        @Override
+        public void paintIcon(Component c, java.awt.Graphics g, int x, int y) {
+            java.awt.Graphics2D g2 = (java.awt.Graphics2D) g.create();
+            g2.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(new java.awt.Color(0xE5484D));
+            g2.fillOval(x + 1, y + 1, 9, 9);
+            g2.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 11;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 11;
+        }
+    };
+
+    /** The mark of a tab whose games - or game - are those of a round that is followed, or null. */
+    private javax.swing.Icon iconOf(Component tab) {
+        boolean live = tab instanceof MultiBoard several ? several.live() : tab instanceof GamePane pane && followed(pane) != null;
+        return live ? LIVE : null;
+    }
+
+    /** The round a game is followed for, wherever its board is: in a multiboard or in a tab or window of its own; null if for none. */
+    private Live followed(GamePane pane) {
+        for (Live live : following) {
+            if (live.on && (live.shown.containsValue(pane) || live.copies.containsKey(pane)) && holds(live, pane)) {
+                return live;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The round whose multiboard this is, or null. The games of a broadcast and other games are
+     * not mixed: a multiboard of a round takes the games of that round only, and they go into no other.
+     */
+    private Live roundOf(MultiBoard several) {
+        return following.stream().filter(live -> live.boards.contains(several)).findFirst().orElse(null);
+    }
+
+    /** The round a game came with, followed still or over; null for a game that is no broadcast. */
+    private Live roundOf(GamePane pane) {
+        // a board of the round, whatever is on it; a tab of its own as long as it has the game of the round
+        return following.stream().filter(live -> live.shown.containsValue(pane) || live.copies.containsKey(pane) && holds(live, pane))
+                .findFirst().orElse(null);
+    }
+
+    /**
+     * Whether the pane still has the game of its round that was put there: not one that was loaded
+     * into it since - a master game, a new game - and not one the user saved into a database.
+     */
+    private static boolean holds(Live live, GamePane pane) {
+        Integer put = live.ours.get(pane);
+        return put != null && put == pane.loaded() && pane.gameId < 0;
+    }
+
+    /** The game of the round was just put into the pane. */
+    private static void put(Live live, GamePane pane) {
+        live.ours.put(pane, pane.loaded());
+    }
+
+    /** Gives a pane of a round the moves it did not get while it had changes of the user's, now that it has none. */
+    private void catchUp(GamePane pane) {
+        Live live = roundOf(pane);
+        if (live == null || !games.contains(pane) || pane.dirty || !live.behind.contains(pane) || !holds(live, pane)) {
+            return;
+        }
+        Game game;
+        try (PgnGames once = new PgnGames()) { // not the one of the round: that is closed when the round is over
+            game = once.read(live.pgn.get(keyOf(live, pane)));
+        }
+        if (game != null) {
+            moveOn(live, pane, game);
+        }
+        live.behind.remove(pane);
+        nameGame(pane);
+    }
+
+    /** Which game of its round a pane shows, by what tells the games of the round apart. */
+    private static String keyOf(Live live, GamePane pane) {
+        String key = live.copies.get(pane);
+        if (key == null) {
+            for (Map.Entry<String, GamePane> shown : live.shown.entrySet()) {
+                if (shown.getValue() == pane) {
+                    key = shown.getKey();
+                }
+            }
+        }
+        return key;
+    }
+
+    /** Marks the tabs of a round as followed, or not any more: its multiboards, and its games that have tabs of their own. */
+    private void markLive(Live live, boolean on) {
+        live.on = on;
+        for (MultiBoard several : live.boards) {
+            several.setLive(on);
+            if (boards.indexOfComponent(several) >= 0) {
+                tabOf(several, -1);
+            }
+        }
+        for (GamePane pane : live.copies.keySet()) {
+            if (games.contains(pane)) {
+                nameGame(pane);
+            }
+        }
+    }
+
+    /** A round none of whose games has come is given up when Lichess could not be reached this many times in a row. */
+    static final int FAILURES_BEFORE_A_GAME = 5;
+
+    /** How many multiboards a round gets at most: beyond that its games have no board, and are there to be saved. */
+    static final int MULTIBOARDS_OF_A_ROUND = 8;
+
+    /** The rounds that are followed, and those that were until all their games were over: their multiboards are open. */
+    private final List<Live> following = new ArrayList<>();
+
+    List<Live> following() {
+        return List.copyOf(following);
+    }
+
+    /** Asks which round of a broadcast to follow, and for the access token of Lichess if there is none yet. */
+    void openBroadcast() {
+        if (cz.technecium.openchessdb.source.Broadcasts.token().isEmpty() && !askLichessToken()) {
+            return;
+        }
+        BroadcastDialog.Choice choice = BroadcastDialog.ask(window(), this::askLichessToken);
+        if (choice == null) {
+            return;
+        }
+        if (choice.round() != null) {
+            followBroadcast(choice.round(), choice.name());
+        } else if (!followBroadcastAt(choice.address())) {
+            JOptionPane.showMessageDialog(window(), t("broadcast.address.wrong"), t("action.broadcast"), JOptionPane.WARNING_MESSAGE);
+        }
+    }
+
+    /** Asks for the access token of a Lichess account, which reads the rounds of broadcasts; false if there is none afterwards. */
+    boolean askLichessToken() {
+        javax.swing.JPasswordField token = new javax.swing.JPasswordField(cz.technecium.openchessdb.source.Broadcasts.token(), 32);
+        JButton page = new JButton(t("broadcast.token.page"));
+        page.addActionListener(e -> openPage(cz.technecium.openchessdb.source.Broadcasts.tokenPage(),
+                t("broadcast.token.address"), t("action.lichessToken")));
+        JPanel link = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        link.add(page);
+        int answer = JOptionPane.showConfirmDialog(window(), new Object[] {t("broadcast.token.prompt"), link, token},
+                t("action.lichessToken"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (answer == JOptionPane.OK_OPTION) {
+            cz.technecium.openchessdb.source.Broadcasts.setToken(new String(token.getPassword()));
+        }
+        return !cz.technecium.openchessdb.source.Broadcasts.token().isEmpty();
+    }
+
+    /**
+     * Follows the round at an address as the browser has it: of a round, of one of its games, or
+     * of a tournament - then its round that is being played, or the last one.
+     *
+     * @return false if the text is no address of a broadcast
+     */
+    boolean followBroadcastAt(String text) {
+        cz.technecium.openchessdb.source.Broadcasts.Address address = cz.technecium.openchessdb.source.Broadcasts.parse(text);
+        if (address == null) {
+            return false;
+        }
+        String token = cz.technecium.openchessdb.source.Broadcasts.token();
+        status.setText(t("broadcast.opening", text.strip()));
+        new SwingWorker<String[], Void>() {
+            @Override
+            protected String[] doInBackground() throws Exception {
+                if (address.round() == null) {
+                    var broadcast = cz.technecium.openchessdb.source.Broadcasts.tournament(address.tournament(), token, AboutDialog.version());
+                    var round = broadcast.round();
+                    return new String[] {round.id(), cz.technecium.openchessdb.source.Broadcasts.name(broadcast.name(), round.name())};
+                }
+                return new String[] {address.round(),
+                        cz.technecium.openchessdb.source.Broadcasts.roundName(address.round(), token, AboutDialog.version())};
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    String[] round = get();
+                    followBroadcast(round[0], round[1].isBlank() ? t("broadcast.unnamed") : round[1]);
+                } catch (Exception e) {
+                    broadcastFailed(text.strip(), e.getCause() != null ? e.getCause() : e);
+                }
+            }
+        }.execute();
+        return true;
+    }
+
+    /**
+     * Follows a round: its games come one by one and get a board each in a multiboard called as
+     * the round - {@link MultiBoard#MOST} of them, the next ones in another multiboard, and so on up to
+     * {@link #MULTIBOARDS_OF_A_ROUND}; a round that is followed already is brought to the front.
+     */
+    Live followBroadcast(String round, String name) {
+        for (Live live : following) {
+            GamePane open = !live.round.equals(round) ? null
+                    : java.util.stream.Stream.concat(live.shown.values().stream(), live.copies.keySet().stream())
+                            .filter(games::contains).findFirst().orElse(null);
+            if (open != null) {
+                choose(open.multiboard != null ? open.multiboard.focused() : open);
+                return live;
+            }
+            if (live.round.equals(round) && live.boards.isEmpty()) {
+                // asked for already, and its games have not come yet: the only place to say "do not wait any more"
+                if (JOptionPane.showConfirmDialog(window(), t("broadcast.waiting.stop", live.name), t("action.broadcast"),
+                        JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.YES_OPTION) {
+                    stopWaiting(live);
+                } else {
+                    status.setText(t("broadcast.notYet", live.name));
+                }
+                return live;
+            }
+        }
+        Live live = new Live(round, name);
+        following.add(live);
+        status.setText(t("broadcast.opening", name));
+        live.follower = new cz.technecium.openchessdb.source.BroadcastFollower(round, cz.technecium.openchessdb.source.Broadcasts.token(),
+                AboutDialog.version(), new cz.technecium.openchessdb.source.BroadcastFollower.Listener() {
+                    @Override
+                    public void game(String pgn) {
+                        Game game = cz.technecium.openchessdb.source.Broadcasts.placeholder(pgn) ? null
+                                : live.reader.read(pgn); // here, in the thread of the follower
+                        SwingUtilities.invokeLater(() -> broadcastGame(live, pgn, game));
+                    }
+
+                    @Override
+                    public void waiting(int seconds, IOException why) {
+                        SwingUtilities.invokeLater(() -> {
+                            if (!following.contains(live)) {
+                                return;
+                            }
+                            if (why != null && live.boards.isEmpty() && ++live.failures >= FAILURES_BEFORE_A_GAME) {
+                                stopFollowing(live); // nothing of the round is open: not asked for without end
+                                broadcastFailed(name, why);
+                                return;
+                            }
+                            status.setText(why == null ? t("broadcast.again", name, seconds) : t("broadcast.lost", name, seconds));
+                        });
+                    }
+
+                    @Override
+                    public void stopped(IOException why) {
+                        SwingUtilities.invokeLater(() -> {
+                            if (!following.contains(live)) {
+                                return;
+                            }
+                            if (why == null) {
+                                markLive(live, false);
+                                live.reader.close(); // its games stay on the boards, and can be saved
+                                status.setText(t("broadcast.over", name));
+                            } else {
+                                stopFollowing(live);
+                                broadcastFailed(name, why);
+                            }
+                        });
+                    }
+                });
+        live.follower.start();
+        return live;
+    }
+
+    /** Ends the waiting for a round none of whose games has come. */
+    void stopWaiting(Live live) {
+        if (following.contains(live) && live.boards.isEmpty()) {
+            stopFollowing(live);
+            status.setText(t("broadcast.waiting.stopped", live.name));
+        }
+    }
+
+    /** The rounds that are followed or waited for, to follow them again in a view that takes the place of this one. */
+    public List<String[]> followedRounds() {
+        return following.stream().map(live -> new String[] {live.round, live.name}).toList();
+    }
+
+    /** Follows the rounds another view followed: see {@link #followedRounds}. */
+    public void followRounds(List<String[]> rounds) {
+        for (String[] round : rounds) {
+            followBroadcast(round[0], round[1]);
+        }
+    }
+
+    private void stopFollowing(Live live) {
+        following.remove(live);
+        markLive(live, false);
+        live.follower.stop();
+        live.reader.close();
+    }
+
+    private void broadcastFailed(String name, Throwable why) {
+        String what = why instanceof cz.technecium.openchessdb.source.Broadcasts.TokenException ? t("broadcast.token.refused")
+                : why instanceof cz.technecium.openchessdb.source.Broadcasts.MissingException ? t("broadcast.missing")
+                : t("broadcast.failed", name);
+        status.setText(what);
+        if (why instanceof cz.technecium.openchessdb.source.Broadcasts.TokenException
+                || why instanceof cz.technecium.openchessdb.source.Broadcasts.MissingException) {
+            LOG.info("Broadcast {}: {}", name, why.toString());
+            JOptionPane.showMessageDialog(window(), what, t("action.broadcast"), JOptionPane.WARNING_MESSAGE);
+        } else {
+            error(what, why);
+        }
+    }
+
+    /** A game of a round that is followed has come: a new one gets a board, a known one moves on. */
+    private void broadcastGame(Live live, String pgn, Game game) {
+        if (!following.contains(live)) {
+            return;
+        }
+        if (cz.technecium.openchessdb.source.Broadcasts.placeholder(pgn)) {
+            // the empty chapter a round of Lichess has before its games come: no game to show or to save
+            LOG.info("Broadcast {}: a chapter without players and moves is left out", live.name);
+            if (live.shown.isEmpty() && live.gone.isEmpty()) {
+                status.setText(t("broadcast.notYet", live.name));
+            }
+            return;
+        }
+        live.failures = 0;
+        String key = cz.technecium.openchessdb.source.Broadcasts.key(pgn);
+        live.pgn.put(key, pgn);
+        if (game == null) {
+            return;
+        }
+        // the tabs the user opened the game in, beside its board
+        for (java.util.Iterator<Map.Entry<GamePane, String>> all = live.copies.entrySet().iterator(); all.hasNext();) {
+            Map.Entry<GamePane, String> copy = all.next();
+            if (!games.contains(copy.getKey())) {
+                live.ours.remove(copy.getKey());
+                all.remove();
+            } else if (copy.getValue().equals(key)) {
+                moveOn(live, copy.getKey(), game);
+            }
+        }
+        if (live.gone.contains(key)) {
+            return;
+        }
+        GamePane pane = live.shown.get(key);
+        if (pane != null && !games.contains(pane)) {
+            live.shown.remove(key); // the user closed its board
+            live.ours.remove(pane);
+            live.gone.add(key);
+            return;
+        }
+        if (pane != null) {
+            moveOn(live, pane, game);
+            return;
+        }
+        // into the multiboard of the round that has room; a round with more games than one holds gets another
+        MultiBoard into = live.boards.stream().filter(m -> multiboards().contains(m) && m.members().size() < MultiBoard.MOST)
+                .findFirst().orElse(null);
+        if (into == null) {
+            if (live.boards.size() >= MULTIBOARDS_OF_A_ROUND) {
+                status.setText(t("broadcast.leftOut", live.name, live.shown.size(), live.pgn.size()));
+                return;
+            }
+            into = newMultiboard();
+            into.setLive(true);
+            into.rename(live.boards.isEmpty() ? live.name : t("broadcast.part", live.name, live.boards.size() + 1));
+            live.boards.add(into);
+        }
+        boolean first = live.shown.isEmpty() && live.gone.isEmpty();
+        pane = new GamePane(host, into);
+        pane.loadingGame = true;
+        try {
+            pane.setGame(GameTree.of(game), -1, null);
+            pane.goToEnd();
+        } finally {
+            pane.loadingGame = false;
+        }
+        put(live, pane);
+        games.add(pane);
+        into.add(pane);
+        arrangingGames = true;
+        try {
+            tabOf(into, -1);
+        } finally {
+            arrangingGames = false;
+        }
+        orderGamesAsTabs();
+        live.shown.put(key, pane);
+        if (first) {
+            chosen = null;
+            choose(pane);
+            pane.focusBoard();
+        } else {
+            gamesShown();
+        }
+        status.setText(t("broadcast.following", live.name, live.shown.size()));
+    }
+
+    /**
+     * Puts a game that came again with more moves, or its result, on its board. Who is at its last
+     * move sees the new one; who went back in it stays where they are. A game the user wrote into
+     * is left as it is: it is theirs now - and so is a pane that has another game by now.
+     */
+    private void moveOn(Live live, GamePane pane, Game game) {
+        if (!holds(live, pane)) {
+            return;
+        }
+        if (pane.dirty) {
+            live.behind.add(pane); // it has what the user did to it: the moves come when that is taken back, or given up
+            return;
+        }
+        GameTree fresh = GameTree.of(game);
+        if (mainLine(fresh).equals(mainLine(pane.tree))
+                && fresh.tags().getOrDefault("Result", "*").equals(pane.tree.tags().getOrDefault("Result", "*"))) {
+            return;
+        }
+        int at = 0;
+        boolean onMainLine = false;
+        for (MoveNode n = pane.tree.root(); n != null; n = n.next(), at++) {
+            if (n == pane.current) {
+                onMainLine = true;
+                break;
+            }
+        }
+        boolean atEnd = !onMainLine || pane.current.next() == null;
+        pane.loadingGame = true;
+        try {
+            pane.setGame(fresh, -1, null);
+            put(live, pane); // before the position is shown: the board knows by it whether it is at the game as it is played
+            MoveNode to = fresh.root();
+            for (int ply = atEnd ? Integer.MAX_VALUE : at; ply > 0 && to.next() != null; ply--) {
+                to = to.next();
+            }
+            pane.select(to);
+        } finally {
+            pane.loadingGame = false;
+        }
+        live.behind.remove(pane);
+        if (pane == game()) {
+            followBoard();
+        }
+    }
+
+    /**
+     * For a board of a round that is followed: what takes it back to the game as it is played -
+     * to its last move, without what the user played or wrote there, and moving on with the game
+     * again. Null for any other board, and for one that is there.
+     */
+    private Runnable backToBroadcast(GamePane pane) {
+        Live live = roundOf(pane);
+        if (live == null || pane.gameId >= 0
+                || holds(live, pane) && !pane.dirty && !live.behind.contains(pane) && pane.current.next() == null) {
+            return null; // a game that was saved is the database's
+        }
+        String key = keyOf(live, pane);
+        return () -> returnToBroadcast(live, key, pane);
+    }
+
+    private void returnToBroadcast(Live live, String key, GamePane pane) {
+        if (!games.contains(pane)) {
+            return;
+        }
+        boolean holds = holds(live, pane);
+        if (holds && !pane.dirty && !live.behind.contains(pane)) {
+            pane.goToEnd(); // the game is as it came: only the place in it was another
+            return;
+        }
+        if (!holds && !pane.confirmLeavingGame()) {
+            return; // another game was put on the board since: it is not thrown away without a word
+        }
+        Game game;
+        try (PgnGames once = new PgnGames()) { // not the one of the round: that is closed when the round is over
+            game = once.read(live.pgn.get(key));
+        }
+        if (game == null) {
+            return;
+        }
+        pane.loadingGame = true;
+        try {
+            pane.setGame(GameTree.of(game), -1, null);
+            put(live, pane);
+            pane.goToEnd();
+        } finally {
+            pane.loadingGame = false;
+        }
+        live.behind.remove(pane);
+        if (pane == game()) {
+            followBoard();
+        }
+        nameGame(pane);
+    }
+
+    private static List<String> mainLine(GameTree tree) {
+        List<String> moves = new ArrayList<>();
+        for (MoveNode n = tree.root().next(); n != null; n = n.next()) {
+            moves.add(n.san());
+        }
+        return moves;
+    }
+
+    /** Copies the games of a round - all of them, also those that have no board - into the database in front. */
+    void saveBroadcast(Live live) {
+        DatabaseTab tab = active();
+        if (tab == null || live.pgn.isEmpty()) {
+            return;
+        }
+        try {
+            ImportResult result = tab.db.importPgn(new java.io.StringReader(String.join("\n", live.pgn.values())), null);
+            reloadList(tab, true);
+            status.setText(t("paste.done", result.imported(), tab.name()));
+            if (result.rejected() > 0 || result.gamesWithTruncatedVariations() > 0) {
+                showImportResult(t("action.broadcast"), t("action.save"), result);
+            }
+        } catch (IOException | RuntimeException e) {
+            error(t("error.paste"), e);
+        }
     }
 
     /** Begins a new game in a tab of its own, beside the games that are open. */
@@ -718,13 +1348,19 @@ public final class MainView extends JPanel {
         GamePane front = chosen;
         // a multiboard is closed as a whole, with all its games
         List<GamePane> closing = pane.multiboard != null ? pane.multiboard.members() : List.of(pane);
-        for (GamePane one : closing) {
+        for (GamePane one : List.copyOf(closing)) {
             if (one.dirty) {
                 choose(one); // the question is about the game the user sees
                 if (!one.confirmLeavingGame()) {
                     return;
                 }
             }
+        }
+        if (!games.contains(pane)) {
+            return; // gone while the user was asked
+        }
+        if (pane.multiboard != null) {
+            closing = pane.multiboard.members(); // with a game of a broadcast that came while the user was asked
         }
         for (GamePane one : closing) {
             one.shutdown();
@@ -780,7 +1416,8 @@ public final class MainView extends JPanel {
         }
         // a new game nothing was done to is as good as a new tab
         GamePane before = game(), fresh = null;
-        if (before.multiboard != null || before.detached || before.gameId >= 0 || before.dirty || before.tree.root().next() != null) {
+        if (before.multiboard != null || before.detached || before.gameId >= 0 || before.dirty || before.tree.root().next() != null
+                || roundOf(before) != null) {
             fresh = addGame();
             fresh.loadingGame = true; // the empty board of the new tab is not a position for the list to follow
             try {
@@ -923,6 +1560,7 @@ public final class MainView extends JPanel {
         arrangingGames = true;
         try {
             boards.insertTab(pane.title(), null, pane, null, at);
+            boards.setIconAt(at, iconOf(pane));
         } finally {
             arrangingGames = false;
         }
@@ -954,7 +1592,32 @@ public final class MainView extends JPanel {
     }
 
     /** The saved games that are open, for a window that is built anew and for the next start of the application. */
-    public record OpenGame(Path database, int id, boolean detached, boolean chosen, int multiboard, String multiboardName) {}
+    /**
+     * @param place   where in the game its board was: see {@link GamePane#place}
+     * @param flipped whether its board was seen from Black's side
+     */
+    public record OpenGame(Path database, int id, boolean detached, boolean chosen, int multiboard, String multiboardName, String place,
+            boolean flipped) {
+        public OpenGame {
+            place = place == null ? "" : place;
+        }
+
+        /** A game at its start, seen from White's side. */
+        public OpenGame(Path database, int id, boolean detached, boolean chosen, int multiboard, String multiboardName) {
+            this(database, id, detached, chosen, multiboard, multiboardName, "", false);
+        }
+    }
+
+    /** Puts a game that is open again where it was left: at its move, the board turned as it was. */
+    private static void putBack(GamePane pane, OpenGame game) {
+        pane.loadingGame = true; // not a new position for a list that follows the board
+        try {
+            pane.goTo(game.place());
+        } finally {
+            pane.loadingGame = false;
+        }
+        pane.board.setFlipped(game.flipped());
+    }
 
     public List<OpenGame> openGames() {
         orderGamesAsTabs();
@@ -962,15 +1625,15 @@ public final class MainView extends JPanel {
         for (GamePane g : games) {
             if (g.gameId >= 0 && g.gameTab != null) {
                 saved.add(new OpenGame(g.gameTab.path(), g.gameId, g.detached, g == chosen, multiboards().indexOf(g.multiboard),
-                        g.multiboard == null ? null : g.multiboard.givenName()));
+                        g.multiboard == null ? null : g.multiboard.givenName(), g.place(), g.board.isFlipped()));
             }
         }
         return saved;
     }
 
     /**
-     * Opens the games again, each in a tab or a window as it was and in the order they are given
-     * in; the databases have to be open. A game that is not there any more - its database is not
+     * Opens the games again, each in a tab or a window as it was, at the move it was at, and in
+     * the order they are given in; the databases have to be open. A game that is not there any more - its database is not
      * open, or has no game of that number - or that cannot be read is passed over without a word.
      */
     public void reopen(List<OpenGame> saved) {
@@ -988,8 +1651,12 @@ public final class MainView extends JPanel {
                     made.rename(game.multiboardName()); // called as the user called it
                     return made;
                 });
-                if (paneHolding(active(), game.id()) == null && addTo(into, active(), game.id()) && game.chosen()) {
-                    front = into.members().get(into.members().size() - 1);
+                if (paneHolding(active(), game.id()) == null && addTo(into, active(), game.id())) {
+                    GamePane pane = into.members().get(into.members().size() - 1);
+                    putBack(pane, game);
+                    if (game.chosen()) {
+                        front = pane;
+                    }
                 }
                 continue;
             }
@@ -998,6 +1665,7 @@ public final class MainView extends JPanel {
             if (!pane.holds(active(), game.id())) {
                 continue; // it did not open
             }
+            putBack(pane, game);
             // after what is open already - also where it went into the empty game, whose tab is before a multiboard
             if (pane.multiboard == null && !pane.detached && boards.indexOfComponent(pane) != boards.getTabCount() - 1) {
                 moveTab(pane, boards.getTabCount() - 1);
@@ -1137,7 +1805,12 @@ public final class MainView extends JPanel {
                 }
                 // the tab of a game dropped on the tab of a multiboard: the game goes to its boards
                 if (onto != null && tab instanceof GamePane pane) {
-                    if (toMultiboard(pane, onto) == null) {
+                    if (roundOf(pane) != null && roundOf(pane) == roundOf(onto)) {
+                        return; // it has its board there
+                    }
+                    if (roundOf(pane) != null || roundOf(onto) != null) {
+                        status.setText(t("broadcast.apart"));
+                    } else if (toMultiboard(pane, onto) == null) {
                         status.setText(t("multiboard.full", onto.name(), MultiBoard.MOST));
                     }
                     return;
@@ -1510,6 +2183,7 @@ public final class MainView extends JPanel {
                 .button(t("action.import"), Ribbon.Glyph.IMPORT, t("action.import.tip", key), this::importPgn)
                 .button(t("action.export"), Ribbon.Glyph.EXPORT, t("action.export.tip"), this::exportPgn)
                 .button(t("action.sources"), Ribbon.Glyph.SOURCES, t("action.sources.tip"), this::manageSources)
+                .button(t("action.broadcast"), Ribbon.Glyph.BROADCAST, t("action.broadcast.tip"), this::openBroadcast)
                 .button(t("action.print"), Ribbon.Glyph.PRINT, t("action.print.tip", key), () -> print(false));
         home.group(t("group.clipboard"))
                 .menuButton(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyMenu)
@@ -1544,6 +2218,7 @@ public final class MainView extends JPanel {
                 .button(t("action.font"), Ribbon.Glyph.FONT, t("action.font.tip"), this::chooseFontSize)
                 .button(t("action.figurines"), Ribbon.Glyph.FIGURINES, t("action.figurines.tip"), this::toggleFigurines);
         settings.group(t("group.application"))
+                .button(t("action.lichessToken"), Ribbon.Glyph.BROADCAST, t("action.lichessToken.tip"), this::askLichessToken)
                 .button(t("action.update"), Ribbon.Glyph.UPDATE, t("action.update.tip"), () -> checkForUpdate(true))
                 .button(t("action.log"), Ribbon.Glyph.LOG, t("action.log.tip"), () -> CrashDialog.showLogFolder(window()))
                 .button(t("action.about"), Ribbon.Glyph.ABOUT, t("action.about.tip"), () -> AboutDialog.show(window()));
@@ -1733,8 +2408,40 @@ public final class MainView extends JPanel {
         game().flipBoard();
     }
 
-    void startGame(GameTree game) {
-        game().startGame(game);
+    GamePane startGame(GameTree game) {
+        return beginGame(game(), game);
+    }
+
+    /**
+     * Begins a new game. It never takes the place of a game that is open: asked for from a game
+     * of a multiboard it is another board there, as long as the multiboard has room, and
+     * otherwise it gets a tab of its own. Only an empty new game nothing was done to gives way.
+     */
+    private GamePane beginGame(GamePane from, GameTree game) {
+        GamePane pane;
+        if (games.contains(from) && from.untouched() && roundOf(from) == null) { // not a game of a broadcast that has not begun
+            pane = from;
+        } else if (games.contains(from) && from.multiboard != null && from.multiboard.members().size() < MultiBoard.MOST
+                && roundOf(from.multiboard) == null) { // the boards of a broadcast are for its games only
+            MultiBoard several = from.multiboard;
+            pane = new GamePane(host, several);
+            games.add(pane);
+            several.add(pane);
+            arrangingGames = true;
+            try {
+                tabOf(several, -1);
+            } finally {
+                arrangingGames = false;
+            }
+            orderGamesAsTabs();
+        } else {
+            pane = addGame();
+        }
+        pane.setGame(game, -1, null);
+        chosen = null;
+        choose(pane);
+        pane.focusBoard();
+        return pane;
     }
 
     void setSymbol(MoveNode node, int nag) {
@@ -1970,12 +2677,9 @@ public final class MainView extends JPanel {
         }
     }
 
-    /** What the New game button offers: the kinds of a new game in place of the one on the board, and a new game beside it. */
+    /** What the New game button offers: the kinds of a new game. */
     private JPopupMenu newGameMenu() {
-        JPopupMenu menu = game().newGameMenu();
-        menu.addSeparator();
-        menu.add(item(t("menu.newGame.tab"), this::newGameTab));
-        return menu;
+        return game().newGameMenu();
     }
 
     /**
@@ -2426,6 +3130,10 @@ public final class MainView extends JPanel {
         GamePane there = paneHolding(tab, id);
         if (there != null && there != game()) {
             show(there); // it is open already: one game is not edited in two places
+            return;
+        }
+        if (roundOf(game()) != null) {
+            openGameInTab(id, quiet); // the board of a broadcast keeps its game: this one gets a tab of its own
             return;
         }
         if (!game().confirmLeavingGame()) {
@@ -3004,7 +3712,7 @@ public final class MainView extends JPanel {
         });
         tab.games.onOpenInTabs(this::openGamesInTabs);
         tab.games.openAlready(id -> paneHolding(tab, id) != null);
-        tab.games.multiboards(() -> multiboards().stream()
+        tab.games.multiboards(() -> multiboards().stream().filter(several -> roundOf(several) == null)
                 .map(several -> new GameListPanel.Target(several.label(), several.members().size() < MultiBoard.MOST,
                         ids -> addToMultiboard(several, ids))).toList());
         tab.games.onMultiboard(this::openMultiboard);
@@ -3112,6 +3820,7 @@ public final class MainView extends JPanel {
 
     /** Stops what runs in the background (the engine); call when the application ends. */
     public void shutdown() {
+        List.copyOf(following).forEach(this::stopFollowing);
         multiboards().forEach(MultiBoard::shutdown);
         for (GamePane pane : games) {
             pane.shutdown();
@@ -3249,14 +3958,18 @@ public final class MainView extends JPanel {
 
     /** Opens a page in the browser; where there is none to open, the address is shown to be copied. */
     private void openPage(String address) {
+        openPage(address, t("update.page"), t("action.update"));
+    }
+
+    /** Opens a page in the browser; where there is none to open it, a dialog gives its address under what it is. */
+    private void openPage(String address, String what, String title) {
         try {
             java.awt.Desktop.getDesktop().browse(java.net.URI.create(address));
         } catch (Exception | Error e) {
             LOG.info("Could not open {}: {}", address, e.toString());
             javax.swing.JTextField field = new javax.swing.JTextField(address);
             field.setEditable(false);
-            JOptionPane.showMessageDialog(window(), new Object[] {t("update.page"), field}, t("action.update"),
-                    JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(window(), new Object[] {what, field}, title, JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
