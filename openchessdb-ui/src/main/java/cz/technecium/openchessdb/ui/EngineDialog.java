@@ -23,6 +23,7 @@ import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -31,6 +32,7 @@ import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.SpinnerNumberModel;
@@ -123,7 +125,9 @@ public final class EngineDialog {
         for (int i = 0; i < model.size(); i++) {
             engines.add(model.get(i));
         }
-        EngineList.save(engines);
+        if (!EngineList.save(engines)) {
+            JOptionPane.showMessageDialog(dialog, t("engines.problem.save"), t("engines.title"), JOptionPane.WARNING_MESSAGE);
+        }
     }
 
     private void move(int by) {
@@ -378,13 +382,53 @@ public final class EngineDialog {
         int cores = Runtime.getRuntime().availableProcessors();
         JSpinner threads = new JSpinner(new SpinnerNumberModel(engine.threads(), 1, 1024, 1));
         JSpinner hash = new JSpinner(new SpinnerNumberModel(engine.hashMb(), 1, 1 << 20, 64));
+        JTextField tablebases = new JTextField(engine.tablebases(), 28);
+        tablebases.setToolTipText(t("engines.tablebases.tip", File.pathSeparator));
+        JCheckBox withoutFifty = new JCheckBox(t("engines.rule50"), !engine.fiftyMoves());
+        withoutFifty.setToolTipText(t("engines.rule50.tip"));
+        Runnable haveTablebases = () -> withoutFifty.setEnabled(!tablebases.getText().isBlank());
+        haveTablebases.run();
+        tablebases.getDocument().addDocumentListener(new javax.swing.event.DocumentListener() {
+            @Override
+            public void insertUpdate(javax.swing.event.DocumentEvent e) {
+                haveTablebases.run();
+            }
+
+            @Override
+            public void removeUpdate(javax.swing.event.DocumentEvent e) {
+                haveTablebases.run();
+            }
+
+            @Override
+            public void changedUpdate(javax.swing.event.DocumentEvent e) {
+                haveTablebases.run();
+            }
+        });
+        JButton folder = new JButton(t("engines.browse"));
+        folder.addActionListener(e -> {
+            String first = tablebases.getText().split(java.util.regex.Pattern.quote(File.pathSeparator))[0].trim();
+            JFileChooser chooser = new JFileChooser(first.isEmpty() ? null : new File(first));
+            chooser.setDialogTitle(t("engines.tablebases.choose"));
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            chooser.setMultiSelectionEnabled(true); // the tables of who wins and of how are often two folders side by side
+            if (chooser.showOpenDialog(dialog) == JFileChooser.APPROVE_OPTION) {
+                List<String> chosen = new java.util.ArrayList<>();
+                for (File f : chooser.getSelectedFiles()) {
+                    chosen.add(f.getAbsolutePath());
+                }
+                tablebases.setText(String.join(File.pathSeparator, chosen));
+            }
+        });
+        JTextArea options = new JTextArea(String.join("\n", engine.options()), 4, 28);
+        options.setToolTipText(t("engines.options.tip"));
+        options.setFont(new java.awt.Font(java.awt.Font.MONOSPACED, java.awt.Font.PLAIN, name.getFont().getSize()));
         JPanel p = new JPanel(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
         c.insets = new Insets(3, 3, 3, 3);
         c.anchor = GridBagConstraints.WEST;
         Object[][] rows = {{t("engines.name"), name, null}, {t("engines.program"), path, browse},
                 {t("engines.threads"), threads, new JLabel(t("engines.threads.note", cores))},
-                {t("engines.hash"), hash, new JLabel("MB")}};
+                {t("engines.hash"), hash, new JLabel("MB")}, {t("engines.tablebases"), tablebases, folder}};
         for (int r = 0; r < rows.length; r++) {
             c.gridy = r;
             c.gridx = 0;
@@ -399,27 +443,69 @@ public final class EngineDialog {
                 p.add((java.awt.Component) rows[r][2], c);
             }
         }
+        c.gridy = rows.length;
+        c.gridx = 1;
+        c.gridwidth = 2;
+        c.fill = GridBagConstraints.NONE;
+        p.add(withoutFifty, c);
+        c.gridy++;
+        c.gridx = 0;
+        c.gridwidth = 1;
+        c.anchor = GridBagConstraints.NORTHWEST;
+        p.add(new JLabel(t("engines.options")), c);
+        c.gridx = 1;
+        c.gridwidth = 2;
+        c.fill = GridBagConstraints.HORIZONTAL;
+        p.add(new JScrollPane(options), c);
+        c.gridy++;
+        c.anchor = GridBagConstraints.WEST;
+        c.fill = GridBagConstraints.NONE;
+        JLabel note = new JLabel(t("engines.options.note"));
+        note.setEnabled(false);
+        p.add(note, c);
         while (true) {
             if (JOptionPane.showConfirmDialog(dialog, p, t("engines.form.title"), JOptionPane.OK_CANCEL_OPTION,
                     JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
                 return null;
             }
-            String problem = problem(name.getText(), path.getText());
+            String problem = problem(name.getText(), path.getText(), tablebases.getText());
             if (problem == null) {
                 return new EngineConfig(name.getText().trim(), path.getText().trim(), (Integer) threads.getValue(),
-                        (Integer) hash.getValue());
+                        (Integer) hash.getValue(), EngineConfig.folders(tablebases.getText()), !withoutFifty.isSelected(),
+                        lines(options.getText()));
             }
             JOptionPane.showMessageDialog(dialog, problem, t("engines.form.title"), JOptionPane.WARNING_MESSAGE);
         }
     }
 
+    /** The further options as the user wrote them, one a line; empty lines are left out. */
+    static List<String> lines(String text) {
+        List<String> lines = new java.util.ArrayList<>();
+        for (String line : text.split("\\R")) {
+            if (!line.isBlank()) {
+                lines.add(line.trim());
+            }
+        }
+        return lines;
+    }
+
     /** What is wrong with the settings, or null. */
     static String problem(String name, String path) {
+        return problem(name, path, "");
+    }
+
+    /** What is wrong with the settings, or null; every folder of the tablebases has to be there. */
+    static String problem(String name, String path, String tablebases) {
         if (name.isBlank()) {
             return t("engines.problem.name");
         }
         if (!new File(path.trim()).canExecute()) {
             return t("kib.notProgram", path.trim());
+        }
+        for (String folder : tablebases.split(java.util.regex.Pattern.quote(File.pathSeparator))) {
+            if (!folder.isBlank() && !new File(folder.trim()).isDirectory()) {
+                return t("engines.problem.tablebases", folder.trim());
+            }
         }
         return null;
     }

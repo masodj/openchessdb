@@ -11,6 +11,8 @@ final class DatabaseTab {
     String searchedPosition;
     /** The conditions of the "Search games" dialog the list is restricted by; its position is {@link #searchedPosition}. */
     GameSearch search = GameSearch.NONE;
+    /** The games in which the moves or the theme of {@link #search} were found, when it asks for such; else null. */
+    ChessDatabase.PatternGames found;
 
     /** Whether the game list is out of the tabs, in a window of its own. */
     boolean detached;

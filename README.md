@@ -93,7 +93,8 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
   given a name (right-click its tab). The saved games that are open when you leave - tabs and multiboards -
   are open again at the next start, each at the move it was at and with its board turned as it was.
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
-  if you like, each with its own thread and hash settings. A double click on a line adds it to the game.
+  if you like, each with its own thread and hash settings, its Syzygy tablebases on your disk (with or
+  without the fifty-move rule) and any further options of its own. A double click on a line adds it to the game.
 - **Open source.** MIT licensed, the database library included.
 - **Small and self-contained.** Two small libraries (look and feel, logging), no database server, no
   installation of Java needed for the packaged application. English and Czech user interface, light and dark mode, five font sizes. In Czech the moves are
@@ -236,7 +237,9 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
    pages. *Annotate → Diagram* marks the moves after which a diagram is printed.
 8. **Analyse**: *Analysis → Kibitzer* opens an engine on the current position; double-click one of its
    lines to add it to the game. Set up your engines under *Analysis → Engines*;
-   *Download Stockfish* there gets the latest Stockfish for your computer from its project.
+   *Download Stockfish* there gets the latest Stockfish for your computer from its project, and
+   *Change* gives an engine the folder of the Syzygy tablebases on your disk and any further
+   options it knows, one a line (`SyzygyProbeDepth = 4`).
 
 ### Keyboard
 
@@ -255,7 +258,7 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 | Ctrl+U | Null move: the side to move passes |
 | Ctrl+O / Ctrl+I | Open a database / import PGN |
 | Ctrl+F | Search for a position |
-| Ctrl+G | Search games by players, event, date, Elo, result … |
+| Ctrl+G | Search games by players, event, date, Elo, result, moves played (`Bxh7+ Kxh7 Ng5+`), theme … |
 | Ctrl+P | Print the game or the selected games |
 | Ctrl+E | Start or stop the kibitzers |
 | Ctrl+B | Flip the board |

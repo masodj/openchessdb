@@ -79,6 +79,13 @@ public final class CbhDatabase implements Closeable {
         public List<String> errors() {
             return errors;
         }
+
+        private final List<String> diagnoses = new ArrayList<>();
+
+        /** What the files hold about the first failed games and the game before each, see {@link CbhDatabase#describe}. */
+        public List<String> diagnoses() {
+            return diagnoses;
+        }
     }
 
     private final Path path;
@@ -226,6 +233,62 @@ public final class CbhDatabase implements Closeable {
     public String pgn(int id) throws IOException, CbhException {
         return pgn(id, null);
     }
+
+    /**
+     * What the files hold about one record, for finding out why a game cannot be read: the sizes of the
+     * files, the record of the header and of the .cbj file in hexadecimal, where they say the moves are,
+     * the first bytes there, and what reading the game gives. Nothing of it is the name of a player.
+     *
+     * @param id the number of the record, from 1
+     */
+    public String describe(int id) throws IOException {
+        StringBuilder out = new StringBuilder();
+        out.append("records: ").append(records).append(", record asked for: ").append(id).append('\n');
+        out.append(".cbh ").append(headers.size()).append(" bytes, .cbg ").append(moves.size()).append(" bytes, .cba ")
+                .append(annotations == null ? "missing" : annotations.size() + " bytes").append(", .cbj ")
+                .append(wide == null ? "not used" : wide.size() + " bytes, records of " + wideRecord + " bytes").append('\n');
+        ByteBuffer h = id < 1 || id > records ? null : read(headers, (long) id * RECORD, RECORD);
+        if (h == null) {
+            return out.append("no such record\n").toString();
+        }
+        out.append("header record: ").append(hex(h, h.limit())).append('\n');
+        long movesAt = h.getInt(1) & 0xffffffffL;
+        out.append("moves at (32 bits of the header): ").append(movesAt).append('\n');
+        if (wide != null) {
+            out.append(".cbj head: ").append(hex(read(wide, 0, 32), 32)).append('\n');
+            ByteBuffer w = read(wide, 32 + (long) wideRecord * (id - 1), wideRecord);
+            out.append(".cbj record: ").append(w == null ? "outside the file" : hex(w, w.limit())).append('\n');
+            if (w != null && w.limit() >= 0x26) {
+                out.append("moves at (.cbj): ").append(w.getLong(0x1e)).append('\n');
+                out.append("bytes there: ").append(hex(read(moves, w.getLong(0x1e), 48), 48)).append('\n');
+            }
+        }
+        out.append("bytes at the 32 bits: ").append(hex(read(moves, movesAt, 48), 48)).append('\n');
+        for (long more = 1L << 32; movesAt + more < moves.size(); more += 1L << 32) {
+            out.append("bytes at the 32 bits + ").append(more >> 32).append(" x 4 GB: ").append(hex(read(moves, movesAt + more, 48), 48)).append('\n');
+        }
+        try {
+            String pgn = pgn(id);
+            out.append("read: ").append(pgn == null ? "a text or a deleted game" : "a game of " + pgn.length() + " characters").append('\n');
+        } catch (CbhException e) {
+            out.append("read fails: ").append(e.getMessage()).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static String hex(ByteBuffer bytes, int length) {
+        if (bytes == null) {
+            return "outside the file";
+        }
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < Math.min(length, bytes.limit()); i++) {
+            out.append(String.format(Locale.ROOT, "%02x", bytes.get(i) & 0xff)).append(i % 4 == 3 ? " " : "");
+        }
+        return out.toString().trim();
+    }
+
+    /** So many failed games are described for a report. */
+    private static final int DIAGNOSES_AT_MOST = 3;
 
     private String pgn(int id, Progress progress) throws IOException, CbhException {
         ByteBuffer h = id < 1 || id > records ? null : read(headers, (long) id * RECORD, RECORD);
@@ -657,6 +720,10 @@ public final class CbhDatabase implements Closeable {
                         cz.technecium.openchessdb.db.ImportResult.count(progress.reasons, e.getMessage());
                         if (progress.errors.size() < cz.technecium.openchessdb.db.ImportResult.ERRORS_AT_MOST) {
                             progress.errors.add("ChessBase game " + id + ": " + e.getMessage());
+                        }
+                        // the first failures, each with the record before it, which is often the last good one
+                        if (progress.diagnoses.size() < DIAGNOSES_AT_MOST) {
+                            progress.diagnoses.add((id > 1 ? describe(id - 1) + "\n" : "") + describe(id));
                         }
                     }
                 }

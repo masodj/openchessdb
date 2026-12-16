@@ -2,6 +2,44 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.8.3 – 2026-12-16
+
+- **Databáze ChessBase, kterou nejde přečíst, řekne proč**: když import z databáze ChessBase
+  vynechá partie, protože je nejde přečíst, je teď ve zprávě o importu vedle logu i to, co
+  o prvních z nich říkají soubory – velikosti, záznamy a bajty, žádná jména hráčů. K prošetření
+  tak stačí poslat ten jeden soubor. Okno s výsledkem importu soubor jmenuje.
+- **Hledání podle zahraných tahů a podle témat** (první verze): *Hledat partie* má dva nové
+  řádky. Do *Zahraných tahů* se píší tahy po sobě tak, jak jsou v partii – `Sxh7+ Kxh7 Jg5+` –
+  a najdou se partie, v jejichž hlavní variantě byly zahrány, kteroukoli stranou; najdou se
+  i stejné tahy z druhé strany šachovnice (`Sxh2+ Kxh2 Jg4+`), pokud se zaškrtávátko pod tahy
+  nevypne – pak jen tahy tak, jak jsou napsané. `?` je libovolná figura, sloupec
+  nebo řada (`?xh7`, `Vd?`), `*` libovolný tah (`Sxh7+ * Jg5+`); `x` bere, `+` dává šach a `#`
+  matuje, tah bez `+` může šach dávat i nedávat. Figury se píší českými písmeny, písmena z PGN
+  platí také. *Téma* nabízí izolovaného d-pěšce, visící pěšce na sloupcích c a d, různobarevné
+  střelce ve střední hře – každá struktura musí na šachovnici vydržet deset tahů –, věžovou, čtyřvěžovou,
+  dámskou, střelcovou a jezdcovou koncovku (po jedné věži, dvou věžích, dámě, střelci nebo jezdci,
+  králové a pěšci, aspoň tři tahy), stejně tak koncovku různobarevných střelců, střelce proti jezdci, dvojici střelců proti střelci
+  s jezdcem nebo dvěma jezdcům, dvě lehké figury proti věži, věž proti lehké figuře, věž s lehkou figurou proti věži bez pěšců, dámu proti lehkým figurám nebo proti dvěma věžím a pěšcovou koncovku, jakýkoli mat, mat na
+  poslední řadě a dušený mat, které byly v partii zahrány, pat, dvojšach, podproměnu, a oběti – dámy, věže, kvality, střelce
+  nebo jezdce: figura odevzdaná za méně stranou, která pak partii vyhraje. Obojí se kombinuje se všemi ostatními
+  podmínkami dialogu a nalezená
+  partie se otevře tam, kde tahy nebo struktura začínají. Takové hledání přehraje každou partii,
+  na všech procesorech počítače, za dialogem, který ukazuje průběh a dá se zrušit: asi dvě stě
+  tisíc partií tu trvá sekundu.
+  Hledanou pozici jde potom změnit nebo zrušit bez nového hledání; partie uložená s jinými tahy
+  je v seznamu, dokud hledanému vyhovuje, a partie přidaná později se v něm ukáže také. Vedlejší varianty se neprohledávají. V knihovně:
+  `ChessDatabase.findPattern`, `GamePattern` a `GameFilter.among`.
+- **Tablebáze na disku a další volby motoru**: nastavení motoru (*Analýza → Motory → Změnit*)
+  má nově složku se Syzygy tablebázemi v tomto počítači – více složek, třeba jednu s tabulkami
+  WDL a druhou s DTZ, vyberete najednou – a motor ji při startu dostane jako `SyzygyPath`.
+  *Tablebáze bez pravidla 50 tahů* je pro studie a korespondenční šach, kde se výhra, ze které
+  by pravidlo udělalo remízu, počítá jako výhra (`Syzygy50MoveRule`). Do *Dalších voleb* patří
+  cokoli dalšího, co motor umí, jedna volba na řádek jako `Název = hodnota`; celý příkaz
+  `setoption` protokolu UCI se vezme tak, jak je. Všechno se motoru pošle všude, kde se používá:
+  jako kibic, při automatickém komentování i v profilu hráče. Co motor při startu odpoví – kolik
+  souborů tablebází našel, nebo že volbu nezná – je v nápovědě nad jeho názvem u kibice a v logu.
+  Kdo nic z toho nepotřebuje, nechá pole prázdná.
+
 ## 1.8.2 – 2026-12-15
 
 - **Otevřené partie se vrátí tak, jak jste je opustili**: při příštím spuštění je každá znovu

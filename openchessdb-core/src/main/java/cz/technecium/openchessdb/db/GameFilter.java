@@ -36,6 +36,8 @@ public final class GameFilter implements Cloneable {
     int results;
     /** Header flags a game must have. */
     int flags;
+    /** The games it has to be one of, or null. */
+    java.util.BitSet among;
     /** A second set of conditions that must hold as well, or null. */
     GameFilter and;
 
@@ -237,6 +239,18 @@ public final class GameFilter implements Cloneable {
         }
         GameFilter f = copy();
         f.fen = fen;
+        return f;
+    }
+
+    /** One of the games with these ids - found before, by {@link ChessDatabase#findPattern} for one. */
+    public GameFilter among(int[] ids) {
+        GameFilter f = copy();
+        f.among = new java.util.BitSet();
+        for (int id : ids) {
+            if (id >= 0) {
+                f.among.set(id);
+            }
+        }
         return f;
     }
 

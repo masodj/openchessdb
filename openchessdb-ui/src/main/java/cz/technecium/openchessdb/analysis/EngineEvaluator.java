@@ -35,8 +35,20 @@ public final class EngineEvaluator implements Annotator.Evaluator, AutoCloseable
      * @throws IOException if it cannot be started or does not answer like a UCI engine
      */
     public static EngineEvaluator start(List<String> command, int threads, int hashMb, long millis) throws IOException {
+        return start(command, threads, hashMb, List.of(), millis);
+    }
+
+    /**
+     * Starts the engine.
+     *
+     * @param setup  what else the engine is told when it starts: its tablebases and further options
+     * @param millis how long it looks at each position
+     * @throws IOException if it cannot be started or does not answer like a UCI engine
+     */
+    public static EngineEvaluator start(List<String> command, int threads, int hashMb, List<String> setup, long millis)
+            throws IOException {
         EngineEvaluator evaluator = new EngineEvaluator(millis);
-        evaluator.engine = UciEngine.start(command, threads, hashMb, new UciEngine.Listener() {
+        evaluator.engine = UciEngine.start(command, threads, hashMb, setup, new UciEngine.Listener() {
             @Override
             public void line(String position, EngineLine line) {
                 synchronized (evaluator) {

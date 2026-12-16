@@ -3,6 +3,7 @@ package cz.technecium.openchessdb.ui;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -2628,6 +2629,36 @@ class MainViewTest {
         }
         assertTrue(EngineDialog.describe(new cz.technecium.openchessdb.engine.EngineConfig("Stockfish 17", "/opt/sf", 4, 256))
                 .startsWith("Stockfish 17   ·   threads 4, hash 256 MB"));
+
+        // the tablebases: every folder given has to be there
+        if (java != null) {
+            String here = tmp.toString(), between = System.getProperty("path.separator");
+            assertNull(EngineDialog.problem("Java", java, ""));
+            assertNull(EngineDialog.problem("Java", java, here + between + " " + here));
+            assertEquals("There is no folder " + here + "x.", EngineDialog.problem("Java", java, here + between + here + "x"));
+        }
+        assertEquals(List.of("SyzygyProbeDepth = 4", "Clear Hash"), EngineDialog.lines("SyzygyProbeDepth = 4\r\n\n  Clear Hash  \n"));
+    }
+
+    @Test
+    void aKibitzerTellsItsEngineTheTablebasesAndShowsWhatItAnswered() throws Exception {
+        view.openGame(0);
+        KibitzerPanel kibitzer = view.kibitzers().add(new cz.technecium.openchessdb.engine.EngineConfig("Fake", "no-such-engine-program-xyz",
+                1, 16, tmp.toString(), false, List.of("Nonsense = <1>")));
+        try {
+            kibitzer.startEngine(cz.technecium.openchessdb.engine.FakeEngine.command());
+            await(() -> kibitzer.text().startsWith("+0.30   1. Na3 "), "analysis of the start position");
+            List<String>[] said = new List[1];
+            javax.swing.SwingUtilities.invokeAndWait(() -> said[0] = kibitzer.said());
+            assertTrue(said[0].contains("Found 0 tablebase files in " + tmp), said[0].toString());
+            assertTrue(said[0].contains("fifty-move rule false"), said[0].toString());
+            assertTrue(said[0].contains("No such option: Nonsense"), said[0].toString());
+            String[] tip = new String[1];
+            javax.swing.SwingUtilities.invokeAndWait(() -> tip[0] = kibitzer.about());
+            assertTrue(tip[0].startsWith("<html>FakeFish 1.0") && tip[0].contains("<br>No such option: Nonsense"), tip[0]);
+        } finally {
+            view.shutdown();
+        }
     }
 
     @Test
@@ -2894,6 +2925,107 @@ class MainViewTest {
         view.searchGames(GameSearch.NONE);
         assertEquals(3, table.getRowCount());
         assertFalse(list.filterActive());
+
+        // moves played and a theme: the form hands them over, and a move that cannot be read is said
+        form.set(GameSearch.NONE);
+        form.played.setText(" Nf3 e6 ");
+        // every theme is on offer once, under the name of its kind, and such a name cannot be chosen
+        java.util.Set<Integer> offered = new java.util.TreeSet<>();
+        for (GameSearchDialog.ThemeItem item : GameSearchDialog.themes()) {
+            assertTrue(item.theme() < 0 || offered.add(item.theme()), item.label());
+        }
+        assertEquals(cz.technecium.openchessdb.db.GamePattern.Theme.values().length + 1, offered.size());
+        form.theme.setSelectedIndex(1);
+        assertEquals(0, form.theme(), "the name of a kind");
+        form.setTheme(cz.technecium.openchessdb.db.GamePattern.Theme.BACK_RANK_MATE.ordinal() + 1);
+        assertEquals("mate on the back rank", form.theme.getSelectedItem().toString());
+        GameSearch moves = form.get();
+        assertEquals("Nf3 e6", moves.played());
+        assertEquals(cz.technecium.openchessdb.db.GamePattern.Theme.BACK_RANK_MATE.ordinal() + 1, moves.theme());
+        form.set(GameSearch.NONE);
+        form.set(moves);
+        assertEquals(moves, form.get());
+        assertTrue(moves.hasPattern() && moves.hasConditions());
+        form.played.setText("Nf3 Zz9");
+        assertEquals("This move cannot be read: Zz9", form.get().problem());
+        // in Czech the pieces have their Czech letters, and those of PGN are taken too
+        cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.forLanguageTag("cs"));
+        try {
+            assertEquals("Bxh7+ Kxh7 Ng5+ Qh5 Rd8", GameSearch.inPgnLetters("Sxh7+ Kxh7 Jg5+ Dh5 Rd8"));
+        } finally {
+            cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.ENGLISH);
+        }
+
+        // the moves from the other side of the board are an option, on unless switched off
+        assertTrue(GameSearch.NONE.bothSides() && form.bothSides.isSelected());
+        form.set(GameSearch.NONE);
+        form.bothSides.setSelected(false);
+        assertFalse(form.get().hasConditions(), "the option alone searches for nothing");
+        form.played.setText("Nf6 e3");
+        GameSearch oneSide = form.get();
+        assertFalse(oneSide.bothSides());
+        view.searchGames(oneSide);
+        assertEquals(0, table.getRowCount(), "Nf3 e6 was played, which is this from the other side");
+        form.bothSides.setSelected(true);
+        view.searchGames(form.get());
+        assertEquals(1, table.getRowCount());
+        form.set(oneSide);
+        assertFalse(form.bothSides.isSelected());
+
+        // the search: only games with those moves, each opened where they begin
+        form.set(GameSearch.NONE);
+        form.played.setText("Nf3 e6");
+        view.searchGames(form.get());
+        assertEquals(1, table.getRowCount());
+        assertTrue(list.filterActive());
+        view.openGame(0);
+        assertEquals("c5", view.current().san(), "the move before those searched for");
+        list.filterField().setText("nobody");
+        list.filterField().postActionEvent();
+        assertEquals(0, table.getRowCount(), "the quick filter narrows what was found");
+        list.filterField().setText("");
+        list.filterField().postActionEvent();
+        assertEquals(1, table.getRowCount());
+        // the position searched for may change without a new search for the moves
+        view.searchGames(form.get().withPosition("rnbqkbnr/pppppppp/8/8/3P4/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1"));
+        assertEquals(0, table.getRowCount(), "the game with the moves does not begin 1. d4");
+        view.searchPosition(null);
+        assertEquals(1, table.getRowCount(), "without the position it is found again");
+        // a game saved with other moves is looked through again: in the list while it has the moves
+        view.openGame(0);
+        while (!"cxd4".equals(view.current().san())) {
+            view.goForward();
+        }
+        view.deleteMove(view.current());
+        assertTrue(view.saveGame());
+        assertEquals(1, table.getRowCount(), "the moves searched for are still there");
+        int saved = view.gameId();
+        while (!"e6".equals(view.current().san())) {
+            view.goBack();
+        }
+        view.deleteMove(view.current());
+        assertTrue(view.saveGame());
+        assertEquals(0, table.getRowCount(), "and no more once they are gone");
+        // and a game added since the search is found without searching again
+        view.game().setGame(cz.technecium.openchessdb.model.GameTree.newGame(), -1, null);
+        drag("g1", "f3");
+        drag("e7", "e6");
+        assertTrue(view.saveGame());
+        assertNotEquals(saved, view.gameId());
+        assertEquals(1, table.getRowCount(), "found among the games added since the search");
+        view.openGame(0);
+        assertNull(view.current().san(), "the moves begin the game");
+        // a list of other games, as of duplicates, forgets where the moves were found
+        view.showGames(new int[] {view.gameId()});
+        view.openGame(0);
+        assertNull(view.current().san(), "the list shows no search any more: the game opens at its start");
+        form.played.setText("Nf3 e5");
+        view.searchGames(form.get());
+        assertEquals(0, table.getRowCount());
+        view.searchGames(GameSearch.NONE);
+        assertEquals(4, table.getRowCount(), "the three games and the one saved above");
+        view.openGame(0);
+        assertNull(view.current().san(), "a game opens at its start again");
     }
 
     @Test

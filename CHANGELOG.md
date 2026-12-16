@@ -2,6 +2,48 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.8.3 – 2026-12-16
+
+- **A ChessBase database that cannot be read says why**: when an import from a ChessBase
+  database leaves games out because they cannot be read, the report of the import beside the
+  log now holds what the files say about the first of them - sizes, records and bytes, no names
+  of players - so that sending that one file is enough to look into it. The window with the
+  result of the import names the file.
+- **Search by moves played and by themes** (a first version): *Search games* has two new lines.
+  *Moves played* takes moves one after the other as they are written in a game -
+  `Bxh7+ Kxh7 Ng5+` - and finds the games in whose main line they were played, by either side;
+  the same moves from the other side of the board (`Bxh2+ Kxh2 Ng4+`) are found too, unless the
+  box under the moves is switched off - then only the moves as they are written. `?` stands
+  for any piece, file or rank (`?xh7`, `Rd?`), `*` for any move (`Bxh7+ * Ng5+`); `x` takes, `+`
+  gives check and `#` mates, and a move without `+` may give check or not. In Czech the pieces
+  are written with their Czech letters. *Theme* offers the isolated d-pawn, hanging pawns on the
+  c- and d-file, bishops of opposite colours in the middlegame - each has to stay on the board for ten moves -,
+  the rook, double rook, queen, bishop and knight endgame (a rook, two rooks, a queen, a bishop
+  or a knight each, kings and pawns, for three moves at least), likewise bishops of opposite colours alone, a bishop against a
+  knight, two bishops against a bishop and a knight or two knights, two minor pieces against a rook, a rook against a minor piece, a rook and a minor piece against a rook without pawns, a queen against two or more minor pieces or against two rooks, and the pawn endgame, any mate, a mate on
+  the back rank and a smothered mate that were played in the game, stalemate, a double check, an underpromotion, and sacrifices - of the
+  queen, a rook, the exchange, a bishop or a knight: a piece given up for less by the side that
+  goes on to win the game. Both go together with every other
+  condition of the dialog, and a game found opens where the moves or the structure begin. Such
+  a search plays every game through, on all the processors of the computer, behind a dialog that
+  shows how far it is and can stop it: about two hundred thousand games take a second here.
+  The position searched for can be changed or dropped afterwards without a new search; a game
+  saved with other moves is in the list as long as it still has what was searched for, and a
+  game added later shows there too.
+  Variations are not looked at. In the library: `ChessDatabase.findPattern`, `GamePattern` and
+  `GameFilter.among`.
+- **Tablebases on the disk and further options for an engine**: the settings of an engine
+  (*Analysis → Engines → Change*) take the folder with Syzygy tablebases on this computer - several
+  folders, for instance one with the WDL tables and one with the DTZ tables, are chosen together -
+  and the engine is given it as `SyzygyPath` when it starts. *Tablebases without the fifty-move
+  rule* is for studies and correspondence chess, where a win that the rule would turn into a draw
+  counts as a win (`Syzygy50MoveRule`). *Other options* takes whatever else the engine knows, one
+  option a line as `Name = value`; a whole `setoption` command of UCI is taken as it is. All of
+  it goes to the engine wherever it is used: as a kibitzer, for automatic comments and for the
+  profile of a player. What the engine answers when it starts - how many tablebase files it
+  found, or that it does not know an option - is in the tooltip of its name above the kibitzer
+  and in the log. Who needs none of this leaves the fields empty.
+
 ## 1.8.2 – 2026-12-15
 
 - **The open games come back as they were left**: at the next start every game that is open

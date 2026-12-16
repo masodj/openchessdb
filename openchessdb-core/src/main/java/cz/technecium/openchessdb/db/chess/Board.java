@@ -364,6 +364,11 @@ public final class Board {
         return sq[s];
     }
 
+    /** The squares on which one side has pieces of a kind, a bit a square (a1 is the lowest). */
+    public long pieces(int piece, boolean ofWhite) {
+        return bb[piece] & (ofWhite ? whiteBB : blackBB);
+    }
+
     public boolean whiteToMove() {
         return white;
     }
@@ -420,6 +425,12 @@ public final class Board {
             h ^= Z_EP[ep & 7];
         }
         return h;
+    }
+
+    /** How many pieces give check to the side to move: two in a double check. */
+    public int checkers() {
+        long own = white ? whiteBB : blackBB;
+        return Long.bitCount(attackersTo(Long.numberOfTrailingZeros(bb[KING] & own), whiteBB | blackBB) & ~own);
     }
 
     public boolean inCheck() {

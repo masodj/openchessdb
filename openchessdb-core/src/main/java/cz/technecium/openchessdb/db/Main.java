@@ -13,6 +13,7 @@ public final class Main {
     private static final String USAGE = """
             Usage:
               import <db> <file.pgn>... [--charset NAME]   import PGN files, creating the database if needed
+              cbh <file.cbh> <number>...                   what a ChessBase database holds about its records, for a game that cannot be read
               index  <db>                                  rebuild the position index from scratch
               info   <db>                                  number of games
               show   <db> <id>                             print one game as PGN
@@ -34,6 +35,17 @@ public final class Main {
         if (args.length < 2) {
             System.err.print(USAGE);
             System.exit(2);
+        }
+        if (args[0].equals("cbh")) { // what a ChessBase database holds about one record: for a game that cannot be read
+            try (cz.technecium.openchessdb.db.cbh.CbhDatabase cbh = cz.technecium.openchessdb.db.cbh.CbhDatabase.open(Path.of(args[1]))) {
+                for (int i = 2; i < args.length; i++) {
+                    System.out.println(cbh.describe(Integer.parseInt(args[i])));
+                }
+            } catch (IllegalArgumentException | IOException e) {
+                System.err.println("Error: " + e.getMessage());
+                System.exit(2);
+            }
+            return;
         }
         Path dir = Path.of(args[1]);
         try (ChessDatabase db = args[0].equals("import") && !ChessDatabase.isDatabase(dir)

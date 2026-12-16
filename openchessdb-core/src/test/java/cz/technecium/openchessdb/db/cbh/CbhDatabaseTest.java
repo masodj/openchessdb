@@ -273,8 +273,19 @@ class CbhDatabaseTest {
     @Test
     void aDatabaseIsImportedAndWhatCannotBeReadIsCounted() throws Exception {
         try (ChessDatabase db = ChessDatabase.create(tmp.resolve("target.tby"))) {
-            ImportResult result = db.importCbh(cbh, CZECH, null);
+            java.util.List<String> diagnoses = new java.util.ArrayList<>();
+            ImportResult result = db.importCbh(cbh, CZECH, new cz.technecium.openchessdb.db.ImportListener() {
+                @Override
+                public void diagnosis(String text) {
+                    diagnoses.add(text);
+                }
+            });
             assertEquals(3, result.imported());
+            // for each game that cannot be read: what the files hold about it and about the record before it
+            assertEquals(2, diagnoses.size());
+            assertTrue(diagnoses.get(0).contains("record asked for: 4\n") && diagnoses.get(0).contains("record asked for: 5\n"), diagnoses.get(0));
+            assertTrue(diagnoses.get(0).contains("header record: ") && diagnoses.get(0).contains("bytes at the 32 bits: "), diagnoses.get(0));
+            assertTrue(diagnoses.get(0).endsWith("read fails: move 3: illegal move e4e6\n"), diagnoses.get(0));
             assertEquals(2, result.rejected());
             assertEquals(0, result.gamesWithTruncatedVariations(), "a null move cuts no line");
             assertEquals(java.util.List.of(), result.cutGames());

@@ -2759,6 +2759,7 @@ public final class MainView extends JPanel {
             // the list shows these games now, not what was searched for: a position searched before is not jumped to,
             // and the mark of a filter offers the way back to all games
             tab.searchedPosition = null;
+            tab.found = null; // nor the place where moves or a theme searched before were found
             tab.games.setPositionSearchActive(false);
             tab.games.setFilterActive(true);
             tab.games.setGames(games);
@@ -3110,8 +3111,15 @@ public final class MainView extends JPanel {
      */
     static Annotator.Result annotations(Annotator.Line line, List<String> command, int threads, int hashMb, long millis,
             boolean white, boolean black, Annotator.Show show, Annotator.Progress progress) throws IOException, InterruptedException {
+        return annotations(line, command, threads, hashMb, List.of(), millis, white, black, show, progress);
+    }
+
+    /** As above, for an engine that is told more when it starts: its tablebases and further options. */
+    static Annotator.Result annotations(Annotator.Line line, List<String> command, int threads, int hashMb, List<String> setup,
+            long millis, boolean white, boolean black, Annotator.Show show, Annotator.Progress progress)
+            throws IOException, InterruptedException {
         try (cz.technecium.openchessdb.analysis.EngineEvaluator evaluator =
-                cz.technecium.openchessdb.analysis.EngineEvaluator.start(command, threads, hashMb, millis)) {
+                cz.technecium.openchessdb.analysis.EngineEvaluator.start(command, threads, hashMb, setup, millis)) {
             return Annotator.comment(line, Annotator.evaluate(line, evaluator, progress),
                     new Annotator.Options(white, black, evaluator.name(), millis / 1000.0, show));
         }
@@ -3167,6 +3175,13 @@ public final class MainView extends JPanel {
                     at = at.next();
                 }
                 pane.select(at);
+            } else if (tab.found != null && tab.found.pliesBefore(id) > 0) {
+                // found by moves played or by a theme: shown where those begin
+                MoveNode at = pane.tree.root();
+                for (int ply = tab.found.pliesBefore(id); ply > 0 && at.next() != null; ply--) {
+                    at = at.next();
+                }
+                pane.select(at);
             }
         } finally {
             pane.loadingGame = false;
@@ -3193,6 +3208,9 @@ public final class MainView extends JPanel {
             // a deleted game opened from a list of the deleted stays deleted: what is saved is a game of its own
             int id = pane.gameId < 0 || target.db.isDeleted(pane.gameId) ? target.db.addGame(pgn) : target.db.replaceGame(pane.gameId, pgn);
             pane.saved(target, id);
+            if (target.found != null) { // the game may have, or lack, the moves or the theme of the search now
+                target.found = target.db.findPatternInChangedGame(target.found, target.search.pattern(), id);
+            }
             reloadList(target);
             pane.updateTitle();
             return true;
@@ -3703,6 +3721,7 @@ public final class MainView extends JPanel {
         tab.games.onShowAll(() -> {
             tab.searchedPosition = null;
             tab.search = GameSearch.NONE;
+            tab.found = null;
             reloadList(tab);
         });
         tab.games.onOpen(this::openGame);
@@ -4081,6 +4100,14 @@ public final class MainView extends JPanel {
     void searchGames(GameSearch search) {
         DatabaseTab tab = active();
         if (tab != null) {
+            ChessDatabase.PatternGames found = null;
+            if (search.hasPattern()) {
+                found = findPattern(tab, search);
+                if (found == null) {
+                    return; // given up, or it failed and that was said: the list stays as it is
+                }
+            }
+            tab.found = found;
             tab.search = search.withPosition(null);
             if (!samePosition(search.position(), tab.searchedPosition)) {
                 tab.games.setFollowsBoard(false); // the user chose another position, or none
@@ -4088,6 +4115,82 @@ public final class MainView extends JPanel {
             tab.searchedPosition = search.position();
             reloadList(tab);
         }
+    }
+
+    /**
+     * Looks through the moves of the games that meet the other conditions of a search for the moves or
+     * the theme it asks for. That takes as long as those games are many, so it is done once, when the
+     * search is asked for, behind a dialog that shows how far it is and lets the user give it up.
+     *
+     * @return the games, or null if the user gave up or the search failed
+     */
+    private ChessDatabase.PatternGames findPattern(DatabaseTab tab, GameSearch search) {
+        // the position is not one of them: the list may change it, or follow the board, without a new search
+        GameFilter among = search.filter();
+        cz.technecium.openchessdb.db.GamePattern pattern = search.pattern();
+        if (java.awt.GraphicsEnvironment.isHeadless()) {
+            try {
+                return tab.db.findPattern(among, pattern, null);
+            } catch (IOException | RuntimeException e) {
+                error(t("error.list"), e);
+                return null;
+            }
+        }
+        JDialog dialog = new JDialog(window(), t("find.title"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        javax.swing.JProgressBar bar = new javax.swing.JProgressBar();
+        bar.setIndeterminate(true);
+        JLabel state = new JLabel(t("find.pattern.starting"));
+        JButton cancel = new JButton(t("swing.cancel"));
+        JPanel content = new JPanel(new BorderLayout(0, 8));
+        content.setBorder(BorderFactory.createEmptyBorder(14, 16, 12, 16));
+        content.add(state, BorderLayout.NORTH);
+        content.add(bar, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+        buttons.add(cancel);
+        content.add(buttons, BorderLayout.SOUTH);
+        dialog.setContentPane(content);
+        dialog.setSize(420, 140);
+        dialog.setLocationRelativeTo(window());
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+
+        Object[] outcome = new Object[1]; // the games, or what went wrong; null if the user gave up
+        java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+        Thread worker = new Thread(() -> {
+            Object result;
+            try {
+                result = tab.db.findPattern(among, pattern, (done, of, found) -> {
+                    SwingUtilities.invokeLater(() -> {
+                        bar.setIndeterminate(false);
+                        bar.setMaximum(of);
+                        bar.setValue(done);
+                        state.setText(t("find.pattern.progress", done, of, found));
+                    });
+                    return !cancelled.get();
+                });
+            } catch (Throwable e) { // whatever it is, the dialog has to close
+                result = e;
+            }
+            Object got = result;
+            SwingUtilities.invokeLater(() -> {
+                outcome[0] = got;
+                dialog.dispose();
+            });
+        }, "pattern-search");
+        worker.setDaemon(true);
+        cancel.addActionListener(e -> cancelled.set(true));
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                cancelled.set(true);
+            }
+        });
+        worker.start();
+        dialog.setVisible(true); // until the worker is done
+        if (outcome[0] instanceof Throwable e) {
+            error(t("error.list"), e);
+            return null;
+        }
+        return (ChessDatabase.PatternGames) outcome[0];
     }
 
     /** Restricts the game list to the games whose main line reaches the position; null lifts the restriction. */
@@ -4121,6 +4224,11 @@ public final class MainView extends JPanel {
             }
             if (tab.searchedPosition != null) {
                 filter = filter.position(tab.searchedPosition);
+            }
+            if (tab.found != null) { // the moves or the theme of the search: looked for when it was asked for,
+                // and now in the games added since
+                tab.found = tab.db.findPatternInNewGames(tab.found, tab.search.pattern());
+                filter = filter.among(tab.found.ids());
             }
             if (keep) {
                 tab.games.updateGames(tab.db.find(filter));
@@ -4489,6 +4597,8 @@ public final class MainView extends JPanel {
         progress.setSize(380, 120);
         progress.setLocationRelativeTo(window());
 
+        // what a ChessBase database holds about the first games that could not be read: it goes into the report
+        List<String> diagnoses = java.util.Collections.synchronizedList(new ArrayList<>());
         SwingWorker<ImportResult, String> worker = new SwingWorker<>() {
             @Override
             protected ImportResult doInBackground() throws IOException {
@@ -4506,6 +4616,11 @@ public final class MainView extends JPanel {
                     @Override
                     public void indexingProgress(int percent) {
                         publish("%" + percent);
+                    }
+
+                    @Override
+                    public void diagnosis(String text) {
+                        diagnoses.add(text);
                     }
                 });
             }
@@ -4528,7 +4643,7 @@ public final class MainView extends JPanel {
                 progress.dispose();
                 try {
                     ImportResult result = get();
-                    Path report = writeImportReport(file, target.path(), result);
+                    Path report = writeImportReport(file, target.path(), result, List.copyOf(diagnoses));
                     LOG.info("Imported {} into {}: {} games, {} rejected, {} deleted and {} texts left out, lines cut short in {} games; {};"
                             + " report: {}", file, target.path(), result.imported(), result.rejected(),
                             result.deleted(), result.texts(), result.gamesWithTruncatedVariations(),
@@ -4555,7 +4670,7 @@ public final class MainView extends JPanel {
      * Writes down what an import left out or cut short, game by game, beside the log - where the
      * games are too many for a window. Null if there is nothing to write down, or it could not be written.
      */
-    private static Path writeImportReport(Path source, Path target, ImportResult r) {
+    static Path writeImportReport(Path source, Path target, ImportResult r, List<String> diagnoses) {
         if (r.cutGames().isEmpty() && r.errors().isEmpty()) {
             return null;
         }
@@ -4566,6 +4681,13 @@ public final class MainView extends JPanel {
                     .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt");
             StringBuilder text = new StringBuilder();
             text.append(source).append("\n-> ").append(target).append("\n\n").append(importSummary(r, Integer.MAX_VALUE, Integer.MAX_VALUE));
+            if (!diagnoses.isEmpty()) {
+                // for whoever looks into it: not for the user to read, so in one language
+                text.append("\n\nFor the developers - what the source holds about the first games that could not be read:\n");
+                for (String diagnosis : diagnoses) {
+                    text.append('\n').append(diagnosis);
+                }
+            }
             java.nio.file.Files.writeString(file, text.toString(), java.nio.charset.StandardCharsets.UTF_8);
             try (java.util.stream.Stream<Path> files = java.nio.file.Files.list(dir)) {
                 // the names sort by time; the oldest reports make room

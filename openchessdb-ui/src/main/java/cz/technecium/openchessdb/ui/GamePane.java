@@ -1157,7 +1157,7 @@ final class GamePane extends JPanel {
         Thread worker = new Thread(() -> {
             Object result;
             try {
-                result = MainView.annotations(line, List.of(config.path()), config.threads(), config.hashMb(), Math.round(perMove * 1000),
+                result = MainView.annotations(line, List.of(config.path()), config.threads(), config.hashMb(), config.setup(), Math.round(perMove * 1000),
                         white.isSelected(), black.isSelected(), show, (done, of) -> SwingUtilities.invokeLater(() -> {
                             bar.setValue(done);
                             state.setText(t("annotate.progress", done, of));

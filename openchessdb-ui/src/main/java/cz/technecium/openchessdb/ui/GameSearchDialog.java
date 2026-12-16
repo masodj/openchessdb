@@ -2,6 +2,7 @@ package cz.technecium.openchessdb.ui;
 
 import static cz.technecium.openchessdb.Texts.t;
 
+import cz.technecium.openchessdb.db.GamePattern.Theme;
 import cz.technecium.openchessdb.db.Result;
 import cz.technecium.openchessdb.db.chess.Board;
 import java.awt.Component;
@@ -52,6 +53,62 @@ final class GameSearchDialog {
         }
     }
 
+    /**
+     * A line of the box of themes.
+     *
+     * @param theme 0 for no theme, one more than the place of a {@link Theme} for that theme, -1 for the name of a kind of themes
+     */
+    record ThemeItem(String label, int theme) {
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /** The themes on offer: no theme, then each kind of themes under its name. */
+    static ThemeItem[] themes() {
+        java.util.List<ThemeItem> items = new java.util.ArrayList<>();
+        items.add(new ThemeItem(t("find.theme.none"), 0));
+        items.add(new ThemeItem(t("find.theme.kind.structures"), -1));
+        items.add(item(t("find.theme.isolated"), Theme.ISOLATED_QUEEN_PAWN));
+        items.add(item(t("find.theme.hanging"), Theme.HANGING_PAWNS));
+        items.add(item(t("find.theme.bishops"), Theme.OPPOSITE_BISHOPS));
+        items.add(new ThemeItem(t("find.theme.kind.endgames"), -1));
+        items.add(item(t("find.theme.pawns"), Theme.PAWN_ENDGAME));
+        items.add(item(t("find.theme.rooks"), Theme.ROOK_ENDGAME));
+        items.add(item(t("find.theme.fourRooks"), Theme.DOUBLE_ROOK_ENDGAME));
+        items.add(item(t("find.theme.queens"), Theme.QUEEN_ENDGAME));
+        items.add(item(t("find.theme.bishopEndgame"), Theme.BISHOP_ENDGAME));
+        items.add(item(t("find.theme.oppositeBishops"), Theme.OPPOSITE_BISHOPS_ENDGAME));
+        items.add(item(t("find.theme.knights"), Theme.KNIGHT_ENDGAME));
+        items.add(item(t("find.theme.bishopKnight"), Theme.BISHOP_AGAINST_KNIGHT));
+        items.add(item(t("find.theme.bishopPair"), Theme.BISHOP_PAIR_ENDGAME));
+        items.add(item(t("find.theme.minorsRook"), Theme.TWO_MINORS_AGAINST_ROOK));
+        items.add(item(t("find.theme.rookMinor"), Theme.ROOK_AGAINST_MINOR));
+        items.add(item(t("find.theme.rookMinorRook"), Theme.ROOK_AND_MINOR_AGAINST_ROOK));
+        items.add(item(t("find.theme.queenMinors"), Theme.QUEEN_AGAINST_MINORS));
+        items.add(item(t("find.theme.queenRooks"), Theme.QUEEN_AGAINST_TWO_ROOKS));
+        items.add(new ThemeItem(t("find.theme.kind.mates"), -1));
+        items.add(item(t("find.theme.mate"), Theme.MATE));
+        items.add(item(t("find.theme.backRank"), Theme.BACK_RANK_MATE));
+        items.add(item(t("find.theme.smothered"), Theme.SMOTHERED_MATE));
+        items.add(item(t("find.theme.stalemate"), Theme.STALEMATE));
+        items.add(new ThemeItem(t("find.theme.kind.moves"), -1));
+        items.add(item(t("find.theme.doubleCheck"), Theme.DOUBLE_CHECK));
+        items.add(item(t("find.theme.underpromotion"), Theme.UNDERPROMOTION));
+        items.add(new ThemeItem(t("find.theme.kind.sacrifices"), -1));
+        items.add(item(t("find.theme.queenSacrifice"), Theme.QUEEN_SACRIFICE));
+        items.add(item(t("find.theme.rookSacrifice"), Theme.ROOK_SACRIFICE));
+        items.add(item(t("find.theme.exchangeSacrifice"), Theme.EXCHANGE_SACRIFICE));
+        items.add(item(t("find.theme.bishopSacrifice"), Theme.BISHOP_SACRIFICE));
+        items.add(item(t("find.theme.knightSacrifice"), Theme.KNIGHT_SACRIFICE));
+        return items.toArray(ThemeItem[]::new);
+    }
+
+    private static ThemeItem item(String label, Theme theme) {
+        return new ThemeItem(label, theme.ordinal() + 1);
+    }
+
     /** The fields of the dialog. */
     static final class Form extends JPanel {
         final JTextField white = new JTextField(26), black = new JTextField(26);
@@ -69,6 +126,17 @@ final class GameSearchDialog {
         private static final Result[] RESULTS = {Result.WHITE_WINS, Result.DRAW, Result.BLACK_WINS, Result.UNKNOWN};
         final JCheckBox comments = new JCheckBox(t("find.comments")), variations = new JCheckBox(t("find.variations"));
         final JCheckBox chess960 = new JCheckBox(t("find.chess960"));
+        final JTextField played = new JTextField(26);
+        final JCheckBox bothSides = new JCheckBox(t("find.played.bothSides"), true);
+        /** The themes by their kinds: see {@link #themes}. */
+        final JComboBox<ThemeItem> theme = new JComboBox<>(new javax.swing.DefaultComboBoxModel<>(themes()) {
+            @Override
+            public void setSelectedItem(Object item) {
+                if (item instanceof ThemeItem chosen && chosen.theme() >= 0) { // the name of a kind is not to be chosen
+                    super.setSelectedItem(item);
+                }
+            }
+        });
         private final JLabel positionState = new JLabel();
         private final JButton removePosition = new JButton(t("find.position.remove"));
         private final Board mainPosition;
@@ -106,6 +174,28 @@ final class GameSearchDialog {
             row(y++, t("data.result"), flow(results));
             row(y++, t("find.annotations"), flow(comments, variations));
             row(y++, t("find.variant"), flow(chess960));
+            played.setToolTipText(t("find.played.tip"));
+            theme.setToolTipText(t("find.theme.tip"));
+            theme.setMaximumRowCount(24);
+            theme.setRenderer(new javax.swing.DefaultListCellRenderer() {
+                @Override
+                public Component getListCellRendererComponent(javax.swing.JList<?> list, Object value, int index, boolean selected,
+                        boolean focused) {
+                    ThemeItem item = (ThemeItem) value;
+                    boolean kind = item.theme() < 0;
+                    // in the list the themes stand under their kinds, a step to the right; the box itself shows the theme alone
+                    JLabel label = (JLabel) super.getListCellRendererComponent(list, index >= 0 && item.theme() > 0 ? "    " + item.label()
+                            : item.label(), index, selected && !kind, focused && !kind);
+                    if (kind) {
+                        label.setFont(label.getFont().deriveFont(java.awt.Font.BOLD));
+                    }
+                    return label;
+                }
+            });
+            bothSides.setToolTipText(t("find.played.bothSides.tip"));
+            row(y++, t("find.played"), played);
+            row(y++, "", flow(bothSides));
+            row(y++, t("find.theme"), flow(theme));
             row(y, t("find.position"), flow(positionState, setPosition, removePosition));
             setPosition(null);
         }
@@ -138,6 +228,19 @@ final class GameSearchDialog {
             return p;
         }
 
+        /** The theme chosen: 0 for none, else one more than its place among the themes. */
+        int theme() {
+            return ((ThemeItem) theme.getSelectedItem()).theme();
+        }
+
+        void setTheme(int chosen) {
+            for (int i = 0; i < theme.getItemCount(); i++) {
+                if (theme.getItemAt(i).theme() == chosen) {
+                    theme.setSelectedIndex(i);
+                }
+            }
+        }
+
         void setPosition(String fen) {
             position = fen;
             positionState.setText(fen == null ? t("find.position.none") : t("find.position.given"));
@@ -168,6 +271,9 @@ final class GameSearchDialog {
             comments.setSelected(s.comments());
             variations.setSelected(s.variations());
             chess960.setSelected(s.chess960());
+            played.setText(s.played());
+            bothSides.setSelected(s.bothSides());
+            setTheme(s.theme());
             setPosition(s.position());
         }
 
@@ -181,7 +287,8 @@ final class GameSearchDialog {
             return new GameSearch(text(white), text(black), ignoreColours.isSelected(), text(event), text(site),
                     text(dateFrom), text(dateTo), text(eloFrom), text(eloTo), eloOf.getSelectedIndex(),
                     text(roundFrom), text(roundTo), text(ecoFrom), text(ecoTo), text(movesFrom), text(movesTo),
-                    mask, comments.isSelected(), variations.isSelected(), chess960.isSelected(), position);
+                    mask, comments.isSelected(), variations.isSelected(), chess960.isSelected(), position, text(played),
+                    theme(), bothSides.isSelected());
         }
 
         private static String text(JTextField field) {

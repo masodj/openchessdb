@@ -17,7 +17,7 @@ class UciEngineTest {
     private static final String AFTER_E4 = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1";
 
     /** Everything the engine reported, in order. */
-    private static final class Recorder implements UciEngine.Listener {
+    private static class Recorder implements UciEngine.Listener {
         final List<String> fens = new ArrayList<>();
         final List<EngineLine> lines = new ArrayList<>();
         volatile String died;
@@ -129,6 +129,33 @@ class UciEngineTest {
         engine.close();
         await(() -> ProcessHandle.of(self).map(p -> !p.isAlive()).orElse(true) && ProcessHandle.of(child).map(p -> !p.isAlive()).orElse(true),
                 "the engine and what it started are gone");
+    }
+
+    @Test
+    void theEngineIsToldItsOptionsAndWhatItSaysOfThemIsPassedOn() throws Exception {
+        List<String> said = java.util.Collections.synchronizedList(new ArrayList<>());
+        Recorder r = new Recorder() {
+            @Override
+            public void said(String text) {
+                said.add(text);
+            }
+        };
+        List<String> setup = new EngineConfig("Fake", "x", 1, 16, "/tb/wdl", false, List.of("Nonsense = 1", "quit")).setup();
+        try (UciEngine engine = UciEngine.start(FakeEngine.command(), 1, 16, setup, r)) {
+            await(() -> said.contains("No such option: Nonsense"), "the answers to the options");
+            assertTrue(said.contains("Found 0 tablebase files in /tb/wdl"), said.toString());
+            assertTrue(said.contains("fifty-move rule false"), said.toString());
+
+            // "quit" went as the name of an option, so the engine is still there, and what it says once it
+            // has found a line is its own business
+            engine.analyse(Board.START_FEN);
+            await(() -> r.has(Board.START_FEN, 1, 3), "analysis after the options");
+            int heard = said.size();
+            String shuffled = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w HAha - 0 1";
+            engine.analyse(shuffled); // it is told of Chess960 first, and the fake engine has a remark on that
+            await(() -> r.has(shuffled, 1, 2), "another position");
+            assertEquals(heard, said.size());
+        }
     }
 
     @Test

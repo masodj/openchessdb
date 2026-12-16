@@ -34,6 +34,12 @@ public final class FakeEngine {
                 System.out.println("readyok");
             } else if (line.startsWith("setoption name MultiPV value ")) {
                 multiPv = Integer.parseInt(line.substring(29).trim());
+            } else if (line.startsWith("setoption name SyzygyPath value ")) {
+                System.out.println("info string Found 0 tablebase files in " + line.substring(32));
+            } else if (line.startsWith("setoption name Syzygy50MoveRule value ")) {
+                System.out.println("info string fifty-move rule " + line.substring(38));
+            } else if (line.startsWith("setoption name Nonsense")) {
+                System.out.println("No such option: Nonsense");
             } else if (line.startsWith("setoption")) {
                 System.out.println("info string unknown option ignored");
             } else if (line.startsWith("position fen ")) {

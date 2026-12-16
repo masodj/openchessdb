@@ -218,11 +218,18 @@ final class PlayerProfileDialog {
     static Outcome make(ChessDatabase db, Set<String> names, PlayerProfile.Side side, int[] within, List<String> command, int threads,
             int hashMb, long millis, int latest, PlayerMistakes.Progress progress, java.util.function.BooleanSupplier stopped)
             throws IOException, InterruptedException {
+        return make(db, names, side, within, command, threads, hashMb, List.of(), millis, latest, progress, stopped);
+    }
+
+    /** As above, for an engine that is told more when it starts: its tablebases and further options. */
+    static Outcome make(ChessDatabase db, Set<String> names, PlayerProfile.Side side, int[] within, List<String> command, int threads,
+            int hashMb, List<String> setup, long millis, int latest, PlayerMistakes.Progress progress,
+            java.util.function.BooleanSupplier stopped) throws IOException, InterruptedException {
         PlayerProfile.Profile profile = PlayerProfile.of(db, names, side, within);
         if (command == null || profile.ids().length == 0) {
             return new Outcome(profile, null, "", 0);
         }
-        try (EngineEvaluator evaluator = EngineEvaluator.start(command, threads, hashMb, millis)) {
+        try (EngineEvaluator evaluator = EngineEvaluator.start(command, threads, hashMb, setup, millis)) {
             PlayerMistakes.Mistakes mistakes = PlayerMistakes.of(db, names, PlayerProfile.latest(db, profile.ids(), latest), evaluator, progress);
             return new Outcome(profile, mistakes.games() == 0 ? null : mistakes, evaluator.name(), millis / 1000.0);
         } catch (IOException | RuntimeException e) {
@@ -264,7 +271,8 @@ final class PlayerProfileDialog {
             Object result;
             try {
                 result = make(db, request.names(), request.side(), within, engine == null ? null : List.of(engine.path()),
-                        engine == null ? 1 : engine.threads(), engine == null ? 16 : engine.hashMb(), Math.round(request.seconds() * 1000),
+                        engine == null ? 1 : engine.threads(), engine == null ? 16 : engine.hashMb(),
+                        engine == null ? List.<String>of() : engine.setup(), Math.round(request.seconds() * 1000),
                         request.latest(), (done, of, game, games) -> SwingUtilities.invokeLater(() -> {
                             bar.setIndeterminate(false);
                             bar.setMaximum(of);

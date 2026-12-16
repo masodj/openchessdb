@@ -28,9 +28,28 @@ public final class UciEngine implements AutoCloseable {
 
         /** The engine process ended unexpectedly. */
         void died(String reason);
+
+        /**
+         * What the engine says of itself and of its options before it finds its first line of play, for
+         * example how many tablebase files it found, or that it does not know an option.
+         */
+        default void said(String text) {}
     }
 
     private static final int HANDSHAKE_SECONDS = 15;
+
+    /**
+     * How text goes to an engine and comes from it: as the system writes it. An engine takes the names of
+     * files - its tablebases - as the system gives them to programs, which on Windows is not UTF-8.
+     */
+    static java.nio.charset.Charset charset() {
+        try {
+            String system = System.getProperty("native.encoding");
+            return system == null ? StandardCharsets.UTF_8 : java.nio.charset.Charset.forName(system);
+        } catch (RuntimeException e) {
+            return StandardCharsets.UTF_8;
+        }
+    }
 
     private final Process process;
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(UciEngine.class);
@@ -41,6 +60,8 @@ public final class UciEngine implements AutoCloseable {
     private volatile boolean closing;
     private volatile boolean uciOk;
     private volatile boolean knowsChess960;
+    /** A line of play was found: what the engine says from then on is about its search, and is not passed on. */
+    private volatile boolean found;
 
     // guarded by this
     private String searching;      // FEN being searched, or null
@@ -55,7 +76,7 @@ public final class UciEngine implements AutoCloseable {
     private UciEngine(Process process, Listener listener) {
         this.process = process;
         this.listener = listener;
-        this.out = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), StandardCharsets.UTF_8));
+        this.out = new BufferedWriter(new OutputStreamWriter(process.getOutputStream(), charset()));
     }
 
     /**
@@ -77,6 +98,20 @@ public final class UciEngine implements AutoCloseable {
      * @throws IOException if it cannot be started or does not answer like a UCI engine
      */
     public static UciEngine start(List<String> command, int threads, int hashMb, Listener listener) throws IOException {
+        return start(command, threads, hashMb, List.of(), listener);
+    }
+
+    /**
+     * Starts the engine and waits until it has identified itself.
+     *
+     * @param command the executable and its arguments
+     * @param threads the UCI option Threads
+     * @param hashMb  the UCI option Hash, in megabytes
+     * @param setup   what else to tell it before it is used: the commands of {@link EngineConfig#setup}
+     * @throws IOException if it cannot be started or does not answer like a UCI engine
+     */
+    public static UciEngine start(List<String> command, int threads, int hashMb, List<String> setup, Listener listener)
+            throws IOException {
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         UciEngine engine = new UciEngine(process, listener);
         Thread reader = new Thread(engine::read, "uci-engine-reader");
@@ -94,6 +129,11 @@ public final class UciEngine implements AutoCloseable {
             // Harmless for an engine that does not know these options.
             engine.send("setoption name Threads value " + Math.max(1, threads));
             engine.send("setoption name Hash value " + Math.max(1, hashMb));
+            for (String option : setup) {
+                if (option.startsWith("setoption ")) { // nothing else belongs here
+                    engine.send(option);
+                }
+            }
             engine.send("isready");
             return engine;
         } catch (IOException | RuntimeException e) {
@@ -165,7 +205,7 @@ public final class UciEngine implements AutoCloseable {
 
     private void read() {
         String reason = t("engine.stopped");
-        try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(process.getInputStream(), charset()))) {
             for (String line; (line = in.readLine()) != null; ) {
                 handle(line.trim());
             }
@@ -199,8 +239,20 @@ public final class UciEngine implements AutoCloseable {
             }
             EngineLine parsed = fen == null ? null : parseInfo(line);
             if (parsed != null) {
+                found = true;
                 listener.line(fen, parsed);
+            } else if (!found && line.startsWith("info string ")) {
+                say(line.substring(12).trim());
             }
+        } else if (!found && line.startsWith("No such option")) {
+            say(line); // Stockfish, of an option it was given and does not have
+        }
+    }
+
+    private void say(String text) {
+        if (!text.isEmpty() && uciOk) {
+            LOG.info("Engine {} says: {}", name, text);
+            listener.said(text);
         }
     }
 

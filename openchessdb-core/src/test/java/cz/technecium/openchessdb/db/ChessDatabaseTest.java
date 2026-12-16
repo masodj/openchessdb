@@ -3,6 +3,7 @@ package cz.technecium.openchessdb.db;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -240,6 +241,222 @@ class ChessDatabaseTest {
             assertEquals(List.of(2, 3, 4), ids(db.find(GameFilter.all().rounds("2.1", "3"))));
             assertEquals(List.of(0, 1, 2), ids(db.find(GameFilter.all().rounds(null, "2.1"))));
         }
+    }
+
+    @Test
+    void findByMovesPlayedAndByThemes() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            db.importPgn(pgnFile); // 0 is Morphy's game, which ends with 16.Qb8+ Nxb8 17.Rd8#
+            int gift = db.addGame("[White \"Gift\"]\n[Black \"Taker\"]\n[SetUp \"1\"]\n[FEN \"3q2k1/8/3b1n2/8/8/8/5PPP/5RK1 b - - 0 1\"]\n\n"
+                    + "1... Bxh2+ 2. Kxh2 Ng4+ 3. Kg1 Qh4 *");
+            int backRank = db.addGame("[White \"Rook\"]\n[Black \"King\"]\n[SetUp \"1\"]\n[FEN \"6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1\"]\n\n1. Ra8# 1-0");
+            int backRankOfWhite = db.addGame("[White \"King\"]\n[Black \"Rook\"]\n[SetUp \"1\"]\n[FEN \"r5k1/8/8/8/8/8/5PPP/6K1 b - - 0 1\"]\n\n1... Ra1# 0-1");
+            int isolated = db.addGame("[White \"Isolani\"]\n[Black \"Blockader\"]\n[SetUp \"1\"]\n"
+                    + "[FEN \"r1bq1rk1/pp3ppp/2n1pn2/8/3P4/2N2N2/PP3PPP/R1BQ1RK1 w - - 0 1\"]\n\n"
+                    + "1. Re1 Re8 2. Rf1 Rf8 3. Re1 Re8 4. Rf1 Rf8 5. Re1 Re8 6. Rf1 Rf8 7. Re1 Re8 8. Rf1 Rf8 9. Re1 Re8 10. Rf1 Rf8 11. Re1 Re8 *");
+            int tooShort = db.addGame("[White \"Isolani\"]\n[Black \"Trader\"]\n[SetUp \"1\"]\n"
+                    + "[FEN \"r1bq1rk1/pp3ppp/2n1pn2/8/3P4/2N2N2/PP3PPP/R1BQ1RK1 w - - 0 1\"]\n\n1. Re1 Re8 2. Rf1 Rf8 *");
+
+            // moves one after the other, as they are written in a game
+            ChessDatabase.PatternGames found = db.findPattern(GameFilter.all(), GamePattern.of("16.Qb8+ Nxb8 17.Rd8#", null), null);
+            assertEquals(List.of(0), ids(found));
+            assertEquals(30, found.pliesBefore(0));
+            assertEquals(-1, found.pliesBefore(gift));
+            assertEquals(List.of(0), ids(db.findPattern(GameFilter.all(), GamePattern.of("Nxb5 cxb5 Bxb5+", null), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Nb5 cxb5", null), null)), "without x the move does not take");
+            assertEquals(List.of(0), ids(db.findPattern(GameFilter.all(), GamePattern.of("0-0-0 Rd8", null), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("O-O", null), null)));
+            // a check may be left unsaid, a mate that is asked for has to be one
+            assertEquals(List.of(0), ids(db.findPattern(GameFilter.all(), GamePattern.of("Qb8 Nxb8 Rd8", null), null)));
+            assertEquals(List.of(0, backRank, backRankOfWhite), ids(db.findPattern(GameFilter.all(), GamePattern.of("R?8#", null), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Qb8#", null), null)));
+            // any piece, any move, and the same from the other side of the board
+            found = db.findPattern(GameFilter.all(), GamePattern.of("Bxh7+ Kxh7 Ng5+", null), null);
+            assertEquals(List.of(gift), ids(found));
+            assertEquals(0, found.pliesBefore(gift));
+            assertEquals(List.of(gift), ids(db.findPattern(GameFilter.all(), GamePattern.of("?xh7+ * Ng5+ * Qh5", null), null)));
+            assertEquals(List.of(gift), ids(db.findPattern(GameFilter.all(), GamePattern.of("Bxh2+ Kxh2 N?4+", null), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Bxh7+ Kxh7 Ng5+ Kh6", null), null)));
+
+            // themes
+            assertEquals(List.of(backRank, backRankOfWhite),
+                    ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.BACK_RANK_MATE), null)), "Morphy's king had room");
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.ISOLATED_QUEEN_PAWN), null);
+            assertEquals(List.of(isolated), ids(found), "two moves are no structure: " + tooShort);
+            assertEquals(0, found.pliesBefore(isolated), "it began with the structure");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.HANGING_PAWNS), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.OPPOSITE_BISHOPS), null)));
+            // endgames: a rook each, two rooks each, a queen each - with pawns, and for three moves at least
+            int rooks = db.addGame("[White \"R\"]\n[Black \"r\"]\n[SetUp \"1\"]\n[FEN \"4k3/r4p2/8/8/8/8/R4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Ra6 2. Ra2 Ra7 3. Ra3 Ra6 4. Rxa6 *");
+            int fourRooks = db.addGame("[White \"RR\"]\n[Black \"rr\"]\n[SetUp \"1\"]\n[FEN \"1r2k3/r4p2/8/8/8/8/R4P2/1R2K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Ra6 2. Ra2 Ra7 3. Ra3 Ra6 4. Rxa6 Rxb1+ *");
+            int queens = db.addGame("[White \"Q\"]\n[Black \"q\"]\n[SetUp \"1\"]\n[FEN \"4k3/q4p2/8/8/8/8/Q4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Qa3 Qa6 2. Qa2 Qa7 3. Qa3 Qa6 4. Qa2 *");
+            int bare = db.addGame("[White \"R\"]\n[Black \"r\"]\n[SetUp \"1\"]\n[FEN \"4k3/r7/8/8/8/8/R7/4K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Ra6 2. Ra2 Ra7 3. Ra3 Ra6 4. Ra2 *");
+            assertEquals(List.of(rooks), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.ROOK_ENDGAME), null)),
+                    "without a pawn it is none: " + bare);
+            assertEquals(List.of(fourRooks), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.DOUBLE_ROOK_ENDGAME), null)),
+                    "the rook endgame after the exchange is over at once");
+            assertEquals(List.of(queens), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.QUEEN_ENDGAME), null)));
+
+            int bishops = db.addGame("[White \"B\"]\n[Black \"b\"]\n[SetUp \"1\"]\n[FEN \"4k3/b4p2/8/8/8/8/B4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Bb3 Bb6 2. Ba2 Ba7 3. Bb3 Bb6 *");
+            int knights = db.addGame("[White \"N\"]\n[Black \"n\"]\n[SetUp \"1\"]\n[FEN \"4k3/n4p2/8/8/8/8/N4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Nc3 Nc6 2. Na2 Na7 3. Nc3 Nc6 *");
+            int opposite = db.addGame("[White \"B\"]\n[Black \"b\"]\n[SetUp \"1\"]\n[FEN \"4k3/1b3p2/8/8/8/8/B4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Bb3 Bc6 2. Ba2 Bb7 3. Bb3 Bc6 *");
+            // the bishops of the first game stand on a2 and a7, a light square and a dark one; those of the second on a2 and b7
+            int sameColour = opposite;
+            assertEquals(List.of(bishops), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.OPPOSITE_BISHOPS_ENDGAME), null)),
+                    "bishops on squares of one colour are not: " + sameColour);
+            assertEquals(List.of(bishops, sameColour), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.BISHOP_ENDGAME), null)));
+            assertEquals(List.of(knights), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.KNIGHT_ENDGAME), null)));
+
+            int bishopKnight = db.addGame("[White \"N\"]\n[Black \"b\"]\n[SetUp \"1\"]\n[FEN \"4k3/b4p2/8/8/8/8/N4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Nc3 Bb6 2. Na2 Ba7 3. Nc3 Bb6 *");
+            int pair = db.addGame("[White \"BB\"]\n[Black \"bn\"]\n[SetUp \"1\"]\n[FEN \"1n2k3/b4p2/8/8/8/8/B4P2/1B2K3 w - - 0 1\"]\n\n"
+                    + "1. Bb3 Bb6 2. Bc4 Bc5 3. Bb3 Bb6 *");
+            int pairs = db.addGame("[White \"BB\"]\n[Black \"bb\"]\n[SetUp \"1\"]\n[FEN \"1b2k3/b4p2/8/8/8/8/B4P2/1B2K3 w - - 0 1\"]\n\n"
+                    + "1. Bb3 Bb6 2. Bc4 Bc5 3. Bb3 Bb6 *");
+            int pawns = db.addGame("[White \"P\"]\n[Black \"p\"]\n[SetUp \"1\"]\n[FEN \"4k3/5p2/8/8/8/8/5P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Kd2 Kd7 2. Ke2 Ke7 3. Kd2 Kd7 *");
+            assertEquals(List.of(pawns), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.PAWN_ENDGAME), null)));
+            assertEquals(List.of(bishopKnight), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.BISHOP_AGAINST_KNIGHT), null)));
+            assertEquals(List.of(pair), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.BISHOP_PAIR_ENDGAME), null)),
+                    "a pair against a pair is no advantage: " + pairs);
+
+            int minorsRook = db.addGame("[White \"BN\"]\n[Black \"r\"]\n[SetUp \"1\"]\n[FEN \"4k3/r4p2/8/8/8/8/B4P2/1N2K3 w - - 0 1\"]\n\n"
+                    + "1. Bb3 Ra6 2. Bc4 Ra7 3. Bb3 Ra6 *");
+            assertEquals(List.of(minorsRook), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.TWO_MINORS_AGAINST_ROOK), null)));
+
+            int smothered = db.addGame("[White \"N\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1\"]\n\n1. Nf7# 1-0");
+            int notSmothered = db.addGame("[White \"N\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"5r1k/6pp/8/6N1/8/8/8/1B4K1 w - - 0 1\"]\n\n1. Nf7+ 1-0");
+            assertEquals(List.of(smothered), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.SMOTHERED_MATE), null)),
+                    "a check that is no mate is none: " + notSmothered);
+
+            // sacrifices: a piece given for less by the side that wins; given by the side that loses it is a blunder
+            String giftPosition = "[SetUp \"1\"]\n[FEN \"2bq2k1/5ppp/8/8/8/3B4/5PPP/3Q2K1 w - - 0 1\"]\n\n1. Bxh7+ Kxh7 2. Qh5+ Kg8 ";
+            int bishopGiven = db.addGame("[White \"Giver\"]\n[Black \"x\"]\n[Result \"1-0\"]\n" + giftPosition + "1-0");
+            int bishopLost = db.addGame("[White \"Loser\"]\n[Black \"x\"]\n[Result \"0-1\"]\n" + giftPosition + "0-1");
+            int traded = db.addGame("[White \"Trader\"]\n[Black \"x\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n"
+                    + "[FEN \"3q2k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1\"]\n\n1. Qxd8# 1-0");
+            int queenGiven = db.addGame("[White \"x\"]\n[Black \"Giver\"]\n[Result \"0-1\"]\n[SetUp \"1\"]\n"
+                    + "[FEN \"6k1/5ppp/8/8/8/8/3q1PPP/Q2R2K1 b - - 0 1\"]\n\n1... Kf8 2. Rxd2 Ke7 3. Rd1 Ke6 0-1");
+            int exchange = db.addGame("[White \"Giver\"]\n[Black \"x\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n"
+                    + "[FEN \"6k1/1p3ppp/2n5/8/8/8/5PPP/2R3K1 w - - 0 1\"]\n\n1. Rxc6 bxc6 2. Kf1 Kf8 1-0");
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.BISHOP_SACRIFICE), null);
+            assertEquals(List.of(bishopGiven), ids(found), "not " + bishopLost);
+            assertEquals(0, found.pliesBefore(bishopGiven));
+            // Morphy gave his queen (16.Qb8+). His knight had two pawns for it, the exchange was back two moves later,
+            // and his bishop took a rook before it fell: none of these is found
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.QUEEN_SACRIFICE), null);
+            assertEquals(List.of(0, queenGiven), ids(found), "queens that are exchanged are not given: " + traded);
+            assertEquals(30, found.pliesBefore(0));
+            assertEquals(List.of(exchange), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.EXCHANGE_SACRIFICE), null)));
+            int givenBack = db.addGame("[White \"Ahead\"]\n[Black \"x\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n"
+                    + "[FEN \"6k1/5ppp/8/8/8/3B4/5PPP/3Q2K1 w - - 0 1\"]\n\n1. Bxh7+ Kxh7 2. Qh5+ Kg8 1-0");
+            assertEquals(List.of(bishopGiven), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.BISHOP_SACRIFICE), null)),
+                    "a side that is far ahead gives nothing: " + givenBack);
+            int defended = db.addGame("[White \"Defender\"]\n[Black \"x\"]\n[Result \"1-0\"]\n[SetUp \"1\"]\n"
+                    + "[FEN \"2bq2k1/5pp1/7p/6B1/8/8/5PPP/2Q3K1 w - - 0 1\"]\n\n1. Kf1 hxg5 2. Qxg5 Qxg5 1-0");
+            assertEquals(List.of(bishopGiven), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.BISHOP_SACRIFICE), null)),
+                    "a bishop that was defended is lost for a pawn, not given: " + defended);
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.ROOK_SACRIFICE), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.KNIGHT_SACRIFICE), null)));
+
+            int rookMinor = db.addGame("[White \"R\"]\n[Black \"b\"]\n[SetUp \"1\"]\n[FEN \"4k3/b4p2/8/8/8/8/R4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Bb6 2. Ra2 Bc5 3. Ra3 Bb6 *");
+            assertEquals(List.of(rookMinor), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.ROOK_AGAINST_MINOR), null)));
+            int rookMinorRook = db.addGame("[White \"RB\"]\n[Black \"r\"]\n[SetUp \"1\"]\n[FEN \"4k3/r7/8/8/8/8/R7/1B2K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Ra6 2. Ra2 Ra7 3. Ra3 Ra6 *");
+            int withPawn = db.addGame("[White \"RB\"]\n[Black \"r\"]\n[SetUp \"1\"]\n[FEN \"4k3/r7/8/8/8/8/R4P2/1B2K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Ra6 2. Ra2 Ra7 3. Ra3 Ra6 *");
+            assertEquals(List.of(rookMinorRook), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.ROOK_AND_MINOR_AGAINST_ROOK), null)),
+                    "with a pawn it is another endgame: " + withPawn);
+            // how a game ends, and a check by two pieces
+            int stalemate = db.addGame("[White \"Q\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"7k/8/5K2/6Q1/8/8/8/8 w - - 0 1\"]\n\n1. Qg6 1/2-1/2");
+            int doubleCheck = db.addGame("[White \"RB\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/4B3/4RK2 w - - 0 1\"]\n\n1. Bb5+ Kf8 *");
+            List<Integer> mates = ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.MATE), null));
+            assertTrue(mates.containsAll(List.of(0, backRank, backRankOfWhite, smothered, traded)) && !mates.contains(stalemate), mates.toString());
+            assertEquals(List.of(stalemate), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.STALEMATE), null)));
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.DOUBLE_CHECK), null);
+            assertEquals(List.of(doubleCheck), ids(found), "a check by one piece is none");
+            assertEquals(0, found.pliesBefore(doubleCheck));
+
+            int knighted = db.addGame("[White \"P\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"8/4P1k1/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. Kd2 Kf7 2. e8=N *");
+            int queened = db.addGame("[White \"P\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"8/4P1k1/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. Kd2 Kh7 2. e8=Q *");
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.UNDERPROMOTION), null);
+            assertEquals(List.of(knighted), ids(found), "a queen is the usual thing: " + queened);
+            assertEquals(2, found.pliesBefore(knighted));
+
+            int queenMinors = db.addGame("[White \"Q\"]\n[Black \"bnn\"]\n[SetUp \"1\"]\n[FEN \"1nn1k3/b4p2/8/8/8/8/Q4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Qa3 Bb6 2. Qa2 Bc5 3. Qa3 Bb6 *");
+            int queenRooks = db.addGame("[White \"rr\"]\n[Black \"q\"]\n[SetUp \"1\"]\n[FEN \"4k3/q7/8/8/8/8/R7/1R2K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Qa6 2. Ra2 Qa7 3. Ra3 Qa6 *");
+            assertEquals(List.of(queenMinors), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.QUEEN_AGAINST_MINORS), null)));
+            assertEquals(List.of(queenRooks), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.QUEEN_AGAINST_TWO_ROOKS), null)));
+
+            // the games added after a search are looked through when asked for
+            ChessDatabase.PatternGames before = db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.UNDERPROMOTION), null);
+            assertSame(before, db.findPatternInNewGames(before, GamePattern.of(null, GamePattern.Theme.UNDERPROMOTION)));
+            int rooked = db.addGame("[White \"P\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"8/4P1k1/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. e8=R *");
+            db.addGame("[White \"P\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"8/4P1k1/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. e8=Q *");
+            ChessDatabase.PatternGames after = db.findPatternInNewGames(before, GamePattern.of(null, GamePattern.Theme.UNDERPROMOTION));
+            assertEquals(List.of(knighted, rooked), ids(after));
+            assertEquals("2 and 0", after.pliesBefore(knighted) + " and " + after.pliesBefore(rooked));
+            assertSame(after, db.findPatternInNewGames(after, GamePattern.of(null, GamePattern.Theme.UNDERPROMOTION)));
+            // and a game changed since is looked through again
+            db.replaceGame(knighted, "[White \"P\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"8/4P1k1/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. e8=Q *");
+            after = db.findPatternInChangedGame(after, GamePattern.of(null, GamePattern.Theme.UNDERPROMOTION), knighted);
+            assertEquals(List.of(rooked), ids(after));
+            db.replaceGame(knighted, "[White \"P\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"8/4P1k1/8/8/8/8/8/4K3 w - - 0 1\"]\n\n1. Kd2 Kf7 2. Kd3 Kg7 3. e8=B *");
+            after = db.findPatternInChangedGame(after, GamePattern.of(null, GamePattern.Theme.UNDERPROMOTION), knighted);
+            assertEquals(List.of(knighted, rooked), ids(after));
+            assertEquals(4, after.pliesBefore(knighted));
+
+            // a theme and moves: both
+            assertEquals(List.of(backRank, backRankOfWhite),
+                    ids(db.findPattern(GameFilter.all(), GamePattern.of("Ra8", GamePattern.Theme.BACK_RANK_MATE), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Rd8", GamePattern.Theme.BACK_RANK_MATE), null)));
+            // from one side of the board only, when asked so: the squares as they are written
+            List<Integer> written = ids(db.findPattern(GameFilter.all(), GamePattern.of("Ra8", GamePattern.Theme.BACK_RANK_MATE, false), null));
+            List<Integer> mirrored = ids(db.findPattern(GameFilter.all(), GamePattern.of("Ra1", GamePattern.Theme.BACK_RANK_MATE, false), null));
+            assertEquals(1, written.size(), written.toString());
+            assertEquals(1, mirrored.size(), mirrored.toString());
+            assertEquals(java.util.Set.of(backRank, backRankOfWhite), new java.util.HashSet<>(List.of(written.get(0), mirrored.get(0))));
+            assertEquals(List.of(isolated), ids(db.findPattern(GameFilter.all(), GamePattern.of("Re1 Re8", GamePattern.Theme.ISOLATED_QUEEN_PAWN), null)));
+
+            // within the games of a filter only, and the games found narrow a later search
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all().white("gift"), GamePattern.of("R?8#", null), null)));
+            found = db.findPattern(GameFilter.all(), GamePattern.of("R?8#", null), null);
+            assertEquals(List.of(backRank), ids(db.find(GameFilter.all().white("rook").among(found.ids()))));
+            assertEquals(List.of(0, backRank, backRankOfWhite), ids(db.find(GameFilter.all().among(found.ids()))));
+
+            // the listener hears of it and can give it up
+            int[] heard = new int[3];
+            assertEquals(List.of(0), ids(db.findPattern(GameFilter.all(), GamePattern.of("Rd8#", null), (done, of, in) -> {
+                heard[0] = done;
+                heard[1] = of;
+                heard[2] = in;
+                return true;
+            })));
+            assertEquals(List.of(db.gameCount(), db.gameCount(), 1), List.of(heard[0], heard[1], heard[2]));
+            assertNull(db.findPattern(GameFilter.all(), GamePattern.of("Rd8#", null), (done, of, in) -> false));
+
+            // what cannot be read is said with the move
+            assertEquals("Zz9", assertThrows(IllegalArgumentException.class, () -> GamePattern.of("e4 Zz9", null)).getMessage());
+            assertThrows(IllegalArgumentException.class, () -> GamePattern.of(" 1. ", null));
+        }
+    }
+
+    private static List<Integer> ids(ChessDatabase.PatternGames games) {
+        List<Integer> ids = new ArrayList<>();
+        for (int id : games.ids()) {
+            ids.add(id);
+        }
+        return ids;
     }
 
     @Test

@@ -47,6 +47,9 @@ public final class KibitzerPanel extends JPanel {
     private final JSpinner lineCount = new JSpinner(new SpinnerNumberModel(1, 1, 5, 1));
     private final JLabel info = new JLabel(t("kib.off"));
     private final JLabel title = new JLabel();
+    /** How many lines of what the engine said at its start are kept. */
+    private static final int SAID_SHOWN = 12;
+    private final List<String> said = new ArrayList<>();
     private final JTextArea output = new JTextArea();
     /** The font of the lines while moves are written with letters; with figurines it is the font that has them. */
     private final Font lettersFont;
@@ -182,11 +185,12 @@ public final class KibitzerPanel extends JPanel {
             return;
         }
         starting = true;
+        said.clear();
         run.setSelected(true);
         info.setText(t("kib.starting"));
         Thread starter = new Thread(() -> {
             try {
-                UciEngine started = UciEngine.start(command, config.threads(), config.hashMb(), new UciEngine.Listener() {
+                UciEngine started = UciEngine.start(command, config.threads(), config.hashMb(), config.setup(), new UciEngine.Listener() {
                     @Override
                     public void line(String forFen, EngineLine line) {
                         synchronized (lines) {
@@ -201,6 +205,16 @@ public final class KibitzerPanel extends JPanel {
                     public void died(String reason) {
                         SwingUtilities.invokeLater(() -> engineGone(reason));
                     }
+
+                    @Override
+                    public void said(String text) {
+                        SwingUtilities.invokeLater(() -> {
+                            if (said.size() < SAID_SHOWN) {
+                                said.add(text);
+                                showAbout();
+                            }
+                        });
+                    }
                 });
                 SwingUtilities.invokeLater(() -> {
                     starting = false;
@@ -210,8 +224,7 @@ public final class KibitzerPanel extends JPanel {
                     }
                     engine = started;
                     LOG.info("Engine {} started: {} ({} threads, {} MB hash)", config.name(), engine.name(), config.threads(), config.hashMb());
-                    // the name the user gave it is on show; what the program calls itself is a hover away
-                    title.setToolTipText(engine.name() + "  \u2013  " + config.path());
+                    showAbout();
                     engine.setLines((Integer) lineCount.getValue());
                     if (run.isSelected()) {
                         analyseCurrent();
@@ -228,6 +241,33 @@ public final class KibitzerPanel extends JPanel {
         }, "engine-starter");
         starter.setDaemon(true);
         starter.start();
+    }
+
+    /**
+     * The name the user gave the engine is on show; what the program calls itself, where it is and what it
+     * said of its options when it started - the tablebases it found, for one - is a hover away.
+     */
+    private void showAbout() {
+        StringBuilder about = new StringBuilder("<html>")
+                .append(html((engine == null ? config.name() : engine.name()) + "  \u2013  " + config.path()));
+        for (String line : said) {
+            about.append("<br>").append(html(line));
+        }
+        title.setToolTipText(about.toString());
+    }
+
+    /** The tooltip of the engine's name. */
+    String about() {
+        return title.getToolTipText();
+    }
+
+    /** What the engine said when it started, as the tooltip of its name shows it. */
+    List<String> said() {
+        return List.copyOf(said);
+    }
+
+    private static String html(String text) {
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
     }
 
     private void analyseCurrent() {

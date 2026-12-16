@@ -224,6 +224,9 @@ public final class ChessDatabase implements AutoCloseable {
             try (Reader reader = source.pgnReader(progress)) {
                 r = importPgn(reader, listener);
             }
+            if (listener != null) {
+                progress.diagnoses().forEach(listener::diagnosis);
+            }
             List<String> errors = new java.util.ArrayList<>(progress.errors());
             errors.addAll(r.errors());
             return new ImportResult(r.imported(), r.rejected() + progress.failed(), r.gamesWithTruncatedVariations(),
@@ -449,6 +452,7 @@ public final class ChessDatabase implements AutoCloseable {
             int id = candidates == null ? k : candidates[k];
             int flags = t.flags(id);
             if ((flags & GameHeader.FLAG_DELETED) != 0 || (flags & f.flags) != f.flags) continue;
+            if (f.among != null && !f.among.get(id)) continue;
             if (names) {
                 int w = t.whiteId(id), b = t.blackId(id);
                 boolean asGiven = (white == null || white.get(w)) && (black == null || black.get(b));
@@ -482,6 +486,198 @@ public final class ChessDatabase implements AutoCloseable {
         }
         return new GameList(this, found == out.length ? out : Arrays.copyOf(out, found));
     }
+
+    /**
+     * Games in which a pattern was found.
+     *
+     * @param ids   the games, in id order
+     * @param plies for each of them, how many plies of its main line come before the pattern
+     * @param looked how many games the database had then: those with ids from this on were not looked at,
+     *               see {@link ChessDatabase#findPatternInNewGames}
+     */
+    public record PatternGames(int[] ids, int[] plies, int looked) {
+        /** The plies before the pattern in a game, or -1 if the game is not among these. */
+        public int pliesBefore(int id) {
+            int at = Arrays.binarySearch(ids, id);
+            return at < 0 ? -1 : plies[at];
+        }
+    }
+
+    /** Hears how a search through the moves of games gets on, from the threads that do it, one at a time. */
+    public interface PatternListener {
+        /**
+         * @param done  the games looked at
+         * @param of    the games to look at
+         * @param found the games the pattern was found in so far
+         * @return false to give the search up
+         */
+        boolean progress(int done, int of, int found);
+    }
+
+    /**
+     * The games matching the filter in whose main line a pattern of moves or a theme is found. Every
+     * game the filter leaves is played through, on as many threads as the machine has to spare, so the
+     * filter is worth narrowing; variations are not looked at. The database must not be changed or
+     * closed meanwhile.
+     *
+     * @param listener told of the progress, and asked whether to go on; may be null
+     * @return the games, or null if the listener gave the search up
+     */
+    public PatternGames findPattern(GameFilter within, GamePattern pattern, PatternListener listener) throws IOException {
+        return findPattern(within, 0, pattern, listener);
+    }
+
+    /**
+     * Brings what {@link #findPattern} found up to date with the games added since: they are looked
+     * through as well, whatever the filter of that search was.
+     *
+     * @return the games found before and those found now, or the same object if no game was added
+     */
+    public PatternGames findPatternInNewGames(PatternGames before, GamePattern pattern) throws IOException {
+        PatternGames added = findPattern(GameFilter.all(), before.looked(), pattern, null);
+        if (added.looked() == before.looked()) {
+            return before;
+        }
+        int[] ids = Arrays.copyOf(before.ids(), before.ids().length + added.ids().length);
+        int[] plies = Arrays.copyOf(before.plies(), ids.length);
+        System.arraycopy(added.ids(), 0, ids, before.ids().length, added.ids().length);
+        System.arraycopy(added.plies(), 0, plies, before.ids().length, added.ids().length);
+        return new PatternGames(ids, plies, added.looked());
+    }
+
+    /**
+     * Brings what {@link #findPattern} found up to date with one game that was changed since: it is
+     * looked through again, and is among the games from then on only if the pattern is in it now.
+     */
+    public PatternGames findPatternInChangedGame(PatternGames before, GamePattern pattern, int id) throws IOException {
+        if (id >= before.looked()) {
+            return before; // a new game: findPatternInNewGames looks at it
+        }
+        PatternGames now = findPattern(GameFilter.all().among(new int[] {id}), 0, pattern, null);
+        int at = Arrays.binarySearch(before.ids(), id);
+        int[] ids = before.ids().clone(), plies = before.plies().clone();
+        if (now.ids().length == 0) {
+            if (at < 0) {
+                return before;
+            }
+            System.arraycopy(ids, at + 1, ids, at, ids.length - at - 1);
+            System.arraycopy(plies, at + 1, plies, at, plies.length - at - 1);
+            ids = Arrays.copyOf(ids, ids.length - 1);
+            plies = Arrays.copyOf(plies, plies.length - 1);
+        } else if (at >= 0) {
+            plies[at] = now.plies()[0];
+        } else {
+            int to = -at - 1;
+            ids = Arrays.copyOf(ids, ids.length + 1);
+            plies = Arrays.copyOf(plies, plies.length + 1);
+            System.arraycopy(ids, to, ids, to + 1, ids.length - to - 1);
+            System.arraycopy(plies, to, plies, to + 1, plies.length - to - 1);
+            ids[to] = id;
+            plies[to] = now.plies()[0];
+        }
+        return new PatternGames(ids, plies, before.looked());
+    }
+
+    /** @param from the games with ids below this are left out */
+    private PatternGames findPattern(GameFilter within, int from0, GamePattern pattern, PatternListener listener) throws IOException {
+        int[] candidates;
+        HeaderTable t;
+        java.lang.foreign.MemorySegment moves;
+        synchronized (this) {
+            // the games as they are now; they are then read without holding the database up for as long as that takes
+            t = store.headers();
+            if (from0 >= t.count()) {
+                return new PatternGames(new int[0], new int[0], t.count());
+            }
+            candidates = Arrays.stream(find(within).ids()).filter(id -> id >= from0).toArray();
+            moves = store.moves();
+        }
+        int threads = Math.max(1, Math.min(Runtime.getRuntime().availableProcessors(), (candidates.length + PATTERN_BATCH - 1) / PATTERN_BATCH));
+        java.util.concurrent.atomic.AtomicInteger next = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        int[] plies = new int[candidates.length];
+        int[] counts = new int[2]; // done and found; guarded by itself
+        Thread[] workers = new Thread[threads];
+        Throwable[] failed = new Throwable[1];
+        for (int w = 0; w < threads; w++) {
+            workers[w] = new Thread(() -> {
+                GamePattern.Scan scan = pattern.new Scan();
+                Board start = Board.start();
+                byte[] line = new byte[0xFFFF];
+                try {
+                    for (int from; !stopped.get() && (from = next.getAndAdd(PATTERN_BATCH)) < candidates.length;) {
+                        int to = Math.min(candidates.length, from + PATTERN_BATCH), found = 0;
+                        for (int k = from; k < to; k++) {
+                            int id = candidates[k], count = t.plyCount(id);
+                            long offset = t.movesOffset(id);
+                            try {
+                            if ((t.flags(id) & GameHeader.FLAG_CUSTOM_START) != 0) {
+                                byte[] record = new byte[t.movesLen(id)];
+                                java.lang.foreign.MemorySegment.copy(moves, java.lang.foreign.ValueLayout.JAVA_BYTE, offset, record, 0, record.length);
+                                start.copyFrom(Board.fromStoredFen(GameCodec.startFen(record, count),
+                                        (t.flags(id) & GameHeader.FLAG_CHESS960) != 0));
+                            } else {
+                                start.setStart();
+                            }
+                            java.lang.foreign.MemorySegment.copy(moves, java.lang.foreign.ValueLayout.JAVA_BYTE, offset, line, 0, count);
+                            plies[k] = scan.find(start, line, count, t.result(id));
+                            } catch (RuntimeException e) {
+                                plies[k] = -1; // a game that cannot be played through, as one of a damaged start position, is not found
+                            }
+                            if (plies[k] >= 0) {
+                                found++;
+                            }
+                        }
+                        synchronized (counts) {
+                            counts[0] += to - from;
+                            counts[1] += found;
+                            if (listener != null && !stopped.get() && !listener.progress(counts[0], candidates.length, counts[1])) {
+                                stopped.set(true);
+                            }
+                        }
+                    }
+                } catch (Throwable e) {
+                    synchronized (counts) {
+                        failed[0] = e;
+                    }
+                    stopped.set(true);
+                }
+            }, "pattern-search-" + w);
+            workers[w].setDaemon(true);
+            workers[w].start();
+        }
+        boolean interrupted = false;
+        for (Thread worker : workers) {
+            while (worker.isAlive()) {
+                try {
+                    worker.join();
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                    stopped.set(true);
+                }
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        if (failed[0] != null) {
+            throw new IOException("The search through the games failed", failed[0]);
+        }
+        if (stopped.get()) {
+            return null;
+        }
+        int n = 0;
+        for (int k = 0; k < candidates.length; k++) {
+            if (plies[k] >= 0) {
+                candidates[n] = candidates[k];
+                plies[n++] = plies[k];
+            }
+        }
+        return new PatternGames(Arrays.copyOf(candidates, n), Arrays.copyOf(plies, n), t.count());
+    }
+
+    /** The games a thread of {@link #findPattern} takes at a time. */
+    private static final int PATTERN_BATCH = 1024;
 
     /** The ids found in both of two ascending lists. */
     private static int[] inBoth(int[] a, int[] b) {
