@@ -2,6 +2,18 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.8.4 – 2026-12-17
+
+- **Databáze ChessBase nad dva gigabajty**: import z databáze ChessBase, jejíž soubor s tahy
+  (`.cbg`) je větší než 2 GB, přestal číst partie tam, kde ten soubor překročí 2 GB – všechny
+  další partie vynechal jako „illegal move“. Záznam takové partie nemá místo na to, kde její
+  tahy jsou; to je v souboru `.cbj`, který se teď čte vždy, když to záznam neříká. Soubor
+  `.cbj` nechte vedle souboru `.cbh`: bez něj se ty partie najít nedají a zpráva o importu to
+  teď řekne. Soubor `.cbj`, který je zamčený nebo nejde přečíst, už nebrání partiím, které ho
+  nepotřebují.
+- Zpráva o importu, který vynechal partie z ChessBase, ukazuje i to, co o prvních z nich říká
+  soubor `.cbj`.
+
 ## 1.8.3 – 2026-12-16
 
 - **Databáze ChessBase, kterou nejde přečíst, řekne proč**: když import z databáze ChessBase

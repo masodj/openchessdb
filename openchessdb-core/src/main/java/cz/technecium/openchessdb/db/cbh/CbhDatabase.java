@@ -26,7 +26,7 @@ import java.util.stream.Stream;
  * size) with the players, the tournament, date, result and where the moves and annotations are;
  * {@code .cbg} the moves; {@code .cba} the annotations; {@code .cbp}, {@code .cbt}, {@code .cbc}
  * the names of players, tournaments and annotators; {@code .cbj} the offsets into {@code .cbg} and
- * {@code .cba} once those outgrow four gigabytes.
+ * {@code .cba} that do not fit the header: past two gigabytes of those files the header says 0.
  *
  * <p>What is read: the game data, all moves with their variations, text comments and move symbols.
  * What is not: the newer {@code .2cbh} format, coloured arrows and squares, clock times and engine
@@ -38,6 +38,8 @@ import java.util.stream.Stream;
  */
 public final class CbhDatabase implements Closeable {
     private static final int RECORD = 46;
+    /** The files of moves and annotations begin with a head of this size; no record is before its end. */
+    private static final int FILE_HEAD = 26;
     /** No record of moves or annotations is anywhere near this big; a bigger size is damage. */
     private static final int MAX_RECORD = 16 << 20;
     /** The code page of text that is not UTF-8, unless the caller knows better. */
@@ -144,20 +146,19 @@ public final class CbhDatabase implements Closeable {
             FileChannel headers = channel(cbh, opened), moves = channel(cbg, opened);
             Path cba = sibling(cbh, "cba"), cbj = sibling(cbh, "cbj");
             FileChannel annotations = cba == null ? null : channel(cba, opened);
+            // the header records hold an offset of 31 bits; one that does not fit is in the .cbj file
             FileChannel wide = null;
             int wideRecord = 0;
-            boolean big = moves.size() >= 1L << 32 || annotations != null && annotations.size() >= 1L << 32;
-            if (big) {
-                // the header records hold 32 bits of an offset; the rest is in the .cbj file
-                if (cbj == null) {
-                    throw new IOException("The database is larger than 4 GB and its .cbj file is missing");
+            try {
+                wide = cbj == null ? null : channel(cbj, opened);
+                ByteBuffer head = wide == null ? null : read(wide, 0, 12);
+                if (head != null) {
+                    int size = head.getInt(4);
+                    wideRecord = usable(Integer.reverseBytes(size)) ? Integer.reverseBytes(size) : usable(size) ? size : 0;
                 }
-                wide = channel(cbj, opened);
-                ByteBuffer head = read(wide, 0, 12);
-                wideRecord = head == null ? 0 : Integer.reverseBytes(head.getInt(4));
-                if (wideRecord < 0x26 || wideRecord > 4096) {
-                    throw new IOException("The .cbj file of the database cannot be read");
-                }
+            } catch (IOException e) {
+                // locked or not to be read: the games the header has a place for need no .cbj file
+                wideRecord = 0;
             }
             return new CbhDatabase(cbh, headers, moves, annotations, wide, wideRecord, Names.read(sibling(cbh, "cbp"), 50, codePage),
                     Names.read(sibling(cbh, "cbt"), 70, codePage), Names.read(sibling(cbh, "cbc"), 45, codePage), codePage);
@@ -167,6 +168,11 @@ public final class CbhDatabase implements Closeable {
             }
             throw e;
         }
+    }
+
+    /** Whether records of this size in the .cbj file are long enough to say where a game is. */
+    private static boolean usable(int size) {
+        return size >= 0x26 && size <= 4096;
     }
 
     private static FileChannel channel(Path file, List<FileChannel> opened) throws IOException {
@@ -246,7 +252,7 @@ public final class CbhDatabase implements Closeable {
         out.append("records: ").append(records).append(", record asked for: ").append(id).append('\n');
         out.append(".cbh ").append(headers.size()).append(" bytes, .cbg ").append(moves.size()).append(" bytes, .cba ")
                 .append(annotations == null ? "missing" : annotations.size() + " bytes").append(", .cbj ")
-                .append(wide == null ? "not used" : wide.size() + " bytes, records of " + wideRecord + " bytes").append('\n');
+                .append(wide == null ? "missing" : wide.size() + " bytes, records of " + wideRecord + " bytes").append('\n');
         ByteBuffer h = id < 1 || id > records ? null : read(headers, (long) id * RECORD, RECORD);
         if (h == null) {
             return out.append("no such record\n").toString();
@@ -256,10 +262,12 @@ public final class CbhDatabase implements Closeable {
         out.append("moves at (32 bits of the header): ").append(movesAt).append('\n');
         if (wide != null) {
             out.append(".cbj head: ").append(hex(read(wide, 0, 32), 32)).append('\n');
-            ByteBuffer w = read(wide, 32 + (long) wideRecord * (id - 1), wideRecord);
+            // a record size that cannot be right is still worth 120 bytes from where the record would be
+            int size = wideRecord > 0 ? wideRecord : 120;
+            ByteBuffer w = read(wide, 32 + (long) size * (id - 1), size);
             out.append(".cbj record: ").append(w == null ? "outside the file" : hex(w, w.limit())).append('\n');
-            if (w != null && w.limit() >= 0x26) {
-                out.append("moves at (.cbj): ").append(w.getLong(0x1e)).append('\n');
+            if (w != null) {
+                out.append("moves at (.cbj): ").append(w.getLong(0x1e)).append(", annotations at (.cbj): ").append(w.getLong(0x0c)).append('\n');
                 out.append("bytes there: ").append(hex(read(moves, w.getLong(0x1e), 48), 48)).append('\n');
             }
         }
@@ -309,14 +317,31 @@ public final class CbhDatabase implements Closeable {
             return null;
         }
         long movesAt = h.getInt(1) & 0xffffffffL, annotationsAt = h.getInt(5) & 0xffffffffL;
-        if (wide != null) {
-            ByteBuffer w = read(wide, 32 + (long) wideRecord * (id - 1), 0x26);
-            // without them the 32 bits of the header would point at the moves of another game
-            if (w == null || (int) w.getLong(0x1e) != (int) movesAt || (int) w.getLong(0x0c) != (int) annotationsAt) {
-                throw new CbhException("the .cbj file does not say where the game is");
+        ByteBuffer w = wideRecord == 0 ? null : read(wide, 32 + (long) wideRecord * (id - 1), 0x26);
+        // a header of a file past four gigabytes may hold the low 32 bits of a place: the moves of another game
+        boolean agreed = movesAt == 0 || moves.size() <= 0xffffffffL;
+        if (w != null) {
+            // the .cbj file is believed where the header has no say: past two gigabytes, where the header
+            // holds 0 or agrees in the bits it has
+            long movesWide = w.getLong(0x1e), annotationsWide = w.getLong(0x0c);
+            agreed |= movesWide == movesAt;
+            if (movesWide > Integer.MAX_VALUE && movesWide < moves.size() && (movesAt == 0 || (int) movesWide == (int) movesAt)) {
+                movesAt = movesWide;
+                agreed = true;
             }
-            movesAt = w.getLong(0x1e);
-            annotationsAt = w.getLong(0x0c);
+            if (annotations != null && annotationsWide > Integer.MAX_VALUE && annotationsWide < annotations.size()
+                    && (annotationsAt == 0 || (int) annotationsWide == (int) annotationsAt)) {
+                annotationsAt = annotationsWide;
+            }
+        }
+        if (!agreed) {
+            throw new CbhException("the .cbj file does not say where the game is");
+        }
+        if (movesAt < FILE_HEAD) {
+            // read from there, the head of the file would come out as a game of nonsense
+            throw new CbhException(moves.size() > Integer.MAX_VALUE && wideRecord == 0
+                    ? "the moves are past 2 GB of their file and there is no .cbj file to say where"
+                    : "the files do not say where the moves are");
         }
         CbhMoves.Tree tree = CbhMoves.decode(record(moves, movesAt, 1, "moves"));
         if (annotationsAt != 0 && annotations != null) {

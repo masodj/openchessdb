@@ -308,6 +308,56 @@ class CbhDatabaseTest {
     }
 
     @Test
+    void aGameTheHeaderHasNoPlaceForIsFoundByTheCbjFile() throws Exception {
+        // past two gigabytes of the moves ChessBase leaves 0 in the header: the first game is made such a one
+        byte[] headers = Files.readAllBytes(cbh);
+        int movesAt = ByteBuffer.wrap(headers).getInt(46 + 1);
+        ByteBuffer.wrap(headers).putInt(46 + 1, 0);
+        Files.write(cbh, headers);
+        // the .cbj file: a head of 32 bytes with the size of a record, then a record per game with the place of its moves
+        ByteBuffer cbj = ByteBuffer.allocate(32 + 7 * 120);
+        cbj.order(ByteOrder.LITTLE_ENDIAN).putInt(4, 120).order(ByteOrder.BIG_ENDIAN);
+        cbj.putLong(32 + 0x1e, movesAt);
+        Files.write(tmp.resolve("Games.cbj"), cbj.array());
+        try (CbhDatabase db = CbhDatabase.open(cbh, CZECH)) {
+            assertEquals("the files do not say where the moves are", assertThrows(CbhException.class, () -> db.pgn(1)).getMessage(),
+                    "in a small file a header without a place is damage, whatever the .cbj file holds");
+        }
+        // the same moves once more past two gigabytes, in a file that takes no such room on the disk
+        byte[] cbg = Files.readAllBytes(tmp.resolve("Games.CBG"));
+        long far = (1L << 31) + 77;
+        Files.delete(tmp.resolve("Games.CBG"));
+        try (java.nio.channels.SeekableByteChannel out = Files.newByteChannel(tmp.resolve("Games.CBG"),
+                java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.SPARSE)) {
+            out.write(ByteBuffer.wrap(cbg));
+            int size = (cbg[movesAt + 1] & 0xff) << 16 | (cbg[movesAt + 2] & 0xff) << 8 | cbg[movesAt + 3] & 0xff;
+            out.position(far).write(ByteBuffer.wrap(cbg, movesAt, size));
+        }
+        Files.delete(tmp.resolve("Games.cbj"));
+        try (CbhDatabase db = CbhDatabase.open(cbh, CZECH)) {
+            assertEquals("the moves are past 2 GB of their file and there is no .cbj file to say where",
+                    assertThrows(CbhException.class, () -> db.pgn(1)).getMessage(), "and not the head of the file read as a game");
+            assertTrue(db.describe(1).contains(".cbj missing\n"), db.describe(1));
+        }
+        cbj.putLong(32 + 0x1e, far);
+        cbj.putLong(32 + 120 + 0x1e, 3).putLong(32 + 120 + 0x0c, 3); // of the second game it says nothing of use
+        Files.write(tmp.resolve("Games.cbj"), cbj.array());
+        try (CbhDatabase db = CbhDatabase.open(cbh, CZECH)) {
+            assertTrue(db.pgn(1).contains("2... Nc6 3. Bb5 $1 $14 {Ruy Lopez} 3... a6"), db.pgn(1));
+            assertTrue(db.pgn(2).contains("30. O-O Ke7 31. a8=Q"), "what the header says holds where the .cbj file has nothing better");
+            String described = db.describe(1);
+            assertTrue(described.contains(".cbj 872 bytes, records of 120 bytes\n") && described.contains("moves at (.cbj): " + far + ", "), described);
+        }
+        // a .cbj file that cannot be read is in nobody's way, and the report still shows what it holds
+        Files.write(tmp.resolve("Games.cbj"), new byte[32 + 7 * 120]);
+        try (CbhDatabase db = CbhDatabase.open(cbh, CZECH)) {
+            assertThrows(CbhException.class, () -> db.pgn(1));
+            assertTrue(db.pgn(2).contains("30. O-O Ke7 31. a8=Q"));
+            assertTrue(db.describe(1).contains(".cbj head: 00000000"), db.describe(1));
+        }
+    }
+
+    @Test
     void lettersOfTheCodePageStayLettersAndSymbolsOfTheFontBecomeSymbols() {
         Charset western = CbhDatabase.WESTERN;
         // a knight, "with the idea" and "slightly better" - but three dots after a word are three dots

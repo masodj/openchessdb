@@ -2,6 +2,18 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.8.4 – 2026-12-17
+
+- **ChessBase databases past two gigabytes**: an import from a ChessBase database whose file of
+  moves (`.cbg`) is larger than 2 GB stopped reading games where that file passes 2 GB - every
+  game after it was left out as "illegal move". The record of such a game has no room for the
+  place of its moves; the place is in the `.cbj` file, which is now read whenever the record
+  has none. Keep the `.cbj` file beside the `.cbh` file: without it those games cannot be found,
+  and the report of the import now says so. A `.cbj` file that is locked or cannot be read no
+  longer stands in the way of the games that do not need it.
+- The report of an import that left ChessBase games out shows what the `.cbj` file holds about
+  the first of them, too.
+
 ## 1.8.3 – 2026-12-16
 
 - **A ChessBase database that cannot be read says why**: when an import from a ChessBase
