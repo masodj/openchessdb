@@ -2948,10 +2948,46 @@ class MainViewTest {
         assertTrue(moves.hasPattern() && moves.hasConditions());
         form.played.setText("Nf3 Zz9");
         assertEquals("This move cannot be read: Zz9", form.get().problem());
+        // the material is a mask of its own, with a problem of its own
+        form.played.setText("");
+        form.material.setText("Q11 x5");
+        assertEquals("The material cannot be read from here: x5", form.get().problem());
+        form.material.setText("Q01R12");
+        GameSearch material = form.get();
+        assertNull(material.problem());
+        assertTrue(material.hasPattern() && material.hasConditions());
+        form.set(GameSearch.NONE);
+        form.set(material);
+        assertEquals("Q01R12", form.get().material());
+        form.material.setText("");
         // in Czech the pieces have their Czech letters, and those of PGN are taken too
         cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.forLanguageTag("cs"));
         try {
             assertEquals("Bxh7+ Kxh7 Ng5+ Qh5 Rd8", GameSearch.inPgnLetters("Sxh7+ Kxh7 Jg5+ Dh5 Rd8"));
+            // in a mask B and C are the bishops on light and on dark squares, and small letters stay Black's
+            assertEquals("Q01R12L11D11N00P05 q11b1l0d1p00", GameSearch.materialInPgnLetters("D01V12B11C11J00P05 d11s1b0c1p00"));
+            form.material.setText("D11 x5");
+            assertEquals("Materiál odtud nejde přečíst: x5", form.get().problem());
+            form.material.setText("D11q1");
+            assertEquals("Materiál odtud nejde přečíst: q1", form.get().problem(), "Q is no Czech piece");
+            // a search keeps the mask in the letters of no language, and shows it in those of the language there is
+            form.material.setText("D1 v0b1");
+            form.played.setText("Sxh7+ Kxh7 Jg5+ D[h5g4] Rd8");
+            GameSearch czech = form.get();
+            assertEquals("Q1 r0l1", czech.material());
+            assertEquals("Bxh7+ Kxh7 Ng5+ Q[h5g4] Rd8", czech.played());
+            assertNull(czech.problem());
+            form.set(czech);
+            assertEquals("D1 v0b1", form.material.getText());
+            assertEquals("Sxh7+ Kxh7 Jg5+ D[h5g4] Vd8", form.played.getText(), "the rook of PGN is shown as the Czech one");
+            cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.ENGLISH);
+            assertNotNull(czech.pattern(), "read as it was meant after the language changed");
+            form.set(czech);
+            assertEquals("Q1 r0l1", form.material.getText());
+            assertEquals("Bxh7+ Kxh7 Ng5+ Q[h5g4] Rd8", form.played.getText());
+            form.played.setText("");
+            cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.forLanguageTag("cs"));
+            form.material.setText("");
         } finally {
             cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.ENGLISH);
         }

@@ -2,7 +2,7 @@
 #
 # Builds OpenChessDB as one runnable jar with its libraries inside, for any system that has Java 25:
 #
-#   java -jar OpenChessDB-1.8.4.jar [database.tby]
+#   java -jar OpenChessDB-1.8.5.jar [database.tby]
 #
 #   dist/jar.sh
 #

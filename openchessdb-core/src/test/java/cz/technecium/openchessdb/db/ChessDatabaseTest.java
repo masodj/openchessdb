@@ -244,6 +244,137 @@ class ChessDatabaseTest {
     }
 
     @Test
+    void findAPromotionAmongTheMovesPlayed() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            // a promotion: the pawn may be written, and a move without = is none
+            int promoted = db.addGame("[White \"P\"]\n[Black \"K\"]\n[SetUp \"1\"]\n[FEN \"8/4P1k1/8/8/8/8/p7/6K1 w - - 0 1\"]\n\n1. e8=N+ Kf8 2. Nd6 a1=Q+ *");
+            assertEquals(List.of(promoted), ids(db.findPattern(GameFilter.all(), GamePattern.of("P?8=N", null), null)));
+            assertEquals(List.of(promoted), ids(db.findPattern(GameFilter.all(), GamePattern.of("?8=[NBR]", null), null)));
+            assertEquals(List.of(promoted), ids(db.findPattern(GameFilter.all(), GamePattern.of("?1=[NBR]", null), null)), "the same from the other side");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("?1=[NBR]", null, false), null)), "on the first rank it was a queen");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Pe8", null), null)), "e8 alone is no promotion");
+            assertEquals(List.of(promoted), ids(db.findPattern(GameFilter.all(), GamePattern.of("a1=Q+", null, false), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("?8=[BR]", null), null)));
+        }
+    }
+
+    @Test
+    void theFileAPieceComesFromIsFoundWhereTheGameWritesIt() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            int two = db.addGame("[White \"a\"]\n[Black \"two knights\"]\n\n1. d4 Nf6 2. c4 d6 3. Nc3 Nbd7 4. Nf3 *");
+            int one = db.addGame("[White \"a\"]\n[Black \"one knight\"]\n\n1. d4 d6 2. c4 Nd7 3. Nc3 *");
+            int rooks = db.addGame("[White \"R\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/R7/8/8/R3K3 w - - 0 1\"]\n\n1. R1a3 Kf8 2. Rd3 Ke8 3. Rad4 *");
+            assertEquals(List.of(two, one), ids(db.findPattern(GameFilter.all(), GamePattern.of("Nd7", null), null)), "however it is written");
+            assertEquals(List.of(two), ids(db.findPattern(GameFilter.all(), GamePattern.of("Nbd7", null), null)),
+                    "the only knight that can go there comes from the b-file too, and is written Nd7");
+            assertEquals(List.of(two), ids(db.findPattern(GameFilter.all(), GamePattern.of("N[ab]d7", null), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Nfd7", null), null)));
+            // on one file the rank tells the rooks apart, and then the file is not written
+            assertEquals(List.of(rooks), ids(db.findPattern(GameFilter.all(), GamePattern.of("R1a3", null, false), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Raa3", null, false), null)));
+            assertEquals(List.of(rooks), ids(db.findPattern(GameFilter.all(), GamePattern.of("Rad4", null, false), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Rad3", null, false), null)), "Rd3 had nothing to tell apart");
+            // a pawn that takes always says its file
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("cxd5", null), null)));
+        }
+    }
+
+    @Test
+    void aCaptureInPassingIsFoundAmongTheMovesPlayed() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            int passing = db.addGame("[White \"e5\"]\n[Black \"d5\"]\n\n1. e4 Nf6 2. e5 d5 3. exd6 exd6 *");
+            int plain = db.addGame("[White \"e5\"]\n[Black \"d6\"]\n\n1. e4 d6 2. e5 Nf6 3. exd6 exd6 *");
+            int ofBlack = db.addGame("[White \"c4\"]\n[Black \"d4\"]\n\n1. Nf3 d5 2. Na3 d4 3. c4 dxc3 *");
+            assertEquals(List.of(passing, plain), ids(db.findPattern(GameFilter.all(), GamePattern.of("exd6", null, false), null)), "in passing or not");
+            assertEquals(List.of(passing), ids(db.findPattern(GameFilter.all(), GamePattern.of("exd6ep", null, false), null)));
+            assertEquals(List.of(passing), ids(db.findPattern(GameFilter.all(), GamePattern.of("3.exd6e.p. exd6", null, false), null)));
+            assertEquals(List.of(passing, ofBlack), ids(db.findPattern(GameFilter.all(), GamePattern.of("P?x??ep", null), null)));
+            assertEquals(List.of(passing, ofBlack), ids(db.findPattern(GameFilter.all(), GamePattern.of("?x??ep", null), null)));
+            assertEquals(List.of(ofBlack), ids(db.findPattern(GameFilter.all(), GamePattern.of("[cd]x?3ep", null, false), null)));
+            assertEquals(List.of(ofBlack), ids(db.findPattern(GameFilter.all(), GamePattern.of("dxc6ep", null), null)), "dxc3 is the same from the other side");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("dxc6ep", null, false), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("exd6ep#", null), null)));
+            // only a pawn takes so, it has to take, and it is not promoted
+            for (String wrong : new String[] {"Nxd6ep", "d6ep", "exd8=Qep"}) {
+                assertEquals(wrong, assertThrows(IllegalArgumentException.class, () -> GamePattern.of(wrong, null)).getMessage());
+            }
+        }
+    }
+
+    @Test
+    void aDoubleCheckIsFoundAmongTheMovesPlayed() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            // the knight leaves the e-file of the rook and gives check itself
+            int twice = db.addGame("[White \"N+R\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1\"]\n\n1. Nf6+ Kf7 2. Ne4 *");
+            int once = db.addGame("[White \"N\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/4N3/8/8/5K2 w - - 0 1\"]\n\n1. Nf6+ Kf7 2. Ne4 *");
+            assertEquals(List.of(twice, once), ids(db.findPattern(GameFilter.all(), GamePattern.of("Nf6+", null, false), null)));
+            assertEquals(List.of(twice), ids(db.findPattern(GameFilter.all(), GamePattern.of("Nf6++", null, false), null)));
+            assertEquals(List.of(twice), ids(db.findPattern(GameFilter.all(), GamePattern.of("???++ K??", null), null)));
+            assertEquals(List.of(twice), ids(db.findPattern(GameFilter.all(), GamePattern.of("N[df]3++", null), null)), "from the other side");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Ne4++", null), null)));
+        }
+    }
+
+    @Test
+    void aDiscoveredCheckIsATheme() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            // the knight leaves the file of the rook: without a check of its own, and with one
+            int discovered = db.addGame("[White \"N+R\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1\"]\n\n1. Kg1 Kd8 2. Kf1 Ke8 3. Nc3+ Kf7 *");
+            int twice = db.addGame("[White \"N+R\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/4N3/8/8/4RK2 w - - 0 1\"]\n\n1. Nf6+ Kf7 *");
+            int direct = db.addGame("[White \"N\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/4N3/8/8/5K2 w - - 0 1\"]\n\n1. Nf6+ Kf7 2. Ne4 *");
+            // a pawn that takes in passing opens the rank of the rook; the king that castles opens nothing
+            int passing = db.addGame("[White \"P+R\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"8/2p5/8/R2P3k/8/8/8/6K1 b - - 0 1\"]\n\n1... c5 2. dxc6+ Kg6 *");
+            int castled = db.addGame("[White \"O-O\"]\n[Black \"k\"]\n[SetUp \"1\"]\n[FEN \"5k2/8/8/8/8/8/8/4K2R w K - 0 1\"]\n\n1. O-O+ Ke7 *");
+            ChessDatabase.PatternGames found = db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.DISCOVERED_CHECK), null);
+            assertEquals(List.of(discovered, twice, passing), ids(found), "not the knight's own check alone: " + direct + ", nor the rook's in castling: " + castled);
+            assertEquals(4, found.pliesBefore(discovered), "the game opens before the check");
+            assertEquals(List.of(twice), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.DOUBLE_CHECK), null)));
+        }
+    }
+
+    @Test
+    void findByTheMaterialOnTheBoard() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            int rooks = db.addGame("[White \"R\"]\n[Black \"r\"]\n[SetUp \"1\"]\n[FEN \"4k3/r4p2/8/8/8/8/R4P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Ra3 Ra6 2. Ra2 Ra7 3. Ra3 Ra6 4. Rxa6 *");
+            int queen = db.addGame("[White \"P\"]\n[Black \"q\"]\n[SetUp \"1\"]\n[FEN \"4k3/q7/8/8/8/8/5P2/4K3 w - - 0 1\"]\n\n"
+                    + "1. Kf1 Qa6+ 2. Kg1 Qa7 3. Kh1 Qa6 4. Kg1 *");
+            // White's bishop on light squares, Black's on dark ones - which is the same seen from the other side
+            int bishops = db.addGame("[White \"L\"]\n[Black \"d\"]\n[SetUp \"1\"]\n[FEN \"4kb2/8/8/8/8/8/8/4KB2 w - - 0 1\"]\n\n"
+                    + "1. Bg2 Bg7 2. Bf1 Bf8 3. Bg2 Bg7 4. Bf1 *");
+
+            ChessDatabase.PatternGames found = db.findPattern(GameFilter.all(), GamePattern.of(null, null, "R11P11r11p11", true), null);
+            assertEquals(List.of(rooks), ids(found));
+            assertEquals(0, found.pliesBefore(rooks), "the game began with it");
+            // one digit is a number to be met, and what is not named may be there or not
+            assertEquals(List.of(rooks), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "R1 r1", true), null)));
+            assertEquals(List.of(rooks, queen, bishops), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "P01", true), null)));
+            assertEquals(List.of(rooks, queen), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "P11", true), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "R11r00", true), null)),
+                    "the position after the last move alone is not material that stayed");
+            // capital letters are White's: found for Black too only from the other side of the board
+            assertEquals(List.of(queen), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "Q11P00p11", true), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "Q11P00p11", false), null)));
+            assertEquals(List.of(queen), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "q11p00P11", false), null)));
+            // bishops by the colour of their squares, which changes with the side of the board
+            assertEquals(List.of(bishops), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "L11D00l00d11", false), null)));
+            assertEquals(List.of(bishops), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "B11b11N00", true), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "D11l11", true), null)));
+            // with moves and with a theme: all of them have to be in the game
+            found = db.findPattern(GameFilter.all(), GamePattern.of("Rxa6", null, "R11r11", true), null);
+            assertEquals(List.of(rooks), ids(found));
+            assertEquals(6, found.pliesBefore(rooks), "where the moves begin");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Rxa6", null, "Q11", true), null)));
+            assertEquals(List.of(rooks), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.ROOK_ENDGAME, "p11", true), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, GamePattern.Theme.ROOK_ENDGAME, "p00", true), null)));
+            // what cannot be read is said: more at the least than at the most, a letter that is no piece, a piece named twice, no number
+            for (String[] wrong : new String[][] {{"R21", "R21"}, {"Q11 X1", "X1"}, {"R1R2", "R2"}, {"Q11R", "R"}, {"P123", "3"}}) {
+                assertEquals(wrong[1], assertThrows(IllegalArgumentException.class, () -> GamePattern.of(null, null, wrong[0], true)).getMessage());
+            }
+        }
+    }
+
+    @Test
     void findByMovesPlayedAndByThemes() throws Exception {
         try (ChessDatabase db = ChessDatabase.create(dir)) {
             db.importPgn(pgnFile); // 0 is Morphy's game, which ends with 16.Qb8+ Nxb8 17.Rd8#
@@ -277,6 +408,14 @@ class ChessDatabaseTest {
             assertEquals(List.of(gift), ids(db.findPattern(GameFilter.all(), GamePattern.of("?xh7+ * Ng5+ * Qh5", null), null)));
             assertEquals(List.of(gift), ids(db.findPattern(GameFilter.all(), GamePattern.of("Bxh2+ Kxh2 N?4+", null), null)));
             assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Bxh7+ Kxh7 Ng5+ Kh6", null), null)));
+            // square brackets: any of the squares, of the pieces, or of whole moves
+            assertEquals(List.of(gift), ids(db.findPattern(GameFilter.all(), GamePattern.of("Bxh7+ Kxh7 Ng5+ K?? Q[h5g4]", null), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Bxh7+ Kxh7 Ng5+ K?? Q[h6g4]", null), null)));
+            assertEquals(List.of(gift), ids(db.findPattern(GameFilter.all(), GamePattern.of("[RB]xh7+ Kxh7 [NQ][fg]5+ K[gh][18] [Qg4, Qh5]", null), null)));
+            assertEquals(List.of(0), ids(db.findPattern(GameFilter.all(), GamePattern.of("[Qb8+,O-O] Nxb8 Rd8#", null), null)));
+            for (String wrong : new String[] {"Q[h5", "Qh5]", "Q[]", "Q[h5[g4]]", "Q[z9]"}) {
+                assertEquals(wrong, assertThrows(IllegalArgumentException.class, () -> GamePattern.of("e4 " + wrong, null)).getMessage());
+            }
 
             // themes
             assertEquals(List.of(backRank, backRankOfWhite),

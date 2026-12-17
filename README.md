@@ -258,7 +258,7 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 | Ctrl+U | Null move: the side to move passes |
 | Ctrl+O / Ctrl+I | Open a database / import PGN |
 | Ctrl+F | Search for a position |
-| Ctrl+G | Search games by players, event, date, Elo, result, moves played (`Bxh7+ Kxh7 Ng5+`), theme … |
+| Ctrl+G | Search games by players, event, date, Elo, result, moves played (`Bxh7+ Kxh7 Ng5+`), material (`Q1 q0r2`), theme … |
 | Ctrl+P | Print the game or the selected games |
 | Ctrl+E | Start or stop the kibitzers |
 | Ctrl+B | Flip the board |

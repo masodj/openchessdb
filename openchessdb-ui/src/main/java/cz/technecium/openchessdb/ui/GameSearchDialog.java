@@ -94,6 +94,7 @@ final class GameSearchDialog {
         items.add(item(t("find.theme.smothered"), Theme.SMOTHERED_MATE));
         items.add(item(t("find.theme.stalemate"), Theme.STALEMATE));
         items.add(new ThemeItem(t("find.theme.kind.moves"), -1));
+        items.add(item(t("find.theme.discoveredCheck"), Theme.DISCOVERED_CHECK));
         items.add(item(t("find.theme.doubleCheck"), Theme.DOUBLE_CHECK));
         items.add(item(t("find.theme.underpromotion"), Theme.UNDERPROMOTION));
         items.add(new ThemeItem(t("find.theme.kind.sacrifices"), -1));
@@ -127,6 +128,7 @@ final class GameSearchDialog {
         final JCheckBox comments = new JCheckBox(t("find.comments")), variations = new JCheckBox(t("find.variations"));
         final JCheckBox chess960 = new JCheckBox(t("find.chess960"));
         final JTextField played = new JTextField(26);
+        final JTextField material = new JTextField(26);
         final JCheckBox bothSides = new JCheckBox(t("find.played.bothSides"), true);
         /** The themes by their kinds: see {@link #themes}. */
         final JComboBox<ThemeItem> theme = new JComboBox<>(new javax.swing.DefaultComboBoxModel<>(themes()) {
@@ -193,7 +195,12 @@ final class GameSearchDialog {
                 }
             });
             bothSides.setToolTipText(t("find.played.bothSides.tip"));
+            material.setToolTipText(t("find.material.tip"));
+            for (javax.swing.JComponent explained : new javax.swing.JComponent[] {played, material, bothSides}) {
+                staysWhileRead(explained);
+            }
             row(y++, t("find.played"), played);
+            row(y++, t("find.material"), material);
             row(y++, "", flow(bothSides));
             row(y++, t("find.theme"), flow(theme));
             row(y, t("find.position"), flow(positionState, setPosition, removePosition));
@@ -226,6 +233,43 @@ final class GameSearchDialog {
                 p.add(part);
             }
             return p;
+        }
+
+        /** How long a tooltip stays before these pages of help make it stay longer; -1 until one of them is entered. */
+        private static int usualDismissDelay = -1;
+
+        /**
+         * A tooltip that is a page of help stays for as long as the mouse is over its component, not for the
+         * usual four seconds - and the usual is back when the mouse leaves or the component is gone from the screen.
+         */
+        private static void staysWhileRead(javax.swing.JComponent component) {
+            component.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override
+                public void mouseEntered(java.awt.event.MouseEvent e) {
+                    javax.swing.ToolTipManager tips = javax.swing.ToolTipManager.sharedInstance();
+                    if (usualDismissDelay < 0) {
+                        usualDismissDelay = tips.getDismissDelay();
+                    }
+                    tips.setDismissDelay(10 * 60 * 1000);
+                }
+
+                @Override
+                public void mouseExited(java.awt.event.MouseEvent e) {
+                    usualTooltips();
+                }
+            });
+            // a dialog closed from the keyboard sends no mouse out of the field
+            component.addHierarchyListener(e -> {
+                if ((e.getChangeFlags() & java.awt.event.HierarchyEvent.SHOWING_CHANGED) != 0 && !component.isShowing()) {
+                    usualTooltips();
+                }
+            });
+        }
+
+        private static void usualTooltips() {
+            if (usualDismissDelay >= 0) {
+                javax.swing.ToolTipManager.sharedInstance().setDismissDelay(usualDismissDelay);
+            }
         }
 
         /** The theme chosen: 0 for none, else one more than its place among the themes. */
@@ -271,7 +315,8 @@ final class GameSearchDialog {
             comments.setSelected(s.comments());
             variations.setSelected(s.variations());
             chess960.setSelected(s.chess960());
-            played.setText(s.played());
+            played.setText(GameSearch.inLocalLetters(s.played()));
+            material.setText(GameSearch.materialInLocalLetters(s.material()));
             bothSides.setSelected(s.bothSides());
             setTheme(s.theme());
             setPosition(s.position());
@@ -287,8 +332,8 @@ final class GameSearchDialog {
             return new GameSearch(text(white), text(black), ignoreColours.isSelected(), text(event), text(site),
                     text(dateFrom), text(dateTo), text(eloFrom), text(eloTo), eloOf.getSelectedIndex(),
                     text(roundFrom), text(roundTo), text(ecoFrom), text(ecoTo), text(movesFrom), text(movesTo),
-                    mask, comments.isSelected(), variations.isSelected(), chess960.isSelected(), position, text(played),
-                    theme(), bothSides.isSelected());
+                    mask, comments.isSelected(), variations.isSelected(), chess960.isSelected(), position, GameSearch.inPgnLetters(text(played)),
+                    theme(), bothSides.isSelected(), GameSearch.materialAsTyped(text(material)));
         }
 
         private static String text(JTextField field) {

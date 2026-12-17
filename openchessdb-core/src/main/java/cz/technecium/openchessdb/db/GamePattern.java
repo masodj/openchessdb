@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 
 /**
  * What {@link ChessDatabase#findPattern} looks for in the moves of games: moves played one after the
- * other, a theme, or both. Unlike a search by position, which the index answers, this has every game
+ * other, a theme, the material on the board, or several of them. Unlike a search by position, which the index answers, this has every game
  * played through, so it takes as long as the games are many.
  *
  * <p><b>Moves</b> are written as in a game, with spaces between them: {@code Bxh7+ Kxh7 Ng5+}. A
@@ -18,11 +18,33 @@ import java.util.regex.Pattern;
  * <ul>
  * <li>{@code ?} stands for any piece, any file or any rank: {@code ?xh7}, {@code Rd?}, {@code N?5};
  * <li>{@code *} stands for any move at all: {@code Bxh7+ * Ng5+};
+ * <li>the file or the rank a piece comes from is a part of the move as it is written in a game: {@code Nbd7}
+ *     is the move that is written so, because another knight could go to d7 as well - a knight that goes there
+ *     from the b-file alone is {@code Nd7}, which finds both;
  * <li>{@code x} says that the move takes, and without it the move does not take;
- * <li>{@code +} says that the move gives check and {@code #} that it mates; without them it may or may not;
+ * <li>{@code +} says that the move gives check, {@code ++} that it gives check with two pieces at once and
+ *     {@code #} that it mates; without them it may or may not;
+ * <li>{@code =} and a piece say what a pawn is promoted to, and the pawn may be written as {@code P}:
+ *     {@code P?8=N}, or {@code e8=N}, is a promotion to a knight - and a move without it is no promotion;
+ * <li>{@code ep} after a pawn's capture says that it takes in passing: {@code exd6ep}, or {@code P?x??ep} for any
+ *     such capture - and without it the pawn may take in passing or not;
+ * <li>square brackets hold what may stand in their place, any of it: squares, files, ranks or pieces -
+ *     {@code Q[h5g4]} is the queen to h5 or to g4, {@code [RQ]d8} a rook or the queen to d8,
+ *     {@code ?8=[NBR]} a promotion to less than a queen. With commas between them they hold whatever is written
+ *     there: {@code [Qh5,Ng5,O-O]};
  * <li>{@code O-O} and {@code O-O-O} are castling.
  * </ul>
  * Move numbers and dots are left out, so a line copied from a game can be searched for as it is.
+ *
+ * <p><b>Material</b> is a mask: for a kind of piece, how few and how many of them a side has -
+ * {@code Q01R12L11D11N00P05} is no or one queen, one or two rooks, a bishop on light squares and one
+ * on dark squares, no knight and up to five pawns. The letters are {@code Q}, {@code R}, {@code B},
+ * {@code N} and {@code P}, with {@code L} for the bishops on light squares and {@code D} for those on
+ * dark squares; capital letters are White's pieces and small letters Black's: {@code Q11P11q11p00}.
+ * One digit is a number of pieces that has to be met: {@code R1} is {@code R11}. Of a piece the mask
+ * does not name there may be any number. The material counts when it stays on the board for
+ * {@value #ENDGAME_LASTING} plies on end; looked for from the other side of the board, the colours of
+ * the pieces change, and those of the bishops' squares with them.
  */
 public final class GamePattern {
     /** Something about the positions of a game that is found without being described move by move. */
@@ -109,7 +131,12 @@ public final class GamePattern {
          */
         QUEEN_AGAINST_MINORS,
         /** As {@link #QUEEN_AGAINST_MINORS}, with two rooks against the queen. */
-        QUEEN_AGAINST_TWO_ROOKS;
+        QUEEN_AGAINST_TWO_ROOKS,
+        /**
+         * A move of the game gives check by a piece other than the one that moved, which was in its way - with a
+         * check by the piece that moved as well, a double check, or without. Castling is no such move.
+         */
+        DISCOVERED_CHECK;
 
         /** The piece that is given up, or 0 if the theme is no sacrifice. */
         int sacrificed() {
@@ -140,7 +167,7 @@ public final class GamePattern {
         int lasting() {
             return switch (this) {
                 case BACK_RANK_MATE, SMOTHERED_MATE, QUEEN_SACRIFICE, ROOK_SACRIFICE, EXCHANGE_SACRIFICE, BISHOP_SACRIFICE,
-                        KNIGHT_SACRIFICE, MATE, STALEMATE, DOUBLE_CHECK, UNDERPROMOTION -> 0;
+                        KNIGHT_SACRIFICE, MATE, STALEMATE, DOUBLE_CHECK, UNDERPROMOTION, DISCOVERED_CHECK -> 0;
                 case ROOK_ENDGAME, DOUBLE_ROOK_ENDGAME, QUEEN_ENDGAME, BISHOP_ENDGAME, KNIGHT_ENDGAME, BISHOP_AGAINST_KNIGHT,
                         BISHOP_PAIR_ENDGAME, PAWN_ENDGAME, TWO_MINORS_AGAINST_ROOK,
                         OPPOSITE_BISHOPS_ENDGAME, ROOK_AGAINST_MINOR,
@@ -158,11 +185,21 @@ public final class GamePattern {
     private static final int MIDDLEGAME_PIECES = 6;
 
     private static final Pattern MOVE =
-            Pattern.compile("([KQRBN?])?([a-h])?([1-8])?(x)?([a-h?])([1-8?])(?:=?([QRBN]))?([+#])?");
+            Pattern.compile("([KQRBNP?])?([a-h?])?([1-8])?(x)?([a-h?])([1-8?])(?:=?([QRBN]))?(e\\.?p\\.?)?(\\+\\+|[+#])?");
+    /** What square brackets hold when nothing is between its parts: squares, or single letters and digits. */
+    private static final Pattern PART = Pattern.compile("[a-h][1-8]|.");
+    /** The moves one move with brackets may stand for, at most. */
+    private static final int CHOICES_AT_MOST = 256;
     /** The plies after a capture by which an exchange is over, so that what is still missing then was given. */
     static final int SETTLED = 4;
     /** In a move of a game: what it took can be taken back. */
     private static final int DEFENDED = 1 << 26;
+    /** In a move of a game by a piece: written as it is in a game, it names the file, the rank it comes from. */
+    private static final int FROM_FILE = 1 << 27, FROM_RANK = 1 << 28;
+    /** In a move of a game: a pawn takes in passing. */
+    private static final int IN_PASSING = 1 << 29;
+    /** In a move of a game: it gives check with two pieces at once. */
+    private static final int DOUBLE_CHECK = 1 << 30;
     /** With so many pawns more than the other side, a piece given is given back and no sacrifice. */
     private static final int AHEAD = 3;
     /** What a pawn, a knight, a bishop, a rook and a queen are worth, in pawns. */
@@ -172,10 +209,13 @@ public final class GamePattern {
 
     /** One move of the pattern; -1 where anything goes. */
     private record Step(boolean any, int castle, int piece, int fromFile, int fromRank, boolean takes, int toFile, int toRank,
-            int promotion, int check) {
+            int promotion, int check, boolean inPassing, boolean twice) {
         boolean matches(int move, boolean mirrored) {
             if (any) {
                 return true;
+            }
+            if (twice && (move & DOUBLE_CHECK) == 0 || inPassing && (move & IN_PASSING) == 0) {
+                return false;
             }
             if (pieceOf(move) == 0) {
                 return false; // a pass
@@ -187,6 +227,10 @@ public final class GamePattern {
                 return true;
             }
             int from = fromOf(move), to = toOf(move);
+            if (pieceOf(move) != Board.PAWN
+                    && (fromFile >= 0 && (move & FROM_FILE) == 0 || fromRank >= 0 && (move & FROM_RANK) == 0)) {
+                return false; // Nbd7 is not the move that a game has as Nd7
+            }
             return (piece < 0 || piece == pieceOf(move)) && takes == takesOf(move) && promotion == promotionOf(move)
                     && (fromFile < 0 || fromFile == (from & 7)) && (fromRank < 0 || fromRank == rank(from, mirrored))
                     && (toFile < 0 || toFile == (to & 7)) && (toRank < 0 || toRank == rank(to, mirrored));
@@ -197,17 +241,83 @@ public final class GamePattern {
         }
     }
 
-    private final List<Step> steps;
+    /**
+     * The material of a mask. For White and for Black, for each letter of {@link #LETTERS}: the fewest
+     * and the most pieces the side may have.
+     */
+    private record Material(int[][] least, int[][] most) {
+        private static final String LETTERS = "QRBNPLD";
+        private static final Pattern PIECE = Pattern.compile("([QRBNPLDqrbnpld])(\\d)(\\d)?");
+
+        /** @throws IllegalArgumentException with the part of the mask that cannot be read as its message */
+        static Material of(String mask) {
+            String text = mask.replaceAll("[\\s,;]+", "");
+            int[][] least = new int[2][LETTERS.length()], most = new int[2][LETTERS.length()];
+            for (int[] side : most) {
+                java.util.Arrays.fill(side, Integer.MAX_VALUE);
+            }
+            boolean[][] named = new boolean[2][LETTERS.length()];
+            Matcher m = PIECE.matcher(text);
+            int at = 0;
+            while (at < text.length()) {
+                if (!m.find(at) || m.start() != at) {
+                    throw new IllegalArgumentException(text.substring(at));
+                }
+                char letter = m.group(1).charAt(0);
+                int side = Character.isUpperCase(letter) ? 0 : 1, piece = LETTERS.indexOf(Character.toUpperCase(letter));
+                int from = m.group(2).charAt(0) - '0', to = m.group(3) == null ? from : m.group(3).charAt(0) - '0';
+                if (from > to || named[side][piece]) {
+                    throw new IllegalArgumentException(m.group());
+                }
+                named[side][piece] = true;
+                least[side][piece] = from;
+                most[side][piece] = to;
+                at = m.end();
+            }
+            return new Material(least, most);
+        }
+
+        /** Whether the board has the material - or, mirrored, has it with the colours changed. */
+        boolean on(Board board, boolean mirrored) {
+            for (int side = 0; side < 2; side++) {
+                boolean white = side == 0 != mirrored;
+                long bishops = board.pieces(Board.BISHOP, white);
+                for (int piece = 0; piece < LETTERS.length(); piece++) {
+                    int count = switch (piece) {
+                        case 0 -> Long.bitCount(board.pieces(Board.QUEEN, white));
+                        case 1 -> Long.bitCount(board.pieces(Board.ROOK, white));
+                        case 2 -> Long.bitCount(bishops);
+                        case 3 -> Long.bitCount(board.pieces(Board.KNIGHT, white));
+                        case 4 -> Long.bitCount(board.pieces(Board.PAWN, white));
+                        // seen from the other side of the board, a light square is a dark one
+                        default -> Long.bitCount(bishops & (piece == 5 != mirrored ? LIGHT : ~LIGHT));
+                    };
+                    if (count < least[side][piece] || count > most[side][piece]) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
+    /** For each move of the pattern: the moves it may be, any of them. */
+    private final List<Step[]> steps;
     private final Theme theme;
+    private final Material material;
     private final boolean checks;
+    /** Whether a move of the pattern says where its piece comes from, so that this has to be known of the moves of the games. */
+    private final boolean origins;
     /** Whether the moves are looked for from the other side of the board as well. */
     private final boolean bothSides;
 
-    private GamePattern(List<Step> steps, Theme theme, boolean bothSides) {
+    private GamePattern(List<Step[]> steps, Theme theme, Material material, boolean bothSides) {
         this.bothSides = bothSides;
+        this.material = material;
         this.steps = steps;
         this.theme = theme;
-        this.checks = theme != null && theme.mate() || steps.stream().anyMatch(s -> s.check > 0);
+        this.origins = steps.stream().anyMatch(any -> java.util.Arrays.stream(any).anyMatch(s -> s.fromFile >= 0 || s.fromRank >= 0));
+        this.checks = theme != null && theme.mate() || steps.stream().anyMatch(any -> java.util.Arrays.stream(any).anyMatch(s -> s.check > 0));
     }
 
     /**
@@ -226,41 +336,117 @@ public final class GamePattern {
      *                  for Bxh7+ Kxh7 Ng5+; if not, only on the squares they are written with
      */
     public static GamePattern of(String moves, Theme theme, boolean bothSides) {
-        List<Step> steps = new ArrayList<>();
+        return of(moves, theme, null, bothSides);
+    }
+
+    /**
+     * A pattern of moves, of a theme, of material, or of several of them, which then all have to be in the game.
+     *
+     * @param material the mask of the material, see the class comment; null or empty for none
+     * @throws IllegalArgumentException if a move or a part of the mask cannot be read - its message is that move
+     *                                  or that part - or if nothing is asked for
+     */
+    public static GamePattern of(String moves, Theme theme, String material, boolean bothSides) {
+        Material mask = material == null || material.isBlank() ? null : Material.of(material);
+        List<Step[]> steps = new ArrayList<>();
         if (moves != null) {
-            for (String word : moves.trim().split("\\s+")) {
+            for (String word : spacesInBracketsAsCommas(moves).trim().split("\\s+")) {
                 String move = word.replaceFirst("^\\d+\\.+", "").replace('0', 'O'); // "12.Bxh7+", "12...Kxh7", "0-0"
                 if (move.isEmpty() || move.matches("\\.+")) {
                     continue;
                 }
-                steps.add(step(move, word));
+                steps.add(choices(move, word).stream().map(choice -> step(choice, word)).toArray(Step[]::new));
             }
         }
-        if (steps.isEmpty() && theme == null) {
+        if (steps.isEmpty() && theme == null && mask == null) {
             throw new IllegalArgumentException("");
         }
-        return new GamePattern(List.copyOf(steps), theme, bothSides);
+        return new GamePattern(List.copyOf(steps), theme, mask, bothSides);
+    }
+
+    private static String spacesInBracketsAsCommas(String moves) {
+        StringBuilder sb = new StringBuilder(moves);
+        boolean inside = false;
+        for (int i = 0; i < sb.length(); i++) {
+            char c = sb.charAt(i);
+            inside = c == '[' || inside && c != ']';
+            if (inside && Character.isWhitespace(c)) {
+                sb.setCharAt(i, ',');
+            }
+        }
+        return sb.toString();
+    }
+
+    /** The moves a move with square brackets stands for: one for each way of taking one part from each pair of brackets. */
+    private static List<String> choices(String move, String asWritten) {
+        List<String> all = List.of("");
+        int at = 0;
+        while (at < move.length()) {
+            int open = move.indexOf('[', at), close = open < 0 ? -1 : move.indexOf(']', open);
+            String plain = move.substring(at, open < 0 ? move.length() : open);
+            if (plain.indexOf(']') >= 0 || open >= 0 && close < 0) {
+                throw new IllegalArgumentException(asWritten);
+            }
+            List<String> parts = new ArrayList<>();
+            if (open >= 0) {
+                String held = move.substring(open + 1, close);
+                if (held.matches(".*[,;|/].*")) {
+                    for (String part : held.split("[,;|/]+")) {
+                        if (!part.isEmpty()) {
+                            parts.add(part);
+                        }
+                    }
+                } else {
+                    Matcher m = PART.matcher(held);
+                    while (m.find()) {
+                        parts.add(m.group());
+                    }
+                }
+                if (parts.isEmpty() || held.indexOf('[') >= 0) {
+                    throw new IllegalArgumentException(asWritten);
+                }
+            } else {
+                parts.add("");
+            }
+            if (all.size() * parts.size() > CHOICES_AT_MOST) {
+                throw new IllegalArgumentException(asWritten);
+            }
+            List<String> longer = new ArrayList<>();
+            for (String begun : all) {
+                for (String part : parts) {
+                    longer.add(begun + plain + part);
+                }
+            }
+            all = longer;
+            at = open < 0 ? move.length() : close + 1;
+        }
+        return all;
     }
 
     private static Step step(String move, String asWritten) {
         if (move.equals("*")) {
-            return new Step(true, 0, -1, -1, -1, false, -1, -1, 0, 0);
+            return new Step(true, 0, -1, -1, -1, false, -1, -1, 0, 0, false, false);
         }
-        String bare = move.replaceAll("[+#]$", "");
+        String bare = move.replaceAll("[+#]+$", "");
+        boolean twice = move.endsWith("++");
         int check = move.endsWith("#") ? 2 : move.endsWith("+") ? 1 : 0;
         if (bare.equals("O-O") || bare.equals("O-O-O")) {
-            return new Step(false, bare.length() == 3 ? 1 : 2, Board.KING, -1, -1, false, -1, -1, 0, check);
+            return new Step(false, bare.length() == 3 ? 1 : 2, Board.KING, -1, -1, false, -1, -1, 0, check, false, twice);
         }
         Matcher m = MOVE.matcher(move);
         if (!m.matches()) {
             throw new IllegalArgumentException(asWritten);
         }
         String piece = m.group(1);
+        boolean inPassing = m.group(8) != null;
+        if (inPassing && (m.group(4) == null || piece != null && !piece.equals("P") && !piece.equals("?") || m.group(7) != null)) {
+            throw new IllegalArgumentException(asWritten); // only a pawn takes so, and it is not promoted by it
+        }
         return new Step(false, 0, piece == null ? Board.PAWN : piece.equals("?") ? -1 : " PNBRQK".indexOf(piece.charAt(0)),
-                m.group(2) == null ? -1 : m.group(2).charAt(0) - 'a', m.group(3) == null ? -1 : m.group(3).charAt(0) - '1',
+                m.group(2) == null || m.group(2).equals("?") ? -1 : m.group(2).charAt(0) - 'a', m.group(3) == null ? -1 : m.group(3).charAt(0) - '1',
                 m.group(4) != null, m.group(5).equals("?") ? -1 : m.group(5).charAt(0) - 'a',
                 m.group(6).equals("?") ? -1 : m.group(6).charAt(0) - '1',
-                m.group(7) == null ? 0 : " PNBRQK".indexOf(m.group(7).charAt(0)), check);
+                m.group(7) == null ? 0 : " PNBRQK".indexOf(m.group(7).charAt(0)), check, inPassing, twice);
     }
 
     // --- a move of a game as the pattern sees it, packed into an int ---
@@ -311,7 +497,8 @@ public final class GamePattern {
 
         /**
          * Where the pattern is in a game: the number of plies before it - before the first of its moves,
-         * or before the structure of its theme arose, or all plies for a mate - or -1 if it is not there.
+         * or before the structure of its theme arose, or all plies for a mate, or before its material was
+         * on the board - or -1 if it is not there.
          *
          * @param start the position the game starts from; left as the game's last position
          * @param line  the moves as they are stored: for each the place it has among the legal moves, or 255 for a pass
@@ -334,6 +521,12 @@ public final class GamePattern {
                 since[0] = stands(true) ? 0 : -1;
                 since[1] = stands(false) ? 0 : -1;
             }
+            // as written and from the other side: the ply the material is on the board from; then where it stayed
+            int[] materialSince = {-1, -1};
+            int materialAt = material == null ? 0 : -1;
+            for (int side = 0; material != null && side < (bothSides ? 2 : 1); side++) {
+                materialSince[side] = material.on(board, side == 1) ? 0 : -1;
+            }
             for (int i = 0; i < plies; i++) {
                 int count = board.legalMoves(legal);
                 int at = line[i] & 0xFF;
@@ -351,22 +544,45 @@ public final class GamePattern {
                     boolean castles = board.isCastling(move);
                     boolean takes = !castles && (board.pieceAt(to) != 0 || piece == Board.PAWN && (from & 7) != (to & 7));
                     moves[i] = packed(piece, from, to, takes, Move.promo(move), !castles ? 0 : Board.isKingSide(move) ? 1 : 2);
+                    if (origins && piece != Board.PAWN && piece != Board.KING) {
+                        moves[i] |= written(move, piece, count);
+                    }
                     if (takes) {
                         moves[i] |= (board.pieceAt(to) == 0 ? Board.PAWN : board.pieceAt(to) & 7) << 23; // in passing: a pawn
+                        if (board.pieceAt(to) == 0) {
+                            moves[i] |= IN_PASSING;
+                        }
                     }
                     board.make(move);
                     if (checks && board.inCheck()) {
+                        if (board.checkers() > 1) {
+                            moves[i] |= DOUBLE_CHECK;
+                        }
                         moves[i] |= 1 << 21;
                     }
                 }
                 if (sacrificed != 0) {
                     balance[i + 1] = balance();
                 }
-                if (structure < 0 && (theme == Theme.DOUBLE_CHECK ? board.checkers() > 1
+                if (structure < 0 && (theme == Theme.DISCOVERED_CHECK
+                        ? pieceOf(moves[i]) != 0 && castleOf(moves[i]) == 0 && (board.checkerSquares() & ~(1L << toOf(moves[i]))) != 0
+                        : theme == Theme.DOUBLE_CHECK ? board.checkers() > 1
                         : theme == Theme.UNDERPROMOTION && promotionOf(moves[i]) != 0 && promotionOf(moves[i]) != Board.QUEEN)) {
                     structure = i;
-                    if (steps.isEmpty()) {
+                    if (steps.isEmpty() && materialAt >= 0) {
                         return structure;
+                    }
+                }
+                for (int side = 0; materialAt < 0 && side < (bothSides ? 2 : 1); side++) {
+                    if (!material.on(board, side == 1)) {
+                        materialSince[side] = -1;
+                    } else if (materialSince[side] < 0) {
+                        materialSince[side] = i + 1;
+                    } else if (i + 1 - materialSince[side] >= ENDGAME_LASTING) {
+                        materialAt = materialSince[side];
+                        if (steps.isEmpty() && (theme == null || structure >= 0 && !theme.mate() && sacrificed == 0)) {
+                            return theme == null ? materialAt : structure;
+                        }
                     }
                 }
                 if (lasting && structure < 0) {
@@ -379,10 +595,13 @@ public final class GamePattern {
                             structure = since[side];
                         }
                     }
-                    if (structure >= 0 && steps.isEmpty()) {
+                    if (structure >= 0 && steps.isEmpty() && materialAt >= 0) {
                         return structure;
                     }
                 }
+            }
+            if (materialAt < 0) {
+                return -1;
             }
             boolean mate = false;
             if (checks && plies > 0 && checkOf(moves[plies - 1]) == 1 && board.legalMoves(legal) == 0) {
@@ -402,7 +621,7 @@ public final class GamePattern {
                 return -1;
             }
             if (steps.isEmpty()) {
-                return theme.mate() ? plies : structure;
+                return theme == null ? materialAt : theme.mate() ? plies : structure;
             }
             for (int first = 0; first + steps.size() <= plies; first++) {
                 if (played(first, false) || bothSides && played(first, true)) {
@@ -410,6 +629,25 @@ public final class GamePattern {
                 }
             }
             return -1;
+        }
+
+        /**
+         * What a game writes of the square a piece comes from, the move being one of the legal moves on the
+         * board: nothing if no other piece of its kind can go to the same square, else the file if that
+         * tells them apart, else the rank, else both.
+         */
+        private int written(int move, int piece, int count) {
+            int from = Move.from(move), to = Move.to(move);
+            boolean other = false, onFile = false, onRank = false;
+            for (int k = 0; k < count; k++) {
+                int there = Move.from(legal[k]);
+                if (there != from && Move.to(legal[k]) == to && (board.pieceAt(there) & 7) == piece) {
+                    other = true;
+                    onFile |= (there & 7) == (from & 7);
+                    onRank |= there >> 3 == from >> 3;
+                }
+            }
+            return !other ? 0 : !onFile ? FROM_FILE : !onRank ? FROM_RANK : FROM_FILE | FROM_RANK;
         }
 
         /** Whether the game, played to its last position, ends as the theme has it. */
@@ -476,7 +714,11 @@ public final class GamePattern {
 
         private boolean played(int first, boolean mirrored) {
             for (int i = 0; i < steps.size(); i++) {
-                if (!steps.get(i).matches(moves[first + i], mirrored)) {
+                boolean any = false;
+                for (Step step : steps.get(i)) {
+                    any |= step.matches(moves[first + i], mirrored);
+                }
+                if (!any) {
                     return false;
                 }
             }

@@ -2,6 +2,30 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.8.5 – 2026-12-17
+
+- **Hledání podle materiálu na šachovnici**: *Hledat partie* má nový řádek *Materiál*. Píše se do
+  něj maska, která u figury říká, kolik jich strana má nejméně a nejvíce: `D01V12B11C11J00P05` je
+  žádná nebo jedna dáma, jedna nebo dvě věže, bělopolný a černopolný střelec, žádný jezdec
+  a nejvýš pět pěšců. Písmena jsou `D V S J P`, `B` je bělopolný střelec a `C` černopolný; velká
+  písmena jsou bílé figury a malá černé (`D1 d0v2` je dáma proti dvěma věžím). Jedna číslice je
+  přesný počet a figur, které maska nejmenuje, může být libovolně. Materiál se počítá, když
+  vydrží na šachovnici tři tahy, a se zaškrtnutým *i z druhé strany šachovnice* se najde
+  i s prohozenými barvami. Dá se spojit se zahranými tahy i s tématem. Témata zůstala, jak byla.
+- **Víc v zahraných tazích**:
+  - v hranatých závorkách je to, co může stát na jejich místě – `D[h5g4]` je dáma na h5 nebo na
+    g4, `[VD]d8`, `K[gh][12]`, a s čárkami celé tahy: `[Dh5,Jg5,O-O]`;
+  - proměna se dá napsat s pěšcem a kdekoli na řadě: `P?8=J`, `?8=[JSV]`;
+  - `ep` za braním pěšcem najde braní mimochodem: `exd6ep`, nebo `P?x??ep` pro jakékoli;
+  - `++` najde dvojšach: `Jf6++`, nebo `???++` kterýmkoli tahem;
+  - sloupec nebo řada, ze které figura jde, se najde tam, kde je partie píše: `Jbd7` už nenajde
+    tah jediného jezdce, který partie zapisuje `Jd7` – `Jd7` najde oba.
+- **Nové téma, odtažný šach**: tah, po kterém dává šach jiná figura než ta, která táhla.
+  „Podproměna“ se v tématech jmenuje „slabá proměna“.
+- Pole *Zahrané tahy* a *Materiál* mají tooltip s krátkým návodem a příklady, který zůstane,
+  dokud je nad polem myš.
+- Hledání podle zahraných tahů se po změně jazyka aplikace už nečte špatně.
+
 ## 1.8.4 – 2026-12-17
 
 - **Databáze ChessBase nad dva gigabajty**: import z databáze ChessBase, jejíž soubor s tahy

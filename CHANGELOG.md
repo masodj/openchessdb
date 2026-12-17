@@ -2,6 +2,31 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.8.5 – 2026-12-17
+
+- **Search by the material on the board**: *Search games* has a new line, *Material*. It takes a
+  mask that says, for a piece, how few and how many of them a side has: `Q01R12L11D11N00P05` is no
+  or one queen, one or two rooks, a bishop on light squares and one on dark squares, no knight and
+  up to five pawns. The letters are `Q R B N P`, `L` for a bishop on light squares and `D` for one
+  on dark squares; capital letters are White's pieces and small letters Black's (`Q1 q0r2` is a
+  queen against two rooks). One digit is an exact number, and of a piece that is not named there
+  may be any number. The material counts when it stays on the board for three moves, and with
+  *also from the other side of the board* it is found with the colours changed too. It can be
+  combined with moves played and with a theme. The themes stay as they were.
+- **More in the moves played**:
+  - square brackets hold what may stand in their place - `Q[h5g4]` is the queen to h5 or to g4,
+    `[RQ]d8`, `K[gh][12]`, and with commas whole moves: `[Qh5,Ng5,O-O]`;
+  - a promotion can be written with the pawn, anywhere on the rank: `P?8=N`, `?8=[NBR]`;
+  - `ep` after a pawn's capture finds a capture in passing: `exd6ep`, or `P?x??ep` for any;
+  - `++` finds a double check: `Nf6++`, or `???++` by any move;
+  - the file or the rank a piece comes from is found where the game writes it: `Nbd7` no longer
+    finds the move of an only knight, which a game has as `Nd7` - `Nd7` finds both.
+- **A new theme, discovered check**: a move after which a piece other than the one that moved
+  gives check.
+- The fields *Moves played* and *Material* have a tooltip with a short guide and examples, which
+  stays for as long as the mouse is over the field.
+- A search by moves played is no longer misread after the language of the application is changed.
+
 ## 1.8.4 – 2026-12-17
 
 - **ChessBase databases past two gigabytes**: an import from a ChessBase database whose file of

@@ -433,6 +433,12 @@ public final class Board {
         return Long.bitCount(attackersTo(Long.numberOfTrailingZeros(bb[KING] & own), whiteBB | blackBB) & ~own);
     }
 
+    /** The squares of the pieces that give check to the side to move, as bits: bit 0 is a1, bit 63 is h8. */
+    public long checkerSquares() {
+        long own = white ? whiteBB : blackBB;
+        return attackersTo(Long.numberOfTrailingZeros(bb[KING] & own), whiteBB | blackBB) & ~own;
+    }
+
     public boolean inCheck() {
         long own = white ? whiteBB : blackBB;
         return (attackersTo(Long.numberOfTrailingZeros(bb[KING] & own), whiteBB | blackBB) & ~own) != 0;
