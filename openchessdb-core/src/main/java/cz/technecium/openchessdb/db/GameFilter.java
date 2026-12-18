@@ -57,9 +57,11 @@ public final class GameFilter implements Cloneable {
     }
 
     /**
-     * Either player's name contains every word of the text. Words are separated by commas or spaces
-     * and may come in any order; case and diacritics are ignored. So {@code "Novak,Jan"} and
-     * {@code "jan novák"} both find {@code "Novák, Jan"}. The other name conditions work the same way.
+     * Either player's name has the words of the text. Words are separated by commas or spaces; case
+     * and diacritics are ignored. A single word is looked for anywhere in the name; of several words
+     * each begins a word of the name, in any order. So {@code "Novak,J"} and {@code "jan novák"} both
+     * find {@code "Novák, Jan"}, and neither finds {@code "Novák, Petr"}. The other name conditions
+     * work the same way.
      */
     public GameFilter player(String text) {
         GameFilter f = copy();

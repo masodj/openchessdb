@@ -15,6 +15,7 @@ import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -42,6 +43,8 @@ import javax.swing.JToggleButton;
 final class PositionEditor extends JPanel {
     private static final Color LIGHT = new Color(0xF0D9B5), DARK = new Color(0xB58863);
     private static final int ERASE = 0;
+    /** How many of the last positions are kept. */
+    private static final int RECENT = 3;
     private final String[] epFiles = {t("pos.none"), "a", "b", "c", "d", "e", "f", "g", "h"};
 
     private final PieceRenderer renderer = new PieceRenderer();
@@ -57,6 +60,21 @@ final class PositionEditor extends JPanel {
     private final JComboBox<String> enPassant = new JComboBox<>(epFiles);
     private final JTextField fenField = new JTextField(34);
     private final JLabel message = cz.technecium.openchessdb.Theme.label(" ", cz.technecium.openchessdb.Theme::warning);
+    private final JButton lastButton;
+    /** The positions taken from this dialog before, the latest first, and which of them the button shows next. */
+    private List<String> recent = List.of();
+    private int nextRecent;
+    /** The pieces moved over the edge of the board, each as file, rank and piece: where they would be on a larger board. */
+    private List<int[]> pushedOff = List.of();
+    /** How far the pieces were moved as a whole since they were last set otherwise, in files and ranks. */
+    private int shiftedFiles, shiftedRanks;
+    /**
+     * The castling boxes, the rooks of the rights and the en passant choice from before the pieces
+     * were moved as a whole, to come back with them; null if there is nothing to bring back.
+     */
+    private boolean[] rightsBefore;
+    private int[] rooksBefore;
+    private int enPassantBefore;
     /** True while the controls are being filled from a position, so that they do not react to it. */
     private boolean loading;
 
@@ -95,6 +113,20 @@ final class PositionEditor extends JPanel {
         fill.add(button(t("pos.start"), t("pos.start.tip"), () -> setPosition(Board.start())));
         fill.add(button(t("pos.clear"), t("pos.clear.tip"), this::clear));
 
+        // a position like the one before: the same from the other side, on the other wing, a file or a rank further
+        JPanel change = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        lastButton = button(t("pos.last"), t("pos.last.tip"), this::showRecent);
+        lastButton.setEnabled(false);
+        change.add(lastButton);
+        change.add(button(t("pos.swap"), t("pos.swap.tip"), this::swapColours));
+        change.add(button(t("pos.mirror"), t("pos.mirror.tip"), this::mirror));
+        JPanel shift = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        shift.add(new JLabel(t("pos.shift")));
+        shift.add(button("\u2190", t("pos.shift.tip"), () -> shift(-1, 0)));
+        shift.add(button("\u2191", t("pos.shift.tip"), () -> shift(0, 1)));
+        shift.add(button("\u2193", t("pos.shift.tip"), () -> shift(0, -1)));
+        shift.add(button("\u2192", t("pos.shift.tip"), () -> shift(1, 0)));
+
         JPanel side = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         ButtonGroup sides = new ButtonGroup();
         sides.add(whiteToMove);
@@ -118,7 +150,7 @@ final class PositionEditor extends JPanel {
 
         JPanel controls = new JPanel();
         controls.setLayout(new BoxLayout(controls, BoxLayout.Y_AXIS));
-        for (JComponent c : new JComponent[] {palette, fill, side, castling, ep}) {
+        for (JComponent c : new JComponent[] {palette, fill, change, shift, side, castling, ep}) {
             c.setAlignmentX(Component.LEFT_ALIGNMENT);
             controls.add(c);
             controls.add(Box.createVerticalStrut(10));
@@ -139,6 +171,15 @@ final class PositionEditor extends JPanel {
             b.addActionListener(e -> changed());
         }
         enPassant.addActionListener(e -> changed());
+        // rights set by hand after the pieces were moved are the ones meant: moving back does not undo them
+        for (JCheckBox c : new JCheckBox[] {whiteShort, whiteLong, blackShort, blackLong, chess960}) {
+            c.addActionListener(e -> rightsBefore = null);
+        }
+        enPassant.addActionListener(e -> {
+            if (!loading) {
+                rightsBefore = null;
+            }
+        });
         fenField.addActionListener(e -> setFen(fenField.getText()));
         setPosition(mainPosition);
     }
@@ -152,6 +193,7 @@ final class PositionEditor extends JPanel {
 
     /** Shows the given position, with its side to move, castling rights and en passant square. */
     void setPosition(Board position) {
+        set();
         loading = true;
         for (int s = 0; s < 64; s++) {
             pieces[s] = position.pieceAt(s);
@@ -181,6 +223,7 @@ final class PositionEditor extends JPanel {
     }
 
     void clear() {
+        set();
         loading = true;
         java.util.Arrays.fill(pieces, 0);
         for (JCheckBox c : new JCheckBox[] {whiteShort, whiteLong, blackShort, blackLong, chess960}) {
@@ -189,6 +232,138 @@ final class PositionEditor extends JPanel {
         enPassant.setSelectedIndex(0);
         loading = false;
         changed();
+    }
+
+    /** The same position with the colours the other way round: White's pieces are Black's, on the other side of the board. */
+    void swapColours() {
+        set();
+        int[] before = pieces.clone();
+        for (int s = 0; s < 64; s++) {
+            pieces[s ^ 56] = before[s] == 0 ? 0 : before[s] ^ Board.BLACK;
+        }
+        loading = true;
+        boolean white = whiteToMove.isSelected();
+        whiteToMove.setSelected(!white);
+        blackToMove.setSelected(white);
+        JCheckBox[] boxes = {whiteShort, whiteLong, blackShort, blackLong};
+        for (int right = 0; right < 2; right++) {
+            boolean had = boxes[right].isSelected();
+            boxes[right].setSelected(boxes[right + 2].isSelected());
+            boxes[right + 2].setSelected(had);
+            int rook = castlingRook[right];
+            castlingRook[right] = castlingRook[right + 2] < 0 ? -1 : castlingRook[right + 2] ^ 56;
+            castlingRook[right + 2] = rook < 0 ? -1 : rook ^ 56;
+        }
+        loading = false;
+        changed();
+    }
+
+    /** The position with the king's side and the queen's side exchanged: what was on the a-file is on the h-file. */
+    void mirror() {
+        set();
+        int[] before = pieces.clone();
+        for (int s = 0; s < 64; s++) {
+            pieces[s ^ 7] = before[s];
+        }
+        int ep = enPassant.getSelectedIndex();
+        moved(ep == 0 ? 0 : 9 - ep);
+    }
+
+    /**
+     * Moves all pieces by a file or a rank. A piece that would leave the board is gone: it does not
+     * come in on the other side. It is back when the pieces are moved the other way, as long as
+     * nothing else was done to the position in between.
+     */
+    void shift(int files, int ranks) {
+        List<int[]> moving = new java.util.ArrayList<>(pushedOff);
+        for (int s = 0; s < 64; s++) {
+            if (pieces[s] != 0) {
+                moving.add(new int[] {s & 7, s >> 3, pieces[s]});
+            }
+        }
+        java.util.Arrays.fill(pieces, 0);
+        List<int[]> off = new java.util.ArrayList<>();
+        for (int[] piece : moving) {
+            int file = piece[0] += files, rank = piece[1] += ranks;
+            if (file >= 0 && file < 8 && rank >= 0 && rank < 8) {
+                pieces[rank * 8 + file] = piece[2];
+            } else {
+                off.add(piece);
+            }
+        }
+        JCheckBox[] boxes = {whiteShort, whiteLong, blackShort, blackLong};
+        if (shiftedFiles == 0 && shiftedRanks == 0) {
+            rightsBefore = new boolean[4];
+            for (int right = 0; right < 4; right++) {
+                rightsBefore[right] = boxes[right].isSelected();
+            }
+            rooksBefore = castlingRook.clone();
+            enPassantBefore = enPassant.getSelectedIndex();
+        }
+        pushedOff = off;
+        shiftedFiles += files;
+        shiftedRanks += ranks;
+        if (shiftedFiles == 0 && shiftedRanks == 0 && rightsBefore != null) {
+            // where they were: kings and rooks can castle as before, the pawn can be taken as before
+            loading = true;
+            for (int right = 0; right < 4; right++) {
+                boxes[right].setSelected(rightsBefore[right]);
+            }
+            System.arraycopy(rooksBefore, 0, castlingRook, 0, 4);
+            enPassant.setSelectedIndex(enPassantBefore);
+            loading = false;
+            changed();
+            return;
+        }
+        // the pawn that could be taken moved with the rest - unless up or down, where it cannot be taken any more
+        int ep = enPassant.getSelectedIndex() == 0 || ranks != 0 ? 0 : enPassant.getSelectedIndex() + files;
+        moved(ep < 1 || ep > 8 ? 0 : ep);
+    }
+
+    /** The pieces were set otherwise than by moving all of them: those pushed over the edge do not belong to them any more. */
+    private void set() {
+        pushedOff = List.of();
+        shiftedFiles = 0;
+        shiftedRanks = 0;
+        rightsBefore = null;
+    }
+
+    /** After the pieces went elsewhere: kings and rooks no longer stand where they could castle. */
+    private void moved(int epIndex) {
+        loading = true;
+        for (JCheckBox c : new JCheckBox[] {whiteShort, whiteLong, blackShort, blackLong}) {
+            c.setSelected(false);
+        }
+        java.util.Arrays.fill(castlingRook, -1);
+        enPassant.setSelectedIndex(epIndex);
+        loading = false;
+        changed();
+    }
+
+    /** @param positions the positions the "Last position" button goes through, the latest first, as FEN */
+    void setRecent(List<String> positions) {
+        recent = List.copyOf(positions);
+        nextRecent = 0;
+        lastButton.setEnabled(!recent.isEmpty());
+    }
+
+    /** Shows the position taken from the dialog last; again, the one before it, and so on round. */
+    void showRecent() {
+        if (!recent.isEmpty()) {
+            setFen(recent.get(nextRecent));
+            nextRecent = (nextRecent + 1) % recent.size();
+        }
+    }
+
+    /** The list of the last positions once the given one was taken: it comes first, and three are kept. */
+    static List<String> remembered(List<String> before, String fen) {
+        List<String> out = new java.util.ArrayList<>(List.of(fen));
+        for (String other : before) {
+            if (!other.equals(fen) && out.size() < RECENT) {
+                out.add(other);
+            }
+        }
+        return out;
     }
 
     void selectTool(int piece) {
@@ -207,12 +382,17 @@ final class PositionEditor extends JPanel {
      */
     void click(int square, boolean otherColour) {
         int piece = tool != ERASE && otherColour ? tool ^ Board.BLACK : tool;
-        pieces[square] = piece == ERASE || pieces[square] == piece ? 0 : piece;
+        int now = piece == ERASE || pieces[square] == piece ? 0 : piece;
+        if (now != pieces[square]) {
+            set();
+        }
+        pieces[square] = now;
         changed();
     }
 
     /** A piece dragged to another square, or off the board ({@code to} = -1). */
     void drag(int from, int to) {
+        set();
         if (to >= 0) {
             pieces[to] = pieces[from];
         }

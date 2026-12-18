@@ -2,6 +2,18 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.8.6 – 2026-12-18
+
+- **Zadávání podobných pozic**: šachovnice, na které se zadává pozice – pro hledání i pro novou
+  partii z pozice – má čtyři nové pomůcky. *Poslední pozice* vrátí pozici, která se odsud vzala
+  naposledy, a dalšími kliknutími dvě před ní. *Otočit barvy* dá stejnou pozici z druhé strany,
+  *Zrcadlit křídla* prohodí královské a dámské křídlo a čtyři šipky posunou všechny kameny
+  o sloupec nebo řadu; kámen vytlačený za okraj zmizí a posunem zpět
+  se vrátí.
+- **Hledání jména s iniciálou**: z více slov napsaných ke jménu musí teď každé být začátkem
+  některého slova jména. `sobek r` najde Sobka Rostislava a už ne Sobka Martina kvůli r uvnitř
+  jména Martin. Jedno slovo se dál hledá kdekoli ve jméně.
+
 ## 1.8.5 – 2026-12-17
 
 - **Hledání podle materiálu na šachovnici**: *Hledat partie* má nový řádek *Materiál*. Píše se do

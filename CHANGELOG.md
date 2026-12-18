@@ -2,6 +2,18 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.8.6 – 2026-12-18
+
+- **Setting up similar positions**: the board on which a position is set up - for a search and
+  for a new game from a position - has four new helpers. *Last position* brings back the position
+  taken from it last, and with further clicks the two before it. *Swap colours* gives the same
+  position from the other side, *Mirror wings* exchanges the king's side and the queen's side,
+  and four arrows move all pieces by a file or a rank; a piece pushed over the edge is removed,
+  and is back when the pieces are moved the other way.
+- **Search by name with an initial**: of several words typed for a name, each now has to begin a
+  word of the name. `sobek r` finds Sobek, Rostislav and no longer Sobek, Martin for the r inside
+  Martin. A single word is still found anywhere in the name.
+
 ## 1.8.5 – 2026-12-17
 
 - **Search by the material on the board**: *Search games* has a new line, *Material*. It takes a

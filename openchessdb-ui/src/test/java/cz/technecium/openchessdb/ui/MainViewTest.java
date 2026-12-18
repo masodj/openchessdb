@@ -1288,6 +1288,80 @@ class MainViewTest {
     }
 
     @Test
+    void aPositionSetUpIsTurnedMirroredAndMovedAsAWhole() {
+        String endgame = "8/8/8/8/1k6/8/1P6/K7 w - - 0 1";
+        PositionEditor editor = new PositionEditor(cz.technecium.openchessdb.db.chess.Board.fromFen(endgame));
+        editor.swapColours();
+        assertEquals("k7/1p6/8/1K6/8/8/8/8 b - - 0 1", editor.fen(), "the same position, played by the other side");
+        editor.swapColours();
+        assertEquals(endgame, editor.fen());
+        editor.mirror();
+        assertEquals("8/8/8/8/6k1/8/6P1/7K w - - 0 1", editor.fen());
+        editor.mirror();
+        editor.shift(1, 0);
+        assertEquals("8/8/8/8/2k5/8/2P5/1K6 w - - 0 1", editor.fen());
+        editor.shift(0, 1);
+        assertEquals("8/8/8/2k5/8/2P5/1K6/8 w - - 0 1", editor.fen());
+        editor.shift(-1, -1);
+        assertEquals(endgame, editor.fen());
+        // over the edge a piece is gone and does not come in on the other side; the position says what it lacks
+        editor.shift(-1, 0);
+        assertEquals("8/8/8/8/k7/8/P7/8 w - - 0 1", editor.fen());
+        assertNotNull(editor.problem());
+        // moved back the other way, the piece is where it was - from however far, and in every direction
+        editor.shift(-1, 0);
+        editor.shift(0, -1);
+        assertEquals("8/8/8/8/8/8/8/8 w - - 0 1", editor.fen(), "all of them over the edge");
+        editor.shift(0, 1);
+        editor.shift(1, 0);
+        editor.shift(1, 0);
+        assertEquals(endgame, editor.fen());
+        // but not into a position that was changed since: a piece taken off is not one pushed off
+        editor.shift(-1, 0);
+        editor.drag(8, -1); // the pawn on a2 is taken off: the king pushed over the edge stays away
+        editor.shift(1, 0);
+        assertEquals("8/8/8/8/1k6/8/8/8 w - - 0 1", editor.fen());
+
+        // what does not touch the pieces forgets nothing; and with the pieces their rights are back
+        editor.setFen("r3k2r/8/8/3pP3/8/8/8/R3K2R w KQq d6 0 1");
+        editor.shift(-1, 0);
+        assertEquals("3k2r1/8/8/2pP4/8/8/8/3K2R1 w - c6 0 1", editor.fen());
+        editor.selectTool(0);
+        editor.click(63); // the eraser on an empty square
+        editor.shift(0, 1);
+        editor.shift(0, -1);
+        editor.shift(1, 0);
+        assertEquals("r3k2r/8/8/3pP3/8/8/8/R3K2R w KQq d6 0 1", editor.fen());
+
+        // castling rights go to the other side with the colours, and are gone once the kings stand elsewhere
+        editor.setFen("r3k2r/8/8/3pP3/8/8/8/4K2R w Kq d6 0 1");
+        editor.swapColours();
+        assertEquals("4k2r/8/8/8/3Pp3/8/8/R3K2R b Qk d3 0 1", editor.fen());
+        editor.mirror();
+        assertEquals("r2k4/8/8/8/3pP3/8/8/R2K3R b - e3 0 1", editor.fen(), "the pawn to take in passing is on the mirrored file");
+        editor.shift(1, 0);
+        assertEquals("1r2k3/8/8/8/4pP2/8/8/1R2K3 b - f3 0 1", editor.fen());
+        editor.shift(0, 1);
+        assertTrue(editor.fen().endsWith(" b - - 0 1"), editor.fen());
+
+        // the last positions taken from the dialog come back one after the other, round and round
+        java.util.List<String> recent = java.util.List.of();
+        for (String fen : new String[] {"1", "2", "3", "2", "4"}) {
+            recent = PositionEditor.remembered(recent, fen);
+        }
+        assertEquals(java.util.List.of("4", "2", "3"), recent, "three of them, none twice, the latest first");
+        editor.showRecent();
+        assertTrue(editor.fen().endsWith(" b - - 0 1"), "nothing to show yet");
+        editor.setRecent(java.util.List.of(endgame, "8/8/8/8/8/k7/8/K6R w - - 0 1"));
+        editor.showRecent();
+        assertEquals(endgame, editor.fen());
+        editor.showRecent();
+        assertEquals("8/8/8/8/8/k7/8/K6R w - - 0 1", editor.fen());
+        editor.showRecent();
+        assertEquals(endgame, editor.fen());
+    }
+
+    @Test
     void listFollowsThePositionOnTheBoard() throws Exception {
         view.closeDatabase();
         try (ChessDatabase db = ChessDatabase.open(dir)) {

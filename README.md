@@ -199,7 +199,9 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
    (*Open in the current tab* in the right-click menu puts it in place of the game in front). Replay it with the arrow keys
    or with the mouse wheel over the board.
 3. **Search**: type a name into *Player*, press *Filter…* for a search by all game data, or
-   *Position…* to search for the position on the board or one you set up. Tick *Follow the board*
+   *Position…* to search for the position on the board or one you set up. For a row of similar positions the
+   set-up has *Last position* (the last three you took from it, in turn), *Swap colours*, *Mirror wings* and
+   arrows that move all pieces by a file or a rank. Tick *Follow the board*
    and the list keeps to the position on the board while you make or replay moves.
 4. **Opening tree**: the *Opening tree* tab beside the notation lists the moves masters played in
    the position on the board. Double-click a move to play it, or a game to open it. Selected games go onto the
