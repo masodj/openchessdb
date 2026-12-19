@@ -35,7 +35,8 @@ import java.util.Set;
 public final class CbvArchive {
     private static final Charset NAMES = Charset.forName("windows-1252");
     /** The files of a database that the import reads; pictures, texts and search aids stay in the archive. */
-    private static final Set<String> NEEDED = Set.of("cbh", "cbg", "cba", "cbp", "cbt", "cbc", "cbj");
+    private static final Set<String> NEEDED = Set.of("cbh", "cbg", "cba", "cbp", "cbt", "cbc", "cbj",
+            "2cbh", "2cbg", "2cba", "2lid");
 
     /**
      * A file in the archive.
@@ -92,19 +93,18 @@ public final class CbvArchive {
 
     /**
      * Unpacks the files of the database that the import reads into a directory, each under the
-     * name it has in the archive, and returns the header file ({@code .cbh}) among them.
+     * name it has in the archive, and returns the header file among them: {@code .cbh}, or
+     * {@code .2cbh} of a database in the newer format.
      *
-     * @throws IOException if the archive cannot be read or holds no database in the classic format
+     * @throws IOException if the archive cannot be read or holds no database
      */
     public static Path unpackDatabase(Path cbv, Path directory) throws IOException {
-        Path header = null;
+        Path header = null, modernHeader = null;
         try (FileChannel archive = FileChannel.open(cbv, StandardOpenOption.READ)) {
-            boolean modern = false;
             for (Member m : members(archive)) {
                 String name = m.name();
                 int dot = name.lastIndexOf('.');
                 String extension = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
-                modern |= extension.equals("2cbh");
                 // a file in a folder of the archive is a picture or a text; and no name may lead out of the directory
                 if (!NEEDED.contains(extension) || name.contains("\\") || name.contains("/") || name.contains("..")
                         || name.indexOf(':') >= 0) {
@@ -117,10 +117,14 @@ public final class CbvArchive {
                 if (extension.equals("cbh") && header == null) {
                     header = file;
                 }
+                if (extension.equals("2cbh") && modernHeader == null) {
+                    modernHeader = file;
+                }
             }
+            // an archive that holds the database in both formats is read in the classic one
+            header = header != null ? header : modernHeader;
             if (header == null) {
-                throw new IOException(modern ? "The archive holds a database in the newer format of ChessBase (.2cbh), which is not read"
-                        : "The archive holds no ChessBase database (.cbh)");
+                throw new IOException("The archive holds no ChessBase database (.cbh or .2cbh)");
             }
         }
         return header;

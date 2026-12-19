@@ -28,8 +28,11 @@ import java.util.stream.Stream;
  * the names of players, tournaments and annotators; {@code .cbj} the offsets into {@code .cbg} and
  * {@code .cba} that do not fit the header: past two gigabytes of those files the header says 0.
  *
+ * <p>A database in the newer format, the files around a {@code .2cbh} file, is opened the same way
+ * and read by {@link Cb2Database}.
+ *
  * <p>What is read: the game data, all moves with their variations, text comments and move symbols.
- * What is not: the newer {@code .2cbh} format, coloured arrows and squares, clock times and engine
+ * What is not: coloured arrows and squares, clock times and engine
  * evaluations, training questions, sounds and pictures, and the texts between the games. A packed
  * database ({@code .cbv}) is unpacked by {@link CbvArchive}.
  *
@@ -96,6 +99,23 @@ public final class CbhDatabase implements Closeable {
     private final int wideRecord;
     private final Names players, tournaments, annotators;
     private final Charset codePage;
+    /** The reader of the newer format, if the database is in it: then it does the reading and the fields above are unused. */
+    private final Cb2Database modern;
+
+    private CbhDatabase(Path path, Cb2Database modern) {
+        this.path = path;
+        this.modern = modern;
+        this.headers = null;
+        this.moves = null;
+        this.annotations = null;
+        this.wide = null;
+        this.wideRecord = 0;
+        this.players = null;
+        this.tournaments = null;
+        this.annotators = null;
+        this.codePage = null;
+        this.records = modern.records();
+    }
 
     private CbhDatabase(Path path, FileChannel headers, FileChannel moves, FileChannel annotations, FileChannel wide,
             int wideRecord, Names players, Names tournaments, Names annotators, Charset codePage) throws IOException {
@@ -109,12 +129,14 @@ public final class CbhDatabase implements Closeable {
         this.tournaments = tournaments;
         this.annotators = annotators;
         this.codePage = codePage;
+        this.modern = null;
         this.records = (int) Math.min(Integer.MAX_VALUE, Math.max(0, headers.size() / RECORD - 1));
     }
 
     /** Whether the file looks like the header file of a ChessBase database. */
     public static boolean isCbh(Path file) {
-        return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".cbh");
+        // also the newer format, whose header file is .2cbh
+        return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith("cbh");
     }
 
     /**
@@ -136,6 +158,9 @@ public final class CbhDatabase implements Closeable {
     public static CbhDatabase open(Path cbh, Charset codePage) throws IOException {
         if (!Files.isRegularFile(cbh)) {
             throw new IOException("No such file: " + cbh);
+        }
+        if (Cb2Database.is2cbh(cbh)) {
+            return new CbhDatabase(cbh, Cb2Database.open(cbh, codePage));
         }
         Path cbg = sibling(cbh, "cbg");
         if (cbg == null) {
@@ -194,6 +219,10 @@ public final class CbhDatabase implements Closeable {
 
     @Override
     public void close() throws IOException {
+        if (modern != null) {
+            modern.close();
+            return;
+        }
         headers.close();
         moves.close();
         if (annotations != null) {
@@ -213,7 +242,7 @@ public final class CbhDatabase implements Closeable {
         return records;
     }
 
-    private static ByteBuffer read(FileChannel channel, long at, int length) throws IOException {
+    static ByteBuffer read(FileChannel channel, long at, int length) throws IOException {
         if (at < 0 || at + length > channel.size()) {
             return null;
         }
@@ -248,6 +277,9 @@ public final class CbhDatabase implements Closeable {
      * @param id the number of the record, from 1
      */
     public String describe(int id) throws IOException {
+        if (modern != null) {
+            return modern.describe(id);
+        }
         StringBuilder out = new StringBuilder();
         out.append("records: ").append(records).append(", record asked for: ").append(id).append('\n');
         out.append(".cbh ").append(headers.size()).append(" bytes, .cbg ").append(moves.size()).append(" bytes, .cba ")
@@ -284,7 +316,7 @@ public final class CbhDatabase implements Closeable {
         return out.toString();
     }
 
-    private static String hex(ByteBuffer bytes, int length) {
+    static String hex(ByteBuffer bytes, int length) {
         if (bytes == null) {
             return "outside the file";
         }
@@ -299,6 +331,13 @@ public final class CbhDatabase implements Closeable {
     private static final int DIAGNOSES_AT_MOST = 3;
 
     private String pgn(int id, Progress progress) throws IOException, CbhException {
+        if (modern != null) {
+            String pgn = modern.pgn(id);
+            if (pgn == null && progress != null) {
+                progress.texts++;
+            }
+            return pgn;
+        }
         ByteBuffer h = id < 1 || id > records ? null : read(headers, (long) id * RECORD, RECORD);
         if (h == null) {
             throw new CbhException("no record " + id);
@@ -378,6 +417,12 @@ public final class CbhDatabase implements Closeable {
         if (!annotator.isEmpty()) {
             tag(out, "Annotator", annotator);
         }
+        movetext(out, tree, result);
+        return out.toString();
+    }
+
+    /** Writes what follows the game data: the tags of a start position, the moves with their comments, the result. */
+    static void movetext(StringBuilder out, CbhMoves.Tree tree, String result) {
         if (tree.fen != null) {
             if (tree.chess960) {
                 tag(out, "Variant", "Chess960");
@@ -395,7 +440,6 @@ public final class CbhDatabase implements Closeable {
             line(out, first.get(0), first.subList(1, first.size()), start);
         }
         out.append(result).append("\n\n");
-        return out.toString();
     }
 
     private static int u24(ByteBuffer b, int at) {
@@ -422,14 +466,14 @@ public final class CbhDatabase implements Closeable {
         return name[0].isEmpty() ? "?" : name[1].isEmpty() ? name[0] : name[0] + ", " + name[1];
     }
 
-    private static String date(int packed) {
+    static String date(int packed) {
         int day = packed & 31, month = packed >> 5 & 15, year = packed >> 9 & 0xfff;
         return (year == 0 ? "????" : String.format(Locale.ROOT, "%04d", year)) + "."
                 + (month == 0 || month > 12 ? "??" : String.format(Locale.ROOT, "%02d", month)) + "."
                 + (day == 0 ? "??" : String.format(Locale.ROOT, "%02d", day));
     }
 
-    private static void tag(StringBuilder out, String name, String value) {
+    static void tag(StringBuilder out, String name, String value) {
         out.append('[').append(name).append(" \"");
         for (int i = 0; i < value.length(); i++) {
             char c = value.charAt(i);

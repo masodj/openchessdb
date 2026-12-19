@@ -2,6 +2,16 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.9.0 – 2026-12-19
+
+- **ChessBase databases in the newer format** (`.2cbh`, ChessBase 17 and later) are imported:
+  choose the `.2cbh` file - its `.2cbg`, `.2cba` and `.2lid` files are beside it - or a `.cbv`
+  archive that holds such a database. The games come over with their data, variations, text
+  comments and move symbols, with start positions and Chess960. When games cannot be read, the
+  report of the import says what the files hold about the first of them, as for the classic
+  format. A source of games on the web can be such a database too: the address of its `.2cbh`
+  file, or a zip that holds it.
+
 ## 1.8.6 – 2026-12-18
 
 - **Setting up similar positions**: the board on which a position is set up - for a search and

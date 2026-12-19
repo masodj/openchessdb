@@ -72,14 +72,12 @@ Darwin)
             "${JAVA_BIN}jpackage" --type dmg "${COMMON[@]}" "${MAC[@]}" &
             JPACKAGE=$!
             # the watch holds no output of the build open, or the step would wait for its sleep to end
-            (sleep 180; kill "$JPACKAGE") >/dev/null 2>&1 &
+            (sleep 180; pkill -P "$JPACKAGE"; kill "$JPACKAGE") >/dev/null 2>&1 &
             WATCH=$!
             if wait "$JPACKAGE"; then DONE=1; else DONE=; fi
             kill "$WATCH" 2>/dev/null || true
             [ -n "$DONE" ] && break
             echo "the disk image was not made: it failed, or was stopped after three minutes" >&2
-            # what the stopped attempt left behind is in the way of the next one
-            pkill -f "hdiutil|osascript" 2>/dev/null || true
             [ "$attempt" = 3 ] && { echo "the disk image could not be made" >&2; exit 1; }
         done
         mv "$OUT/OpenChessDB-$MAC_VERSION.dmg" "$OUT/OpenChessDB-$VERSION-macos-$ARCH.dmg"

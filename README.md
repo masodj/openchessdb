@@ -38,9 +38,10 @@ Website: **[openchessdb.com](https://openchessdb.com/)**
   (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
 - **PGN in and out.** Import PGN files of any size; export a whole database, a search result or
   just the selected games.
-- **ChessBase databases.** *Import* also reads a database in ChessBase's classic format: choose
-  its `.cbh` file, or the `.cbv` archive it was packed into, and the games come over with their
-  variations, comments and move symbols.
+- **ChessBase databases.** *Import* also reads a ChessBase database, in the classic format and in
+  the newer one of ChessBase 17 and later: choose its `.cbh` or `.2cbh` file, or the `.cbv`
+  archive it was packed into, and the games come over with their variations, comments and move
+  symbols.
 - **Your games from Lichess and Chess.com.** Name a player and OpenChessDB downloads their games
   into a database of its own; later downloads fetch only what is new. Copy the games you want to
   keep into your own database.
@@ -302,9 +303,10 @@ docs/        the website (GitHub Pages) and the images for this page
 - A database with null moves in it is not for versions before 1.8.0: they call such a game
   damaged and cannot build the index of positions of such a database.
 - Position search covers the main line of a game, not its variations.
-- Of ChessBase databases, the classic format is read, and only read: a `.cbh` file with its
-  `.cbg`, `.cba`, `.cbp`, `.cbt` files beside it, or all of them packed in a `.cbv` archive. Not
-  read: the newer `.2cbh` format, archives protected by a password (`.cbz`), coloured arrows and
+- ChessBase databases are read, and only read: in the classic format a `.cbh` file with its
+  `.cbg`, `.cba`, `.cbp`, `.cbt` files beside it, in the newer format a `.2cbh` file with its
+  `.2cbg`, `.2cba`, `.2lid` files, or all of them packed in a `.cbv` archive. Not
+  read: archives protected by a password (`.cbz`), coloured arrows and
   squares, clock times and engine evaluations, training questions, pictures and sounds, and the
   texts between the games. Names and comments
   that are not UTF-8 are read in the code page chosen as *Encoding* in the import dialog

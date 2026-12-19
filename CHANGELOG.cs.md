@@ -2,6 +2,16 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.9.0 – 2026-12-19
+
+- **Databáze ChessBase v novějším formátu** (`.2cbh`, ChessBase 17 a novější) se importují:
+  vyberte soubor `.2cbh` – soubory `.2cbg`, `.2cba` a `.2lid` leží vedle něj – nebo archiv
+  `.cbv`, který takovou databázi obsahuje. Partie se převezmou s údaji, variantami, textovými
+  komentáři a symboly tahů, s výchozími pozicemi i Chess960. Když některé partie nejdou přečíst,
+  zpráva o importu řekne, co o prvních z nich říkají soubory, stejně jako u klasického formátu.
+  Taková databáze může být i zdrojem partií z webu: adresa jejího souboru `.2cbh` nebo ZIP,
+  který ji obsahuje.
+
 ## 1.8.6 – 2026-12-18
 
 - **Zadávání podobných pozic**: šachovnice, na které se zadává pozice – pro hledání i pro novou

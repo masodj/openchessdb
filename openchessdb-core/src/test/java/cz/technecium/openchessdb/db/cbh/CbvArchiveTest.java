@@ -211,7 +211,7 @@ class CbvArchiveTest {
         Path cut = Files.write(tmp.resolve("cut.cbv"), new byte[] {8, 0, 5, 0, (byte) 173, 0, 3, 0, 1, 2, 3});
         assertThrows(IOException.class, () -> CbvArchive.unpackDatabase(cut, tmp));
         Path modern = archive(tmp.resolve("modern.cbv"), List.of("New.2cbh"), List.of(block(0, new byte[] {1})), List.of(1));
-        assertTrue(assertThrows(IOException.class, () -> CbvArchive.unpackDatabase(modern, tmp)).getMessage().contains(".2cbh"));
+        assertEquals("New.2cbh", CbvArchive.unpackDatabase(modern, tmp).getFileName().toString(), "a database in the newer format");
         Path empty = archive(tmp.resolve("empty.cbv"), List.of("readme.txt"), List.of(block(0, new byte[] {1})), List.of(1));
         assertTrue(assertThrows(IOException.class, () -> CbvArchive.unpackDatabase(empty, tmp)).getMessage().contains(".cbh"));
     }

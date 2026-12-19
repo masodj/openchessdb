@@ -433,13 +433,15 @@ public final class SourceDownload {
     /** So many bytes may a file at an address have, and so many more what is unpacked from it. */
     static long fileAtMost = 2L << 30;
     private static final Set<String> CHESSBASE = Set.of("cbh", "cbg", "cba", "cbp", "cbt", "cbc", "cbj");
+    /** The files of a ChessBase database in the newer format, by their endings. */
+    private static final Set<String> CHESSBASE_2 = Set.of("2cbh", "2cbg", "2cba", "2lid");
     private long room;
 
     /**
      * The file at the address, read again only if the server says it changed: PGN, a ChessBase
-     * archive (.cbv), a ChessBase database given by its .cbh file - the other files of it are taken
-     * from beside it - or a zip with any of these. What the file is shows in its first bytes; only
-     * a .cbh file is known by its name. A game that is in the database already is recognised by its
+     * archive (.cbv), a ChessBase database given by its .cbh or .2cbh file - the other files of it are
+     * taken from beside it - or a zip with any of these. What the file is shows in its first bytes; only
+     * the header file of a database is known by its name. A game that is in the database already is recognised by its
      * players, date and moves, so a file that grows adds only what is new.
      */
     private void address() throws IOException {
@@ -451,8 +453,9 @@ public final class SourceDownload {
         Path dir = Files.createTempDirectory("openchessdb-source");
         try {
             String path = String.valueOf(URI.create(source.user()).getRawPath());
-            boolean cbh = path.toLowerCase(Locale.ROOT).endsWith(".cbh");
-            Path file = dir.resolve(cbh ? "database.cbh" : "download");
+            boolean modern = path.toLowerCase(Locale.ROOT).endsWith(".2cbh");
+            boolean cbh = modern || path.toLowerCase(Locale.ROOT).endsWith(".cbh");
+            Path file = dir.resolve(modern ? "database.2cbh" : cbh ? "database.cbh" : "download");
             try (InputStream in = response.body()) {
                 save(in, file);
             }
@@ -467,7 +470,7 @@ public final class SourceDownload {
             if (head.length == 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4) {
                 zip(file, dir);
             } else if (cbh) {
-                beside(path, dir);
+                beside(path, dir, modern);
                 chessBase(file);
             } else if (head.length >= 2 && head[0] == 8 && head[1] == 0) {
                 archive(file, dir);
@@ -509,16 +512,18 @@ public final class SourceDownload {
         }
     }
 
-    /** The other files of a ChessBase database whose .cbh file is at the address: the same name with another ending. */
-    private void beside(String path, Path dir) throws IOException {
+    /** The other files of a ChessBase database whose header file is at the address: the same name with another ending. */
+    private void beside(String path, Path dir, boolean modern) throws IOException {
         String address = source.user();
-        int at = address.indexOf(path) + path.length() - 3; // where "cbh" is
-        boolean capitals = Character.isUpperCase(address.charAt(at));
-        for (String ending : CHESSBASE) {
-            if (ending.equals("cbh") || cancelled) {
+        String header = modern ? "2cbh" : "cbh", moves = modern ? "2cbg" : "cbg";
+        int at = address.indexOf(path) + path.length() - header.length(); // where the ending is
+        boolean capitals = Character.isUpperCase(address.charAt(address.indexOf(path) + path.length() - 1));
+        for (String ending : modern ? CHESSBASE_2 : CHESSBASE) {
+            if (ending.equals(header) || cancelled) {
                 continue;
             }
-            String url = address.substring(0, at) + (capitals ? ending.toUpperCase(Locale.ROOT) : ending) + address.substring(at + 3);
+            String url = address.substring(0, at) + (capitals ? ending.toUpperCase(Locale.ROOT) : ending)
+                    + address.substring(at + header.length());
             boolean there;
             try {
                 HttpResponse<InputStream> response = request(url, "*/*", null);
@@ -532,13 +537,13 @@ public final class SourceDownload {
             } catch (UnknownPlayerException e) {
                 there = false;
             } catch (StatusException e) {
-                if (ending.equals("cbg")) {
+                if (ending.equals(moves)) {
                     throw e;
                 }
                 there = false; // some servers refuse what they do not have instead of saying it is not there
             }
-            if (!there && ending.equals("cbg")) {
-                throw new IOException(source + ": the file with the moves (.cbg) is not beside the .cbh file");
+            if (!there && ending.equals(moves)) {
+                throw new IOException(source + ": the file with the moves (." + moves + ") is not beside the ." + header + " file");
             }
             // a database need not have the others
         }
@@ -556,7 +561,7 @@ public final class SourceDownload {
                 int dot = name.lastIndexOf('.');
                 String ending = dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
                 if (cancelled || entry.isDirectory() || dot < 1 || name.indexOf(':') >= 0
-                        || !(CHESSBASE.contains(ending) || ending.equals("pgn") || ending.equals("cbv"))) {
+                        || !(CHESSBASE.contains(ending) || CHESSBASE_2.contains(ending) || ending.equals("pgn") || ending.equals("cbv"))) {
                     continue;
                 }
                 Path into = folders.get(folder);
@@ -568,7 +573,7 @@ public final class SourceDownload {
                 try (InputStream in = zip.getInputStream(entry)) {
                     save(in, unpacked);
                 }
-                if (ending.equals("pgn") || ending.equals("cbv") || ending.equals("cbh")) {
+                if (ending.equals("pgn") || ending.equals("cbv") || ending.equals("cbh") || ending.equals("2cbh")) {
                     found.add(unpacked);
                 }
             }

@@ -4536,7 +4536,7 @@ public final class MainView extends JPanel {
         @Override
         public boolean accept(File f) {
             String name = f.getName().toLowerCase(java.util.Locale.ROOT);
-            return f.isDirectory() || name.endsWith(".pgn") || name.endsWith(".cbh") || name.endsWith(".cbv");
+            return f.isDirectory() || name.endsWith(".pgn") || name.endsWith(".cbh") || name.endsWith(".2cbh") || name.endsWith(".cbv");
         }
 
         @Override

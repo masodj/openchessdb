@@ -58,6 +58,15 @@ alone (`docs/format-spec-uncbv.md`, a statement of the format's facts that names
 [uncbv](https://github.com/antoyo/uncbv) as where they were learnt); no code of uncbv was read or
 used.
 
+The reader of the newer format (`.2cbh`, in `Cb2Database.java` and `Cb2Moves.java`) is no port of
+anyone's code. From cbvault's description of that format (`docs/format-spec-2cbh.md`) it has the
+facts stated there: the length of a header record, the 26 bytes a record of moves or annotations
+begins with, that moves are words of 16 bits, and the values of the marks among them. Everything
+else - the numbering of the moves, start positions and Chess960, the header fields, the file of
+names, the items of annotations - was worked out for OpenChessDB by comparing a database that
+exists in both formats (cbvault's public test corpus of games from Lichess, CC0) with what the
+reader of the classic format gives for it, and was then checked on a larger database.
+
 What was worked from, exactly:
 
 | Project | Revision | License of that revision |
