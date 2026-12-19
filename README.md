@@ -14,6 +14,9 @@ engines kibitz along.
 Website: **[openchessdb.com](https://openchessdb.com/)**
 ([česky](https://openchessdb.cz/))
 
+If OpenChessDB is useful to you, you can support its development on
+[Ko-fi](https://ko-fi.com/masodj).
+
 > OpenChessDB was called *Tabiya* up to version 1.0.5. The name changed because another chess
 > program already carries it; the database format and the `.tby` extension stayed as they were,
 > so existing databases open as before.
