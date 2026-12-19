@@ -22,10 +22,16 @@ WANT=${1:-app}
 JAVA_BIN=${JAVA_HOME:+$JAVA_HOME/bin/}
 command -v "${JAVA_BIN}jpackage" >/dev/null || { echo "jpackage not found: install a JDK 25 and put it on the PATH or set JAVA_HOME" >&2; exit 1; }
 
+# Says what is being done and when: the steps below are silent, and a build that stands still
+# on a build machine has to show where.
+stage() { echo "== $(date +%H:%M:%S) $*"; }
+
 if [ -z "${SKIP_BUILD:-}" ]; then
+    stage "Maven: build and tests"
     # shellcheck disable=SC2086
     mvn -q ${MVN_ARGS:-} package
 fi
+stage "Files of the package"
 
 JAR=$(ls "$ROOT"/openchessdb-ui/target/openchessdb-ui-*.jar | head -n 1)
 VERSION=$(basename "$JAR" .jar); VERSION=${VERSION#openchessdb-ui-}; VERSION=${VERSION%-SNAPSHOT}
@@ -53,10 +59,29 @@ Darwin)
     MAC_VERSION=$VERSION; [ "${VERSION%%.*}" = 0 ] && MAC_VERSION=1.${VERSION#*.}
     MAC=(--add-modules "$MODULES" --app-version "$MAC_VERSION" --icon "$WORK/icons/openchessdb.icns" --mac-package-identifier cz.technecium.openchessdb
         --mac-package-name OpenChessDB)
+    stage "jpackage: the application"
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${MAC[@]}"
+    stage "zip of the application"
     (cd "$OUT" && ditto -c -k --keepParent OpenChessDB.app "OpenChessDB-$VERSION-macos-$ARCH.zip")
     if [ "$WANT" = installer ]; then
-        "${JAVA_BIN}jpackage" --type dmg "${COMMON[@]}" "${MAC[@]}"
+        # Making the disk image asks the Finder to lay its window out, which now and then never
+        # answers on a machine nobody is logged in to: it gets three minutes, three times.
+        for attempt in 1 2 3; do
+            stage "jpackage: the disk image, attempt $attempt"
+            rm -f "$OUT"/*.dmg
+            "${JAVA_BIN}jpackage" --type dmg "${COMMON[@]}" "${MAC[@]}" &
+            JPACKAGE=$!
+            # the watch holds no output of the build open, or the step would wait for its sleep to end
+            (sleep 180; kill "$JPACKAGE") >/dev/null 2>&1 &
+            WATCH=$!
+            if wait "$JPACKAGE"; then DONE=1; else DONE=; fi
+            kill "$WATCH" 2>/dev/null || true
+            [ -n "$DONE" ] && break
+            echo "the disk image was not made: it failed, or was stopped after three minutes" >&2
+            # what the stopped attempt left behind is in the way of the next one
+            pkill -f "hdiutil|osascript" 2>/dev/null || true
+            [ "$attempt" = 3 ] && { echo "the disk image could not be made" >&2; exit 1; }
+        done
         mv "$OUT/OpenChessDB-$MAC_VERSION.dmg" "$OUT/OpenChessDB-$VERSION-macos-$ARCH.dmg"
     fi
     ;;
