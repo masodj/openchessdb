@@ -165,6 +165,7 @@ class UciEngineTest {
         String java = ProcessHandle.current().info().command().orElse("java");
         IOException e = assertThrows(IOException.class, () -> UciEngine.start(List.of(java, "-version"), r));
         assertTrue(e.getMessage().contains("UCI"), e.getMessage());
+        assertTrue(e.getMessage().toLowerCase().contains("version"), "what the program wrote instead: " + e.getMessage());
     }
 
     @Test

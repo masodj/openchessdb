@@ -60,6 +60,8 @@ public final class UciEngine implements AutoCloseable {
     private volatile boolean closing;
     private volatile boolean uciOk;
     private volatile boolean knowsChess960;
+    /** The first lines the program wrote before it said it is an engine: what a program that is none says for itself. */
+    private final StringBuffer greeting = new StringBuffer();
     /** A line of play was found: what the engine says from then on is about its search, and is not passed on. */
     private volatile boolean found;
 
@@ -121,10 +123,11 @@ public final class UciEngine implements AutoCloseable {
             try {
                 engine.send("uci");
             } catch (IOException e) {
-                throw new IOException(t("engine.notUci"), e); // it quit at once
+                engine.ready.await(2, TimeUnit.SECONDS); // it quit at once: what it said on the way is still being read
+                throw new IOException(engine.notUci(), e);
             }
             if (!engine.ready.await(HANDSHAKE_SECONDS, TimeUnit.SECONDS) || !engine.uciOk) {
-                throw new IOException(t("engine.notUci"));
+                throw new IOException(engine.notUci());
             }
             // Harmless for an engine that does not know these options.
             engine.send("setoption name Threads value " + Math.max(1, threads));
@@ -218,7 +221,15 @@ public final class UciEngine implements AutoCloseable {
         }
     }
 
+    /** That the program is no engine, with what it wrote instead. */
+    private String notUci() {
+        return greeting.length() == 0 ? t("engine.notUci") : t("engine.notUci") + ": " + greeting;
+    }
+
     private void handle(String line) {
+        if (!uciOk && !line.isEmpty() && greeting.length() < 600) {
+            greeting.append(greeting.length() == 0 ? "" : " | ").append(line, 0, Math.min(line.length(), 300));
+        }
         if (line.startsWith("id name ")) {
             name = line.substring(8).trim();
         } else if (line.startsWith("option name UCI_Chess960")) {
