@@ -36,15 +36,39 @@ import java.util.regex.Pattern;
  * </ul>
  * Move numbers and dots are left out, so a line copied from a game can be searched for as it is.
  *
- * <p><b>Material</b> is a mask: for a kind of piece, how few and how many of them a side has -
- * {@code Q01R12L11D11N00P05} is no or one queen, one or two rooks, a bishop on light squares and one
- * on dark squares, no knight and up to five pawns. The letters are {@code Q}, {@code R}, {@code B},
- * {@code N} and {@code P}, with {@code L} for the bishops on light squares and {@code D} for those on
- * dark squares; capital letters are White's pieces and small letters Black's: {@code Q11P11q11p00}.
- * One digit is a number of pieces that has to be met: {@code R1} is {@code R11}. Of a piece the mask
- * does not name there may be any number. The material counts when it stays on the board for
- * {@value #ENDGAME_LASTING} plies on end; looked for from the other side of the board, the colours of
- * the pieces change, and those of the bishops' squares with them.
+ * <p><b>Material and pattern</b> is a mask of conditions, with spaces between them, that a position
+ * has to meet all at once. The letters of the pieces are {@code Q}, {@code R}, {@code B}, {@code N}
+ * and {@code P}, {@code L} for the bishops on light squares and {@code D} for those on dark squares,
+ * {@code M} for a minor piece - a bishop or a knight -, {@code K} for the king and {@code A} for any
+ * piece; capital letters are White's pieces and small letters Black's.
+ * <ul>
+ * <li>A number of pieces: the letter, then how few and how many of them the side has -
+ *     {@code Q01R12L11D11N00P05} is no or one queen, one or two rooks, a bishop on light squares and one
+ *     on dark squares, no knight and up to five pawns. One digit is a number that has to be met:
+ *     {@code R1} is {@code R11}. Of a piece the mask does not name there may be any number.
+ * <li>A difference: with {@code +} the numbers say how many more of the pieces the side has than the
+ *     other - {@code R+1 m+1} is White a rook up and Black a minor piece up, the exchange, whatever else
+ *     is on the board; {@code P+0} is as many pawns as the other side has.
+ * <li>A zone: after a colon, the squares the pieces are counted on - squares ({@code e7}), rectangles
+ *     ({@code c-f2-3}, {@code a-h7} for a rank, {@code f2-7} for a part of a file) and lines from a
+ *     square to a square ({@code a2-c4}), with commas between them: {@code R2:a-h7} is two rooks on
+ *     the seventh rank, {@code p3:f2-7} three black pawns on the f-file, {@code P0:c2-7,e2-7} no
+ *     white pawn on the files beside the d-file. A piece may be named again with another zone.
+ * <li>{@code O} says that each side has one bishop and the two are on squares of different colours.
+ * <li>Pieces on squares: the letter and the square - {@code Kd3 Pe2 kf2 pe3}; {@code _e4} is a square
+ *     with nothing on it. In braces, with {@code H}, {@code V} or both after them, the pieces may stand
+ *     shifted as a whole along the ranks, along the files or both, as far as they stay on the board:
+ *     {@code {Kd3 Pe2 kf2 pe3}HV}. Of several such patterns each has to be found, each wherever it is.
+ * <li>Numbers with zones may stand in braces too, and their zones are shifted with the pattern:
+ *     {@code {P3:a2-7}H} is three white pawns on any file. What asks for pieces - a piece on a square,
+ *     a zone with at least one piece or with more than the other side - stays on the board; a zone that
+ *     may be empty goes along and is cut at the edge, so {@code {P1:d2-7 P0:c2-7,e2-7}H} is an isolated
+ *     pawn on any file, the a-file included.
+ * </ul>
+ * A mask with pieces on squares counts the moment the position is on the board; any other when it
+ * stays for {@value #ENDGAME_LASTING} plies on end. Looked for from the other side of the board, the
+ * colours of the pieces change, the first rank is the eighth, and the colours of the bishops' squares
+ * change with them.
  */
 public final class GamePattern {
     /** Something about the positions of a game that is found without being described move by move. */
@@ -241,77 +265,36 @@ public final class GamePattern {
         }
     }
 
+    /** The letters of the pieces in a mask of material, in the order {@link #reletteredMaterial} takes others in. */
+    public static final String MATERIAL_LETTERS = MaterialMask.LETTERS;
+
     /**
-     * The material of a mask. For White and for Black, for each letter of {@link #LETTERS}: the fewest
-     * and the most pieces the side may have.
+     * A mask of material written with other letters for the pieces - those of another language. Only the
+     * letters that stand for pieces are changed, not those of files; what cannot be read stays as it is.
+     *
+     * @param from   the letters the mask is written with, one for each of {@link #MATERIAL_LETTERS}
+     * @param to     the letters to write it with
+     * @param strict whether a letter that is no piece of {@code from} is refused
+     * @throws IllegalArgumentException if strict, at such a letter; its message is the mask from there on
      */
-    private record Material(int[][] least, int[][] most) {
-        private static final String LETTERS = "QRBNPLD";
-        private static final Pattern PIECE = Pattern.compile("([QRBNPLDqrbnpld])(\\d)(\\d)?");
-
-        /** @throws IllegalArgumentException with the part of the mask that cannot be read as its message */
-        static Material of(String mask) {
-            String text = mask.replaceAll("[\\s,;]+", "");
-            int[][] least = new int[2][LETTERS.length()], most = new int[2][LETTERS.length()];
-            for (int[] side : most) {
-                java.util.Arrays.fill(side, Integer.MAX_VALUE);
-            }
-            boolean[][] named = new boolean[2][LETTERS.length()];
-            Matcher m = PIECE.matcher(text);
-            int at = 0;
-            while (at < text.length()) {
-                if (!m.find(at) || m.start() != at) {
-                    throw new IllegalArgumentException(text.substring(at));
-                }
-                char letter = m.group(1).charAt(0);
-                int side = Character.isUpperCase(letter) ? 0 : 1, piece = LETTERS.indexOf(Character.toUpperCase(letter));
-                int from = m.group(2).charAt(0) - '0', to = m.group(3) == null ? from : m.group(3).charAt(0) - '0';
-                if (from > to || named[side][piece]) {
-                    throw new IllegalArgumentException(m.group());
-                }
-                named[side][piece] = true;
-                least[side][piece] = from;
-                most[side][piece] = to;
-                at = m.end();
-            }
-            return new Material(least, most);
+    public static String reletteredMaterial(String mask, String from, String to, boolean strict) {
+        if (from.length() != MATERIAL_LETTERS.length() || to.length() != from.length()) {
+            throw new IllegalStateException("letters of a mask: " + from + ", " + to);
         }
-
-        /** Whether the board has the material - or, mirrored, has it with the colours changed. */
-        boolean on(Board board, boolean mirrored) {
-            for (int side = 0; side < 2; side++) {
-                boolean white = side == 0 != mirrored;
-                long bishops = board.pieces(Board.BISHOP, white);
-                for (int piece = 0; piece < LETTERS.length(); piece++) {
-                    int count = switch (piece) {
-                        case 0 -> Long.bitCount(board.pieces(Board.QUEEN, white));
-                        case 1 -> Long.bitCount(board.pieces(Board.ROOK, white));
-                        case 2 -> Long.bitCount(bishops);
-                        case 3 -> Long.bitCount(board.pieces(Board.KNIGHT, white));
-                        case 4 -> Long.bitCount(board.pieces(Board.PAWN, white));
-                        // seen from the other side of the board, a light square is a dark one
-                        default -> Long.bitCount(bishops & (piece == 5 != mirrored ? LIGHT : ~LIGHT));
-                    };
-                    if (count < least[side][piece] || count > most[side][piece]) {
-                        return false;
-                    }
-                }
-            }
-            return true;
-        }
+        return MaterialMask.relettered(mask, from, to, strict);
     }
 
     /** For each move of the pattern: the moves it may be, any of them. */
     private final List<Step[]> steps;
     private final Theme theme;
-    private final Material material;
+    private final MaterialMask material;
     private final boolean checks;
     /** Whether a move of the pattern says where its piece comes from, so that this has to be known of the moves of the games. */
     private final boolean origins;
     /** Whether the moves are looked for from the other side of the board as well. */
     private final boolean bothSides;
 
-    private GamePattern(List<Step[]> steps, Theme theme, Material material, boolean bothSides) {
+    private GamePattern(List<Step[]> steps, Theme theme, MaterialMask material, boolean bothSides) {
         this.bothSides = bothSides;
         this.material = material;
         this.steps = steps;
@@ -347,7 +330,7 @@ public final class GamePattern {
      *                                  or that part - or if nothing is asked for
      */
     public static GamePattern of(String moves, Theme theme, String material, boolean bothSides) {
-        Material mask = material == null || material.isBlank() ? null : Material.of(material);
+        MaterialMask mask = material == null || material.isBlank() ? null : MaterialMask.of(material);
         List<Step[]> steps = new ArrayList<>();
         if (moves != null) {
             for (String word : spacesInBracketsAsCommas(moves).trim().split("\\s+")) {
@@ -494,6 +477,9 @@ public final class GamePattern {
         private final int[] moves = new int[0x10000];
         /** After so many plies: what White has more than Black, in pawns. Kept for a sacrifice only. */
         private final int[] balance = new int[0x10001];
+        /** Of the mask of material: how its pieces stood when it was last asked, and what it said for either side of the board. */
+        private final long[] materialSeen = material == null ? null : material.seen();
+        private final boolean[] materialOn = new boolean[2];
 
         /**
          * Where the pattern is in a game: the number of plies before it - before the first of its moves,
@@ -524,12 +510,25 @@ public final class GamePattern {
             // as written and from the other side: the ply the material is on the board from; then where it stayed
             int[] materialSince = {-1, -1};
             int materialAt = material == null ? 0 : -1;
+            int materialLasting = material == null ? 0 : material.lasting();
+            boolean allMoves = sacrificed != 0 || origins;
+            if (material != null) {
+                material.changed(board, materialSeen); // from here on the mask is asked again only when its pieces moved
+            }
             for (int side = 0; material != null && side < (bothSides ? 2 : 1); side++) {
-                materialSince[side] = material.on(board, side == 1) ? 0 : -1;
+                materialOn[side] = material.on(board, side == 1);
+                materialSince[side] = materialOn[side] ? 0 : -1;
+                if (materialSince[side] == 0 && materialLasting == 0) {
+                    materialAt = 0; // a pattern of pieces on squares counts the moment it is there
+                }
+            }
+            if (material != null && materialAt == 0 && steps.isEmpty() && theme == null) {
+                return 0;
             }
             for (int i = 0; i < plies; i++) {
-                int count = board.legalMoves(legal);
                 int at = line[i] & 0xFF;
+                // how many legal moves there are matters for some of what is looked for; else the move played is enough
+                int count = allMoves ? board.legalMoves(legal) : at == 0xFF ? 0 : board.legalMoves(legal, at);
                 if (at == 0xFF ? !board.canPass() : at >= count) {
                     return -1; // damaged: nothing is found in it
                 }
@@ -573,12 +572,20 @@ public final class GamePattern {
                         return structure;
                     }
                 }
+                boolean moved = materialAt < 0 && material.changed(board, materialSeen);
                 for (int side = 0; materialAt < 0 && side < (bothSides ? 2 : 1); side++) {
-                    if (!material.on(board, side == 1)) {
+                    if (moved) {
+                        materialOn[side] = material.on(board, side == 1);
+                    }
+                    if (!materialOn[side]) {
                         materialSince[side] = -1;
-                    } else if (materialSince[side] < 0) {
-                        materialSince[side] = i + 1;
-                    } else if (i + 1 - materialSince[side] >= ENDGAME_LASTING) {
+                    } else {
+                        if (materialSince[side] < 0) {
+                            materialSince[side] = i + 1;
+                        }
+                        if (i + 1 - materialSince[side] < materialLasting) {
+                            continue;
+                        }
                         materialAt = materialSince[side];
                         if (steps.isEmpty() && (theme == null || structure >= 0 && !theme.mate() && sacrificed == 0)) {
                             return theme == null ? materialAt : structure;

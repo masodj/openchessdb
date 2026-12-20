@@ -2,6 +2,28 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.9.1 – 2026-12-20
+
+- **Search by material says more** - the line is now *Material, pattern* in *Search games*, and
+  [SEARCH.md](SEARCH.md) is a guide to it with examples. Masks written before work as they did.
+  - a difference: `R+1 m+1` is White a rook up and Black a minor piece up - the exchange, whatever
+    else is on the board; `Q+1 r+2` a queen against two rooks; `P+0` equal pawns;
+  - new letters: `M` a minor piece (bishop or knight), `K` the king, `A` any piece;
+  - `O` says that each side has one bishop and the two are on squares of different colours;
+  - zones: after a colon, the squares the pieces are counted on - `R2:a-h7` two rooks on the
+    seventh rank, `p3:f2-7` tripled pawns on the f-file, `P1:d2-7 P0:c2-7,e2-7` an isolated d-pawn;
+  - pieces on squares: `Kd3 Pe2 kf2 pe3`, with `_e4` for a square with nothing on it; in braces
+    with `H`, `V` or both after them the whole pattern is found shifted along the ranks, the files
+    or anywhere: `{Kd3 Pe2 kf2 pe3}HV`. Such a pattern counts the moment it is on the board;
+    numbers and zones when they stay for three moves, as before;
+  - zones are shifted in braces too: `{P3:a2-7}H` is tripled pawns on any file,
+    `{P1:d2-7 P0:c2-7,e2-7}H` an isolated pawn on any file, `{P1:d2 p0:c-e3-7}HV` a passed pawn
+    anywhere.
+- **Searching in what was found**: *only in the games listed now* in *Search games* keeps a new
+  search to the games the list shows - isolated pawns first, then, among those games, a promotion.
+- Searching by material, by moves played and by themes is up to a third faster: a game is
+  played through without listing all the moves there were at each turn.
+
 ## 1.9.0 – 2026-12-19
 
 - **ChessBase databases in the newer format** (`.2cbh`, ChessBase 17 and later) are imported:

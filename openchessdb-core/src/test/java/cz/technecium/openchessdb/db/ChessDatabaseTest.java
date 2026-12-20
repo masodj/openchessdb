@@ -333,6 +333,64 @@ class ChessDatabaseTest {
     }
 
     @Test
+    void findByZonesDifferencesAndPatternsOfPieces() throws Exception {
+        try (ChessDatabase db = ChessDatabase.create(dir)) {
+            // the pattern Kd3, Pe2 against kf2, pe3 is on the board after Black's first move, and for one move only
+            int trap = db.addGame("[White \"T\"]\n[Black \"t\"]\n[SetUp \"1\"]\n[FEN \"8/8/8/8/8/3Kp3/4P3/5k2 b - - 0 1\"]\n\n"
+                    + "1... Kf2 2. Kc3 *");
+            // the same from the other side of the board and two files to the right, after the first move
+            int mirrored = db.addGame("[White \"M\"]\n[Black \"m\"]\n[SetUp \"1\"]\n[FEN \"7K/6p1/5kP1/8/8/8/8/8 w - - 0 1\"]\n\n"
+                    + "1. Kh7 Ke6 *");
+            // a rook on the seventh rank for three moves, then gone
+            int seventh = db.addGame("[White \"S\"]\n[Black \"s\"]\n[SetUp \"1\"]\n[FEN \"4k3/1R6/8/8/8/8/8/4K3 w - - 0 1\"]\n\n"
+                    + "1. Rc7 Kd8 2. Rb7 Ke8 3. Rc7 Kd8 4. Rc1 *");
+            // the exchange up with a bishop each beside it, from the fourth ply on
+            int exchange = db.addGame("[White \"E\"]\n[Black \"e\"]\n[SetUp \"1\"]\n[FEN \"r1b1k1n1/8/8/8/8/8/8/R1B1K3 w - - 0 1\"]\n\n"
+                    + "1. Rxa8 Kd7 2. Ra1 Kc7 3. Ra2 Kb7 4. Ra1 Kc7 5. Ra2 Kb7 *");
+
+            // a pattern counts the moment it is there, and is found shifted and from the other side
+            ChessDatabase.PatternGames found = db.findPattern(GameFilter.all(), GamePattern.of(null, null, "{Kd3 Pe2 kf2 pe3}HV", true), null);
+            assertEquals(List.of(trap, mirrored), ids(found));
+            assertEquals(1, found.pliesBefore(trap), "after Black's move");
+            assertEquals(1, found.pliesBefore(mirrored));
+            assertEquals(List.of(trap), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "{Kd3 Pe2 kf2 pe3}HV", false), null)));
+            assertEquals(List.of(trap), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "Kd3 Pe2 kf2 pe3", true), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "Kc3 kf1", true), null)), "never on the board together");
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, null, "Kd3 pe3 kf1", true), null);
+            assertEquals(List.of(trap), ids(found));
+            assertEquals(0, found.pliesBefore(trap), "the game began with it");
+
+            // numbers in a zone count when they stay for three moves
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, null, "R1:a-h7", true), null);
+            assertEquals(List.of(seventh), ids(found));
+            assertEquals(0, found.pliesBefore(seventh));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "R1:c7", true), null)), "there for a move at a time");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "K1:d3", true), null)));
+            assertEquals(List.of(seventh), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "r1:a-h2", true), null)), "from the other side");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "r1:a-h2", false), null)));
+
+            // a difference of material, whatever else is on the board
+            found = db.findPattern(GameFilter.all(), GamePattern.of(null, null, "R+1 m+1", true), null);
+            assertEquals(List.of(exchange), ids(found));
+            assertEquals(1, found.pliesBefore(exchange), "from the capture on");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "R1 M0 r0 m1", true), null)));
+            assertEquals(List.of(exchange), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "r+1 M+1 O", true), null)),
+                    "with bishops of opposite colours, from the other side");
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "r+1 M+1", false), null)));
+
+            // a zone in braces is shifted: a rook on any rank it has to itself... here the seventh, for three moves
+            assertEquals(List.of(seventh), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "{R1:a-h2 A1:a-h2 a0:a-h2}V K1:e1", false), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of(null, null, "{R1:a-h2 A1:a-h2 a0:a-h2}V K1:e2", false), null)));
+
+            // with moves played: both have to be in the game
+            assertEquals(List.of(exchange), ids(db.findPattern(GameFilter.all(), GamePattern.of("Rxa8", null, "R+1 m+1", true), null)));
+            assertEquals(List.of(), ids(db.findPattern(GameFilter.all(), GamePattern.of("Rxa8", null, "{Kd3 Pe2 kf2 pe3}HV", true), null)));
+            assertEquals(List.of(trap), ids(db.findPattern(GameFilter.all(), GamePattern.of("Kc3", null, "{Kd3 Pe2 kf2 pe3}HV", true), null)));
+            assertEquals("R2:a-z9", assertThrows(IllegalArgumentException.class, () -> GamePattern.of(null, null, "Q1 R2:a-z9", true)).getMessage());
+        }
+    }
+
+    @Test
     void findByTheMaterialOnTheBoard() throws Exception {
         try (ChessDatabase db = ChessDatabase.create(dir)) {
             int rooks = db.addGame("[White \"R\"]\n[Black \"r\"]\n[SetUp \"1\"]\n[FEN \"4k3/r4p2/8/8/8/8/R4P2/4K3 w - - 0 1\"]\n\n"

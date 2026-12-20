@@ -50,6 +50,29 @@ class BoardTest {
     }
 
     @Test
+    void theMovesUpToOneAreTheFirstOfAllMoves() {
+        // a position with promotions, taking in passing, castling, a pinned piece; one in check; a mate
+        for (String fen : new String[] {Board.START_FEN, "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R b KQkq - 0 1",
+                "r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1", "8/2p5/3p4/KP5r/1R3pPk/8/4P3/8 b - g3 0 1",
+                "4k3/8/8/8/8/8/4r3/4K2R w K - 0 1", "R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1"}) {
+            Board board = Board.fromFen(fen);
+            int[] all = new int[Board.MAX_MOVES], some = new int[Board.MAX_MOVES];
+            int count = board.legalMoves(all);
+            for (int at = 0; at < count; at++) {
+                int written = board.legalMoves(some, at);
+                assertTrue(written > at && written <= count, fen + " " + at);
+                assertEquals(all[at], some[at], fen + " " + at);
+                for (int k = 0; k < written; k++) {
+                    assertEquals(all[k], some[k], "the moves before it are the same");
+                }
+            }
+            // a place that no move has: all moves are written, and their number says so
+            assertEquals(count, board.legalMoves(some, count), fen);
+            assertEquals(count, board.legalMoves(some, 254), fen);
+        }
+    }
+
+    @Test
     void fenRoundTrip() {
         String fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R b KQkq e3 0 1";
         assertEquals(fen, Board.fromFen(fen).toFen());

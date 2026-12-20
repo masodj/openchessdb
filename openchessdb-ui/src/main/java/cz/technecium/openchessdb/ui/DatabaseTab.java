@@ -13,6 +13,8 @@ final class DatabaseTab {
     GameSearch search = GameSearch.NONE;
     /** The games in which the moves or the theme of {@link #search} were found, when it asks for such; else null. */
     ChessDatabase.PatternGames found;
+    /** The games a search was asked to stay within - those listed when it was asked for - or null for all games. */
+    int[] within;
 
     /** Whether the game list is out of the tabs, in a window of its own. */
     boolean detached;

@@ -31,8 +31,16 @@ final class GameSearchDialog {
      * @return the conditions to search with, or null if the user cancelled
      */
     static GameSearch ask(Component parent, GameSearch start, Board mainPosition) {
+        return ask(parent, start, mainPosition, new boolean[1]);
+    }
+
+    /**
+     * @param within set to whether the search is to stay within the games that are listed now
+     */
+    static GameSearch ask(Component parent, GameSearch start, Board mainPosition, boolean[] within) {
         Form form = new Form(mainPosition);
         form.set(start);
+        form.within.setSelected(false);
         Object[] options = {t("search.search"), t("find.reset"), t("swing.cancel")};
         while (true) {
             int answer = JOptionPane.showOptionDialog(parent, form, t("find.title"), JOptionPane.DEFAULT_OPTION,
@@ -47,6 +55,7 @@ final class GameSearchDialog {
             GameSearch search = form.get();
             String problem = search.problem();
             if (problem == null) {
+                within[0] = form.within.isSelected();
                 return search;
             }
             JOptionPane.showMessageDialog(parent, problem, t("find.title"), JOptionPane.WARNING_MESSAGE);
@@ -130,6 +139,8 @@ final class GameSearchDialog {
         final JTextField played = new JTextField(26);
         final JTextField material = new JTextField(26);
         final JCheckBox bothSides = new JCheckBox(t("find.played.bothSides"), true);
+        /** Not a condition: whether the search looks only at the games the list shows now. */
+        final JCheckBox within = new JCheckBox(t("find.within"));
         /** The themes by their kinds: see {@link #themes}. */
         final JComboBox<ThemeItem> theme = new JComboBox<>(new javax.swing.DefaultComboBoxModel<>(themes()) {
             @Override
@@ -203,7 +214,9 @@ final class GameSearchDialog {
             row(y++, t("find.material"), material);
             row(y++, "", flow(bothSides));
             row(y++, t("find.theme"), flow(theme));
-            row(y, t("find.position"), flow(positionState, setPosition, removePosition));
+            row(y++, t("find.position"), flow(positionState, setPosition, removePosition));
+            within.setToolTipText(t("find.within.tip"));
+            row(y, "", flow(within));
             setPosition(null);
         }
 

@@ -2,6 +2,28 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.9.1 – 2026-12-20
+
+- **Hledání podle materiálu umí víc** – řádek se v *Hledat partie* jmenuje *Materiál, vzorek*
+  a návod s příklady je v [SEARCH.cs.md](SEARCH.cs.md). Dosavadní masky platí beze změny.
+  - rozdíl: `V+1 m+1` je bílý o věž víc a černý o lehkou figuru víc – převaha kvality, ať je na
+    šachovnici cokoli dalšího; `D+1 v+2` dáma proti dvěma věžím; `P+0` stejně pěšců;
+  - nová písmena: `M` lehká figura (střelec nebo jezdec), `K` král, `A` jakýkoli kámen;
+  - `O` říká, že každá strana má jednoho střelce a ti stojí na polích různé barvy;
+  - zóny: za dvojtečkou pole, na kterých se figury počítají – `V2:a-h7` dvě věže na sedmé řadě,
+    `p3:f2-7` trojpěšec na sloupci f, `P1:d2-7 P0:c2-7,e2-7` izolovaný d-pěšec;
+  - kameny na polích: `Kd3 Pe2 kf2 pe3`, s `_e4` pro pole, na kterém nic nestojí; ve složených
+    závorkách s `H`, `V` nebo obojím se celý vzorek najde posunutý po řadách, po sloupcích nebo
+    kdekoli: `{Kd3 Pe2 kf2 pe3}HV`. Takový vzorek platí hned, jak na šachovnici vznikne; počty
+    a zóny, když vydrží tři tahy, jako dosud;
+  - v závorkách se posouvají i zóny: `{P3:a2-7}H` je trojpěšec na kterémkoli sloupci,
+    `{P1:d2-7 P0:c2-7,e2-7}H` izolovaný pěšec na kterémkoli sloupci, `{P1:d2 p0:c-e3-7}HV`
+    volný pěšec kdekoli.
+- **Hledání v nalezeném**: zaškrtnutí *jen v nalezených partiích* v *Hledat partie* omezí nové
+  hledání na partie, které seznam právě ukazuje – nejdřív izolovaní pěšci, potom mezi nimi proměna.
+- Hledání podle materiálu, zahraných tahů a témat je až o třetinu rychlejší: partie se
+  přehrává bez vypisování všech tahů, které byly v každé pozici možné.
+
 ## 1.9.0 – 2026-12-19
 
 - **Databáze ChessBase v novějším formátu** (`.2cbh`, ChessBase 17 a novější) se importují:

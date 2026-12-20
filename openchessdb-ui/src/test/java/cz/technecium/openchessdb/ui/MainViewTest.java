@@ -2892,6 +2892,81 @@ class MainViewTest {
     }
 
     @Test
+    void aSearchMayStayWithinTheGamesFoundBefore() throws Exception {
+        view.closeDatabase();
+        int kasparov, anand;
+        try (ChessDatabase db = ChessDatabase.open(dir)) {
+            kasparov = db.addGame("[Event \"Linares\"]\n[Date \"1993.03.09\"]\n[White \"Kasparov, Garry\"]\n[Black \"Karpov, Anatoly\"]\n"
+                    + "[Result \"1-0\"]\n\n1. d4 Nf6 2. c4 g6 1-0");
+            anand = db.addGame("[Event \"Tilburg\"]\n[Date \"1991.10.??\"]\n[White \"Anand, Viswanathan\"]\n[Black \"Kasparov, Garry\"]\n"
+                    + "[Result \"1/2-1/2\"]\n\n1. e4 c5 2. Nf3 d6 3. d4 1/2-1/2");
+        }
+        view.openDatabase(dir);
+        GameListPanel list = view.games();
+        javax.swing.JTable table = list.table();
+        int all = table.getRowCount();
+        GameSearchDialog.Form form = new GameSearchDialog.Form(view.current().board());
+        assertFalse(form.within.isSelected(), "asked for each time");
+
+        // moves first: both games have d4; then, within them, a player - which is no search through the moves
+        form.played.setText("d4");
+        view.searchGames(form.get());
+        int withD4 = table.getRowCount();
+        assertTrue(java.util.Arrays.stream(list.listedGames()).anyMatch(id -> id == kasparov)
+                && java.util.Arrays.stream(list.listedGames()).anyMatch(id -> id == anand));
+        form.set(GameSearch.NONE);
+        form.white.setText("anand");
+        view.searchGames(form.get(), true);
+        assertArrayEquals(new int[] {anand}, list.listedGames());
+        assertTrue(list.filterActive());
+        // with no condition at all the list still stays within those games, and says that it is narrowed
+        view.searchGames(GameSearch.NONE, true);
+        assertArrayEquals(new int[] {anand}, list.listedGames());
+        assertTrue(list.filterActive(), "the games are not all games");
+        // within that game, moves again: g6 was played in the other game only
+        form.set(GameSearch.NONE);
+        form.played.setText("g6");
+        view.searchGames(form.get(), true);
+        assertEquals(0, table.getRowCount(), "the game with g6 was not among those found");
+        // nothing found is nothing to search in
+        form.played.setText("e4");
+        view.searchGames(form.get(), true);
+        assertEquals(0, table.getRowCount());
+        // without it the search looks at all games again
+        form.played.setText("g6");
+        view.searchGames(form.get());
+        assertTrue(java.util.Arrays.stream(list.listedGames()).anyMatch(id -> id == kasparov));
+
+        // the quick filter and a reload keep to the games the search stayed within
+        form.set(GameSearch.NONE);
+        form.event.setText("tilburg");
+        view.searchGames(form.get());
+        assertArrayEquals(new int[] {anand}, list.listedGames());
+        form.set(GameSearch.NONE);
+        form.black.setText("kasparov");
+        view.searchGames(form.get(), true);
+        assertArrayEquals(new int[] {anand}, list.listedGames());
+        list.filterField().setText("karpov");
+        list.filterField().postActionEvent();
+        assertEquals(0, table.getRowCount(), "Karpov's game with Kasparov as Black is not one of them");
+        list.filterField().setText("");
+        list.filterField().postActionEvent();
+        assertArrayEquals(new int[] {anand}, list.listedGames());
+        form.set(GameSearch.NONE);
+        form.black.setText("karpov");
+        view.searchGames(form.get(), true);
+        assertEquals(0, table.getRowCount());
+        view.searchGames(form.get());
+        assertArrayEquals(new int[] {kasparov}, list.listedGames());
+
+        // all games again
+        view.searchGames(GameSearch.NONE);
+        assertEquals(all, table.getRowCount());
+        view.searchGames(GameSearch.NONE, true);
+        assertEquals(all, table.getRowCount(), "within all games is all games");
+    }
+
+    @Test
     void searchDialogCombinesAllKindsOfConditions() throws Exception {
         view.closeDatabase();
         try (ChessDatabase db = ChessDatabase.open(dir)) {
@@ -3033,6 +3108,14 @@ class MainViewTest {
         form.set(GameSearch.NONE);
         form.set(material);
         assertEquals("Q01R12", form.get().material());
+        // differences, zones and pieces on squares are parts of the mask
+        form.material.setText("R+1 m+1 R2:a-h7 {Kd3 Pe2 kf2 pe3}HV O");
+        assertNull(form.get().problem());
+        assertEquals("R+1 m+1 R2:a-h7 {Kd3 Pe2 kf2 pe3}HV O", form.get().material());
+        form.material.setText("Q1 R2:a-z9");
+        assertEquals("The material cannot be read from here: R2:a-z9", form.get().problem());
+        form.material.setText("{Pe1 pe2}H");
+        assertEquals("The material cannot be read from here: {Pe1 pe2}H", form.get().problem(), "a pawn on the first rank");
         form.material.setText("");
         // in Czech the pieces have their Czech letters, and those of PGN are taken too
         cz.technecium.openchessdb.Texts.setLanguage(java.util.Locale.forLanguageTag("cs"));
@@ -3044,6 +3127,14 @@ class MainViewTest {
             assertEquals("Materiál odtud nejde přečíst: x5", form.get().problem());
             form.material.setText("D11q1");
             assertEquals("Materiál odtud nejde přečíst: q1", form.get().problem(), "Q is no Czech piece");
+            // the letters of files are no pieces: dd3 is the black queen on d3, and V after a brace a shift
+            form.material.setText("{Kd3 Pe2 kf2 pe3}HV V2:a-h7 dd3 P0:c2-7,e2-7 V+1 m+1 S1 O s1");
+            assertNull(form.get().problem());
+            assertEquals("{Kd3 Pe2 kf2 pe3}HV R2:a-h7 qd3 P0:c2-7,e2-7 R+1 m+1 B1 O b1", form.get().material());
+            form.set(form.get());
+            assertEquals("{Kd3 Pe2 kf2 pe3}HV V2:a-h7 dd3 P0:c2-7,e2-7 V+1 m+1 S1 O s1", form.material.getText());
+            form.material.setText("D1 V2:a-z9");
+            assertEquals("Materiál odtud nejde přečíst: V2:a-z9", form.get().problem(), "said with the letters it was written with");
             // a search keeps the mask in the letters of no language, and shows it in those of the language there is
             form.material.setText("D1 v0b1");
             form.played.setText("Sxh7+ Kxh7 Jg5+ D[h5g4] Rd8");

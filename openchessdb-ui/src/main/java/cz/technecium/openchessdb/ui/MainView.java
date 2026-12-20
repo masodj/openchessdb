@@ -2760,6 +2760,7 @@ public final class MainView extends JPanel {
             // and the mark of a filter offers the way back to all games
             tab.searchedPosition = null;
             tab.found = null; // nor the place where moves or a theme searched before were found
+            tab.within = null;
             tab.games.setPositionSearchActive(false);
             tab.games.setFilterActive(true);
             tab.games.setGames(games);
@@ -3722,6 +3723,7 @@ public final class MainView extends JPanel {
             tab.searchedPosition = null;
             tab.search = GameSearch.NONE;
             tab.found = null;
+            tab.within = null;
             reloadList(tab);
         });
         tab.games.onOpen(this::openGame);
@@ -4090,23 +4092,34 @@ public final class MainView extends JPanel {
             JOptionPane.showMessageDialog(window(), t("needDatabase"), t("find.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        GameSearch search = GameSearchDialog.ask(window(), tab.search.withPosition(tab.searchedPosition), game().current.board());
+        boolean[] within = new boolean[1];
+        GameSearch search = GameSearchDialog.ask(window(), tab.search.withPosition(tab.searchedPosition), game().current.board(), within);
         if (search != null) {
-            searchGames(search);
+            searchGames(search, within[0]);
         }
     }
 
     /** Restricts the game list of the chosen database to the games meeting the conditions, position included. */
     void searchGames(GameSearch search) {
+        searchGames(search, false);
+    }
+
+    /**
+     * @param within whether only the games the list shows now are searched: a search in what was found before.
+     *               What that search asked for is not kept, only the games it left.
+     */
+    void searchGames(GameSearch search, boolean within) {
         DatabaseTab tab = active();
         if (tab != null) {
+            int[] among = within ? tab.games.listedGames() : null;
             ChessDatabase.PatternGames found = null;
             if (search.hasPattern()) {
-                found = findPattern(tab, search);
+                found = findPattern(tab, search, among);
                 if (found == null) {
                     return; // given up, or it failed and that was said: the list stays as it is
                 }
             }
+            tab.within = among;
             tab.found = found;
             tab.search = search.withPosition(null);
             if (!samePosition(search.position(), tab.searchedPosition)) {
@@ -4124,9 +4137,9 @@ public final class MainView extends JPanel {
      *
      * @return the games, or null if the user gave up or the search failed
      */
-    private ChessDatabase.PatternGames findPattern(DatabaseTab tab, GameSearch search) {
+    private ChessDatabase.PatternGames findPattern(DatabaseTab tab, GameSearch search, int[] within) {
         // the position is not one of them: the list may change it, or follow the board, without a new search
-        GameFilter among = search.filter();
+        GameFilter among = within == null ? search.filter() : search.filter().among(within);
         cz.technecium.openchessdb.db.GamePattern pattern = search.pattern();
         if (java.awt.GraphicsEnvironment.isHeadless()) {
             try {
@@ -4211,7 +4224,7 @@ public final class MainView extends JPanel {
     /** @param keep true to keep the order and the selection of the list, for a reload the user did not ask for */
     private void reloadList(DatabaseTab tab, boolean keep) {
         tab.games.setPositionSearchActive(tab.searchedPosition != null);
-        tab.games.setFilterActive(tab.search.hasConditions());
+        tab.games.setFilterActive(tab.search.hasConditions() || tab.within != null);
         try {
             String name = tab.games.filterText();
             GameFilter filter = switch (tab.games.playerSide()) {
@@ -4228,7 +4241,17 @@ public final class MainView extends JPanel {
             if (tab.found != null) { // the moves or the theme of the search: looked for when it was asked for,
                 // and now in the games added since
                 tab.found = tab.db.findPatternInNewGames(tab.found, tab.search.pattern());
-                filter = filter.among(tab.found.ids());
+                int[] found = tab.found.ids();
+                if (tab.within != null) { // a game added or changed since is not one of those the search stayed within
+                    java.util.BitSet within = new java.util.BitSet();
+                    for (int id : tab.within) {
+                        within.set(id);
+                    }
+                    found = java.util.Arrays.stream(found).filter(within::get).toArray();
+                }
+                filter = filter.among(found);
+            } else if (tab.within != null) {
+                filter = filter.among(tab.within);
             }
             if (keep) {
                 tab.games.updateGames(tab.db.find(filter));

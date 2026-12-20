@@ -475,6 +475,16 @@ public final class Board {
      * <b>This order is part of the database format</b>: a stored move is its index in this list.
      */
     public int legalMoves(int[] out) {
+        return legalMoves(out, Integer.MAX_VALUE);
+    }
+
+    /**
+     * The legal moves up to the one with a given place among them, for a move that is stored as that place:
+     * the moves are written in their order until there are more than {@code upTo}, the pieces that come
+     * later are not looked at. Returns how many were written - more than {@code upTo} if the move is
+     * there, in {@code out[upTo]}; else all there are.
+     */
+    public int legalMoves(int[] out, int upTo) {
         final long own = white ? whiteBB : blackBB;
         final long opp = white ? blackBB : whiteBB;
         final long occ = own | opp;
@@ -506,7 +516,7 @@ public final class Board {
 
         int n = 0;
         // Ascending from-square, then ascending to-square: the canonical order falls out without sorting.
-        for (long pieces = own; pieces != 0; pieces &= pieces - 1) {
+        for (long pieces = own; pieces != 0 && n <= upTo; pieces &= pieces - 1) {
             int from = Long.numberOfTrailingZeros(pieces);
             long fromBit = 1L << from;
             long t;

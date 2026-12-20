@@ -130,43 +130,20 @@ record GameSearch(String white, String black, boolean ignoreColours, String even
         }
     }
 
-    /** The letters of a mask of material as {@link GamePattern} has them: queen, rook, bishop, knight, pawn, bishops on light and on dark squares. */
-    private static final String MASK_LETTERS = "QRBNPLD";
-
     /**
      * A mask of material with the letters {@link GamePattern} reads, from one with those of the application's
-     * language: Czech "D11b11" is "Q11l11". Only those are taken - a Czech B is not the bishop of PGN.
+     * language: Czech "D11b11" is "Q11l11", and "dd3" - the black queen on d3 - is "qd3". Only those are
+     * taken - a Czech B is not the bishop of PGN.
      *
      * @throws IllegalArgumentException at a letter that is no piece of the language; its message is the mask from there
      */
     static String materialInPgnLetters(String mask) {
-        String local = t("find.material.letters");
-        for (int i = 0; i < mask.length(); i++) {
-            if (Character.isLetter(mask.charAt(i)) && local.indexOf(Character.toUpperCase(mask.charAt(i))) < 0) {
-                throw new IllegalArgumentException(mask.substring(i).trim());
-            }
-        }
-        return relettered(mask, local, MASK_LETTERS);
+        return GamePattern.reletteredMaterial(mask, t("find.material.letters"), GamePattern.MATERIAL_LETTERS, true);
     }
 
     /** A mask of material with the letters of the application's language, to be shown. */
     static String materialInLocalLetters(String mask) {
-        return relettered(mask, MASK_LETTERS, t("find.material.letters"));
-    }
-
-    private static String relettered(String mask, String from, String to) {
-        if (from.equals(to)) {
-            return mask;
-        }
-        StringBuilder sb = new StringBuilder(mask);
-        for (int i = 0; i < sb.length(); i++) {
-            char c = sb.charAt(i);
-            int piece = from.indexOf(Character.toUpperCase(c));
-            if (piece >= 0) {
-                sb.setCharAt(i, Character.isUpperCase(c) ? to.charAt(piece) : Character.toLowerCase(to.charAt(piece)));
-            }
-        }
-        return sb.toString();
+        return GamePattern.reletteredMaterial(mask, GamePattern.MATERIAL_LETTERS, t("find.material.letters"), false);
     }
 
     /** Moves with the letters of the application's language for the pieces, to be shown: "Bxh7+" is Czech "Sxh7+". */
