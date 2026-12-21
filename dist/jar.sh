@@ -75,7 +75,7 @@ cp "$ROOT"/licenses/* "$WORK/all/META-INF/licenses/"
 
 # Multi-Release: a library has classes of its own for newer Java in META-INF/versions.
 cat > "$WORK/manifest" <<EOF
-Main-Class: cz.technecium.openchessdb.OpenChessDB
+Main-Class: cz.openchessdb.OpenChessDB
 Implementation-Title: OpenChessDB
 Implementation-Version: $POM_VERSION
 Multi-Release: true

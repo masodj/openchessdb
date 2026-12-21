@@ -43,11 +43,11 @@ cp "$ROOT"/openchessdb-ui/target/lib/*.jar "$WORK/input/"
 # the licenses, to be read without opening a jar; those of the Java runtime are in its folder "legal"
 cp "$ROOT/LICENSE" "$ROOT/THIRD-PARTY.md" "$WORK/input/"
 cp -R "$ROOT/licenses" "$WORK/input/licenses"
-"${JAVA_BIN}java" -cp "$WORK/input/*" cz.technecium.openchessdb.ui.IconExport "$WORK/icons"
+"${JAVA_BIN}java" -cp "$WORK/input/*" cz.openchessdb.ui.IconExport "$WORK/icons"
 
 # what goes into the packed Java runtime: only the modules the application uses
 MODULES=java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming,java.net.http
-COMMON=(--name OpenChessDB --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.technecium.openchessdb.OpenChessDB
+COMMON=(--name OpenChessDB --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.openchessdb.OpenChessDB
     --java-options "--enable-native-access=ALL-UNNAMED"
     --vendor "Martin Sobek" --copyright "Copyright (c) 2026 Martin Sobek"
     --description "Chess database" --dest "$OUT")
@@ -57,7 +57,7 @@ Darwin)
     ARCH=$(uname -m)
     # macOS does not accept a version that starts with 0
     MAC_VERSION=$VERSION; [ "${VERSION%%.*}" = 0 ] && MAC_VERSION=1.${VERSION#*.}
-    MAC=(--add-modules "$MODULES" --app-version "$MAC_VERSION" --icon "$WORK/icons/openchessdb.icns" --mac-package-identifier cz.technecium.openchessdb
+    MAC=(--add-modules "$MODULES" --app-version "$MAC_VERSION" --icon "$WORK/icons/openchessdb.icns" --mac-package-identifier cz.openchessdb
         --mac-package-name OpenChessDB)
     stage "jpackage: the application"
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${MAC[@]}"

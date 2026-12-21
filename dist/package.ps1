@@ -55,7 +55,7 @@ Copy-Item (Join-Path $root "openchessdb-ui\target\lib\*.jar") (Join-Path $work "
 # the licenses, to be read without opening a jar; those of the Java runtime are in its folder "legal"
 Copy-Item (Join-Path $root "LICENSE"), (Join-Path $root "THIRD-PARTY.md") (Join-Path $work "input")
 Copy-Item (Join-Path $root "licenses") (Join-Path $work "input\licenses") -Recurse
-Invoke-Checked "${bin}java" @("-cp", (Join-Path $work "input\*"), "cz.technecium.openchessdb.ui.IconExport", (Join-Path $work "icons"))
+Invoke-Checked "${bin}java" @("-cp", (Join-Path $work "input\*"), "cz.openchessdb.ui.IconExport", (Join-Path $work "icons"))
 
 $common = @(
     "--name", "OpenChessDB", "--app-version", $version,
@@ -65,7 +65,7 @@ $common = @(
 # what goes into the packed Java runtime: only the modules the application uses
 $application = @(
     "--input", (Join-Path $work "input"), "--main-jar", $jar.Name,
-    "--main-class", "cz.technecium.openchessdb.OpenChessDB",
+    "--main-class", "cz.openchessdb.OpenChessDB",
     "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming,java.net.http",
     "--java-options", "--enable-native-access=ALL-UNNAMED",
     "--icon", (Join-Path $work "icons\openchessdb.ico")

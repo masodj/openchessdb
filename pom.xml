@@ -4,12 +4,13 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
-    <groupId>cz.technecium</groupId>
+    <groupId>cz.openchessdb</groupId>
     <artifactId>openchessdb</artifactId>
     <version>1.9.3</version>
     <packaging>pom</packaging>
     <name>OpenChessDB</name>
     <description>A chess database application and its storage format</description>
+    <url>https://openchessdb.com/</url>
 
     <licenses>
         <license>
@@ -17,6 +18,19 @@
             <url>https://opensource.org/license/mit</url>
         </license>
     </licenses>
+
+    <developers>
+        <developer>
+            <name>Martin Sobek</name>
+            <url>https://github.com/masodj</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/masodj/openchessdb.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/masodj/openchessdb.git</developerConnection>
+        <url>https://github.com/masodj/openchessdb</url>
+    </scm>
 
     <modules>
         <module>openchessdb-core</module>
@@ -36,7 +50,7 @@
     <dependencyManagement>
         <dependencies>
             <dependency>
-                <groupId>cz.technecium</groupId>
+                <groupId>cz.openchessdb</groupId>
                 <artifactId>openchessdb-core</artifactId>
                 <version>${project.version}</version>
             </dependency>
@@ -98,4 +112,46 @@
             </plugins>
         </pluginManagement>
     </build>
+    <profiles>
+        <profile>
+            <!--
+              Publishing the library to Maven Central: mvn -Prelease -pl .,openchessdb-core deploy
+              It signs with the GPG key of the one who runs it and uploads with the token of the
+              server "maven-central" in ~/.m2/settings.xml. The upload is checked by the Central
+              Portal and waits there until it is published by hand. The application is not published.
+            -->
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.2.8</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals>
+                                    <goal>sign</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.sonatype.central</groupId>
+                        <artifactId>central-publishing-maven-plugin</artifactId>
+                        <version>0.9.0</version>
+                        <extensions>true</extensions>
+                        <configuration>
+                            <publishingServerId>maven-central</publishingServerId>
+                            <autoPublish>false</autoPublish>
+                            <excludeArtifacts>
+                                <excludeArtifact>openchessdb-ui</excludeArtifact>
+                            </excludeArtifacts>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

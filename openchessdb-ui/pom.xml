@@ -5,7 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>cz.technecium</groupId>
+        <groupId>cz.openchessdb</groupId>
         <artifactId>openchessdb</artifactId>
         <version>1.9.3</version>
     </parent>
@@ -16,7 +16,7 @@
 
     <dependencies>
         <dependency>
-            <groupId>cz.technecium</groupId>
+            <groupId>cz.openchessdb</groupId>
             <artifactId>openchessdb-core</artifactId>
         </dependency>
         <dependency>
@@ -75,7 +75,7 @@
                 <configuration>
                     <archive>
                         <manifest>
-                            <mainClass>cz.technecium.openchessdb.OpenChessDB</mainClass>
+                            <mainClass>cz.openchessdb.OpenChessDB</mainClass>
                             <addClasspath>true</addClasspath>
                             <classpathPrefix>lib/</classpathPrefix>
                             <useUniqueVersions>false</useUniqueVersions>

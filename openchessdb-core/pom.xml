@@ -5,13 +5,13 @@
     <modelVersion>4.0.0</modelVersion>
 
     <parent>
-        <groupId>cz.technecium</groupId>
+        <groupId>cz.openchessdb</groupId>
         <artifactId>openchessdb</artifactId>
         <version>1.9.3</version>
     </parent>
 
     <artifactId>openchessdb-core</artifactId>
-    <name>OpenChessDB DB</name>
+    <name>OpenChessDB Core</name>
     <description>The chess game database format of OpenChessDB; has no dependencies of its own</description>
 
     <dependencies>
@@ -31,11 +31,52 @@
                 <configuration>
                     <archive>
                         <manifest>
-                            <mainClass>cz.technecium.openchessdb.db.Main</mainClass>
+                            <mainClass>cz.openchessdb.db.Main</mainClass>
                         </manifest>
                     </archive>
                 </configuration>
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <profile>
+            <!-- for Maven Central, see the parent: the sources and the documentation beside the library -->
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>3.3.1</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals>
+                                    <goal>jar-no-fork</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>3.11.2</version>
+                        <configuration>
+                            <!-- what is not documented is no reason to fail; what is documented wrongly is -->
+                            <doclint>all,-missing</doclint>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals>
+                                    <goal>jar</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

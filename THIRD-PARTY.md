@@ -9,7 +9,7 @@ application's jars in the packaged application. The licenses of the Java runtime
 ## Chess pieces
 
 The drawings of the chess pieces (`tools/pieces/cburnett/*.svg`, and
-`openchessdb-ui/src/main/resources/cz/technecium/openchessdb/ui/pieces.txt` made from them) are by
+`openchessdb-ui/src/main/resources/cz/openchessdb/ui/pieces.txt` made from them) are by
 Colin M.L. Burnett, published on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces)
 under several licenses of the user's choice. OpenChessDB uses them under the BSD 3-Clause License:
 
@@ -47,7 +47,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 OpenChessDB reads databases in ChessBase's classic format (`.cbh`) and the archives they are
 packed into (`.cbv`). The formats are not published.
-The reader (`openchessdb-core/src/main/java/cz/technecium/openchessdb/db/cbh`) was written for
+The reader (`openchessdb-core/src/main/java/cz/openchessdb/db/cbh`) was written for
 OpenChessDB in Java, after the description of the format and the Rust source of
 [cbvault](https://github.com/itshak/cbvault), which in turn is a port of `cbformat` in
 [oschess-cb-bridge](https://github.com/asavis/oschess-cb-bridge) (its MIT-licensed versions 1.0.0
@@ -129,7 +129,7 @@ for either.
 
 ## Names of the openings
 
-The table of opening names (`openchessdb-ui/src/main/resources/cz/technecium/openchessdb/analysis/openings.tsv`)
+The table of opening names (`openchessdb-ui/src/main/resources/cz/openchessdb/analysis/openings.tsv`)
 is that of the [chess-openings](https://github.com/lichess-org/chess-openings) project of Lichess,
 its five files put together. Its authors have released it into the public domain under the
 [CC0 Public Domain Dedication](https://creativecommons.org/publicdomain/zero/1.0/).
@@ -138,7 +138,7 @@ its five files put together. Its authors have released it into the public domain
 
 The figurines of the pieces in moves are drawn with the font
 [DejaVu Sans](https://dejavu-fonts.github.io/), version 2.37
-(`openchessdb-ui/src/main/resources/cz/technecium/openchessdb/ui/DejaVuSans.ttf`, the file of its
+(`openchessdb-ui/src/main/resources/cz/openchessdb/ui/DejaVuSans.ttf`, the file of its
 release, unchanged). The fonts are Copyright (c) 2003 by Bitstream, Inc. (Bitstream Vera), with
 glyphs Copyright (c) 2006 by Tavmjong Bah (Arev); the changes of the DejaVu project are in the
 public domain. Its license is in [licenses/DejaVu-Fonts.txt](licenses/DejaVu-Fonts.txt).

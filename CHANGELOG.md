@@ -2,6 +2,12 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## Unreleased
+
+- The packages of the program and of the library are now under `cz.openchessdb`, and the Maven
+  artifact of the library is `cz.openchessdb:openchessdb-core`. The settings are taken over at the
+  first start. On a Mac the identifier of the application changed with it (`cz.openchessdb`).
+
 ## 1.9.3 – 2026-12-21
 
 - **Opening books of your own beside the opening tree.** A right click on the tabs beside the

@@ -27,9 +27,9 @@ This runs the tests and produces `target/openchessdb-core-1.9.3.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.technecium:openchessdb-core:1.9.3`.
+Maven coordinates: `cz.openchessdb:openchessdb-core:1.9.3`.
 
-Everything an application needs is in the package `cz.technecium.openchessdb.db`, starting from one
+Everything an application needs is in the package `cz.openchessdb.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `cbh`, `util`) are internals.
 
 ```java
@@ -284,7 +284,7 @@ rook, a move no king can make otherwise.
 **Annotations.** The main line comes first so that replaying a game for the position index reads
 only `plyCount` bytes. The annotation block attaches comments, NAGs and variations to move indexes
 of a line, recursively for variations. The exact layout is in the class comment of
-`cz.technecium.openchessdb.db.store.GameCodec`.
+`cz.openchessdb.db.store.GameCodec`.
 
 **Tags.** Tags with a header field are stored there. Any other tag, and any header tag whose text
 does not survive the round trip through its field, is stored verbatim as an extra tag.
@@ -313,7 +313,7 @@ footer        u64 index offset, u64 block count, u64 pair count, magic "TBY-END1
 ```
 
 A lookup binary-searches the in-memory block index and decodes one block per segment. The details
-of the block encoding are in the class comment of `cz.technecium.openchessdb.db.index.SegmentWriter`.
+of the block encoding are in the class comment of `cz.openchessdb.db.index.SegmentWriter`.
 
 The newest games are kept in an in-memory table instead of a segment. Nothing is logged for it: when
 the database is opened, the games after the last segment are replayed. Once the table grows past
@@ -351,11 +351,11 @@ Building the index for a large import needs temporary disk space of about 12 byt
 ## Project layout
 
 ```
-src/main/java/cz/technecium/openchessdb/db/          public API: ChessDatabase, GameFilter, GameList, Game, GameMove, ...
-src/main/java/cz/technecium/openchessdb/db/chess/    board, legal move generation, SAN, Zobrist hash
-src/main/java/cz/technecium/openchessdb/db/pgn/      PGN parser, splitter for parallel import, writer
-src/main/java/cz/technecium/openchessdb/db/store/    games.hdr, moves.dat, names.dat, record codec, importer
-src/main/java/cz/technecium/openchessdb/db/index/    position index
-src/main/java/cz/technecium/openchessdb/db/cbh/      reader of ChessBase databases (.cbh, .2cbh) and archives (.cbv)
-src/main/java/cz/technecium/openchessdb/db/util/     parallel tasks with results in submission order
+src/main/java/cz/openchessdb/db/          public API: ChessDatabase, GameFilter, GameList, Game, GameMove, ...
+src/main/java/cz/openchessdb/db/chess/    board, legal move generation, SAN, Zobrist hash
+src/main/java/cz/openchessdb/db/pgn/      PGN parser, splitter for parallel import, writer
+src/main/java/cz/openchessdb/db/store/    games.hdr, moves.dat, names.dat, record codec, importer
+src/main/java/cz/openchessdb/db/index/    position index
+src/main/java/cz/openchessdb/db/cbh/      reader of ChessBase databases (.cbh, .2cbh) and archives (.cbv)
+src/main/java/cz/openchessdb/db/util/     parallel tasks with results in submission order
 ```

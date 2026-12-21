@@ -2,6 +2,12 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## Nevydáno
+
+- Balíčky programu i knihovny jsou nově pod `cz.openchessdb` a artefakt Maven knihovny je
+  `cz.openchessdb:openchessdb-core`. Nastavení se při prvním spuštění převezme. Na Macu se s tím
+  změnil identifikátor aplikace (`cz.openchessdb`).
+
 ## 1.9.3 – 2026-12-21
 
 - **Vlastní knihy zahájení vedle stromu zahájení.** Pravé kliknutí na záložky vedle šachovnice
