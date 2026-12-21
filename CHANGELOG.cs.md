@@ -2,6 +2,13 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.9.2 – 2026-12-21
+
+- **Importují se databáze z ChessBase '27 v novějším formátu (`.2cbh`).** Jejich hlavičkové záznamy
+  mají 208 bajtů, ne 192 jako u dříve zapsaných databází; většina partií takové databáze (Mega
+  Database 2027) byla odmítnuta s hláškou *the record of the moves is damaged* nebo *the moves are
+  outside their file* a miliony partií se počítaly jako texty. Délka se teď čte ze souboru.
+
 ## 1.9.1 – 2026-12-20
 
 - **Hledání podle materiálu umí víc** – řádek se v *Hledat partie* jmenuje *Materiál, vzorek*

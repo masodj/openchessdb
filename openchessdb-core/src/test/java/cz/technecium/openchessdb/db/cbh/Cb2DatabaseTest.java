@@ -243,6 +243,49 @@ class Cb2DatabaseTest {
     }
 
     @Test
+    void theHeadSaysHowLongTheRecordsAre() throws Exception {
+        String[] games = new String[9];
+        try (CbhDatabase db = CbhDatabase.open(header)) {
+            for (int id = 1; id <= 8; id++) {
+                games[id] = id == 5 ? null : db.pgn(id);
+            }
+        }
+        // as ChessBase '27 writes them: records of 208 bytes, 16 more at the end of each, and a head as long
+        byte[] short192 = Files.readAllBytes(header);
+        ByteBuffer long208 = little(short192.length / 192 * 208);
+        for (int k = 0; k < short192.length / 192; k++) {
+            long208.put(k * 208, short192, k * 192, 192);
+            if (k > 0) {
+                long208.putLong(k * 208 + 192, -1).putInt(k * 208 + 200, 0x58);
+            }
+        }
+        long208.putShort(8, (short) 0x26).putShort(10, (short) 208).putInt(16, 9);
+        Files.write(header, long208.array());
+        try (CbhDatabase db = CbhDatabase.open(header)) {
+            assertEquals(8, db.records());
+            for (int id = 1; id <= 8; id++) {
+                if (id != 5) {
+                    assertEquals(games[id], db.pgn(id), "game " + id);
+                }
+            }
+            assertThrows(CbhException.class, () -> db.pgn(9));
+            assertTrue(db.describe(2).startsWith("records: 8 of 208 bytes, record asked for: 2\n"), db.describe(2));
+        }
+        // a length the file is no whole number of is not believed: 9 records of 192 bytes are not records of 256
+        Files.write(header, little(short192.length).put(short192).putShort(10, (short) 256).array());
+        try (CbhDatabase db = CbhDatabase.open(header)) {
+            assertEquals(8, db.records());
+            assertEquals(games[8], db.pgn(8));
+        }
+        // a length that cannot be one is not believed
+        Files.write(header, little(short192.length).put(short192).putShort(10, (short) 7).array());
+        try (CbhDatabase db = CbhDatabase.open(header)) {
+            assertEquals(8, db.records());
+            assertEquals(games[1], db.pgn(1));
+        }
+    }
+
+    @Test
     void aDatabaseWithoutItsNamesIsReadAndOneWithoutItsMovesIsRefused() throws Exception {
         // a file of names that is not understood is closed again all the same: it can be deleted on any system
         Files.write(tmp.resolve("Games.2lid"), new byte[] {0, 0, 0, 1});

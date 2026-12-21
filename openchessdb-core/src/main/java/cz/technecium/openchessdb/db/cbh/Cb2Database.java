@@ -20,7 +20,9 @@ import java.util.stream.Stream;
  *
  * <p>The files, all with the low byte first unless said otherwise:
  * <ul>
- * <li>{@code .2cbh}: one record of 192 bytes per game, after a head of the same size. In it, as
+ * <li>{@code .2cbh}: one record per game, after a head of the same size. The head says how long
+ * they are (10, 16 bits): 192 bytes, or 208 in databases written by ChessBase '27, which have 16
+ * bytes more at the end of each record. In a record, as
  * numbers of 64 bits: where the moves are (8) and the annotations (16), the numbers of White (24),
  * Black (32), the tournament (40) and the annotator (48, a player). Then the result (0x58: 0 Black
  * won, 1 draw, 2 White won), round and subround (0x5a, 0x5c), the ratings (0x60, 0x70), the ECO
@@ -46,7 +48,10 @@ import java.util.stream.Stream;
  * databases that exist in both formats. No code of another reader was used. See THIRD-PARTY.md.
  */
 final class Cb2Database implements Closeable {
+    /** The length of a header record where the head does not say, and the least one has to have for what is read of it. */
     private static final int RECORD = 192, FRAME = 26;
+    /** The length of a header record of this database, and of the head before the records. */
+    private final int record;
     private static final long MAGIC = 0x1122334455667788L;
     /** No record of moves or annotations is anywhere near this big; a bigger size is damage. */
     private static final int MAX_RECORD = 16 << 20;
@@ -70,7 +75,11 @@ final class Cb2Database implements Closeable {
         this.moves = moves;
         this.annotations = annotations;
         this.codePage = codePage;
-        this.records = (int) Math.min(Integer.MAX_VALUE, Math.max(0, headers.size() / RECORD - 1));
+        ByteBuffer top = little(CbhDatabase.read(headers, 0, 12));
+        int said = top == null ? 0 : top.getShort(10) & 0xffff;
+        // believed only if the file is the head and whole records of that length; else the length of older databases
+        this.record = said >= RECORD && said <= 4096 && headers.size() % said == 0 ? said : RECORD;
+        this.records = (int) Math.min(Integer.MAX_VALUE, Math.max(0, headers.size() / record - 1));
         long head = 0;
         int slot = 0;
         int[] at = new int[0], size = new int[0];
@@ -156,7 +165,7 @@ final class Cb2Database implements Closeable {
     }
 
     private ByteBuffer header(int id) throws IOException {
-        return id < 1 || id > records ? null : little(CbhDatabase.read(headers, (long) id * RECORD, RECORD));
+        return id < 1 || id > records ? null : little(CbhDatabase.read(headers, (long) id * record, record));
     }
 
     /** The content of a record of the moves or of the annotations. */
@@ -378,7 +387,7 @@ final class Cb2Database implements Closeable {
      */
     String describe(int id) throws IOException {
         StringBuilder out = new StringBuilder();
-        out.append("records: ").append(records).append(", record asked for: ").append(id).append('\n');
+        out.append("records: ").append(records).append(" of ").append(record).append(" bytes, record asked for: ").append(id).append('\n');
         out.append(".2cbh ").append(headers.size()).append(" bytes, .2cbg ").append(moves.size()).append(" bytes, .2cba ")
                 .append(annotations == null ? "missing" : annotations.size() + " bytes").append(", .2lid ")
                 .append(names == null ? "missing or not understood" : names.size() + " bytes, head of " + namesHead

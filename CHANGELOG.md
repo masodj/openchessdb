@@ -2,6 +2,13 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.9.2 – 2026-12-21
+
+- **Databases of ChessBase '27 in the newer format (`.2cbh`) are imported.** Their header records
+  are 208 bytes long, not 192 as in databases written before; most games of such a database (Mega
+  Database 2027) were refused with *the record of the moves is damaged* or *the moves are outside
+  their file*, and millions of games were counted as texts. The length is now read from the file.
+
 ## 1.9.1 – 2026-12-20
 
 - **Search by material says more** - the line is now *Material, pattern* in *Search games*, and
