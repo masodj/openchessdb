@@ -1938,8 +1938,17 @@ public final class MainView extends JPanel {
      */
     private final KeyEventDispatcher replayKeys = this::replayKey;
 
+    /** The arrow to the right is held down: what comes of it now is the key repeating itself. */
+    private boolean rightHeld;
+
     boolean replayKey(KeyEvent e) {
         Component target = e.getComponent();
+        boolean right = e.getKeyCode() == KeyEvent.VK_RIGHT && e.getModifiersEx() == 0;
+        // a key that repeats itself goes through the game and stops at its end: it does not play moves of the opening tree
+        boolean repeated = right && e.getID() == KeyEvent.KEY_PRESSED && rightHeld;
+        if (e.getID() != KeyEvent.KEY_TYPED) {
+            rightHeld = right && e.getID() == KeyEvent.KEY_PRESSED;
+        }
         if (e.getID() != KeyEvent.KEY_PRESSED || target == null
                 || MenuSelectionManager.defaultManager().getSelectedPath().length > 0) {
             return false;
@@ -2001,7 +2010,7 @@ public final class MainView extends JPanel {
         boolean list = target instanceof JTable || target instanceof JList || target instanceof JComboBox;
         Runnable action = switch (e.getKeyCode()) {
             case KeyEvent.VK_LEFT -> () -> game().goBack();
-            case KeyEvent.VK_RIGHT -> () -> game().goForward();
+            case KeyEvent.VK_RIGHT -> repeated ? () -> game().goForward() : () -> game().goForwardOrPlay();
             case KeyEvent.VK_HOME -> () -> game().goToStart();
             case KeyEvent.VK_END -> () -> game().goToEnd();
             case KeyEvent.VK_UP -> list ? null : () -> game().previousVariation();
@@ -2326,6 +2335,11 @@ public final class MainView extends JPanel {
 
     OpeningTreePanel openingTree() {
         return game().openingTree;
+    }
+
+    /** The tab of an opening book in the game in front, or null. */
+    OpeningTreePanel bookTree(Path file) {
+        return game().bookTree(file);
     }
 
     OpeningTreePanel tablebase() {
@@ -3670,6 +3684,16 @@ public final class MainView extends JPanel {
         }
     }
 
+    /** The opening books that are tabs beside the opening tree, as they are remembered between runs. */
+    public static String books() {
+        return Books.shared().text();
+    }
+
+    /** Puts back the opening books that were remembered. */
+    public static void books(String remembered) {
+        Books.shared().restore(remembered);
+    }
+
     private File startDirectory() {
         DatabaseTab tab = active();
         return tab != null && tab.path().getParent() != null ? tab.path().getParent().toFile() : null;
@@ -3841,6 +3865,7 @@ public final class MainView extends JPanel {
 
     /** Stops what runs in the background (the engine); call when the application ends. */
     public void shutdown() {
+        Books.shared().close();
         List.copyOf(following).forEach(this::stopFollowing);
         multiboards().forEach(MultiBoard::shutdown);
         for (GamePane pane : games) {

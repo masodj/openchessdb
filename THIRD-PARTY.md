@@ -111,6 +111,22 @@ OpenChessDB is an independent open-source application that reads ChessBase's dat
 the sake of interoperability. "ChessBase" is a trademark of its owner and only names the format
 here. OpenChessDB is not affiliated with, endorsed by or sponsored by ChessBase GmbH.
 
+## Opening books
+
+The opening tree reads opening books in two formats; no code of another reader is in OpenChessDB
+for either.
+
+- **Polyglot** (`.bin`): the format is published by its author, Fabien Letouzey, with the 781
+  constants of the key of a position (`PolyglotKeys.java`).
+- **ChessBase** (`.ctg`, `.ctb`, `.cto`): the format was never published. `CtgBook.java` was
+  written from its public description, *The CTG (Chessbase book) format, unofficial
+  specification, version 0.2* (2007, by Steinar H. Gunderson, placed in the public domain), from
+  which it has the table of 64 numbers for the sum over a position and the codes of the moves.
+  The codes of a third queen, rook, bishop or knight, which that description does not have, and
+  the one code it has twice, are as later readers list them ([jja](https://git.sr.ht/~alip/jja),
+  [daydreamer](https://github.com/AaronBecker/daydreamer)) - facts of the format, taken as a
+  list, not as code. The reader was checked against a book that exists in both formats.
+
 ## Names of the openings
 
 The table of opening names (`openchessdb-ui/src/main/resources/cz/technecium/openchessdb/analysis/openings.tsv`)

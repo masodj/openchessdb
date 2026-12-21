@@ -243,6 +243,30 @@ class Cb2DatabaseTest {
     }
 
     @Test
+    void aStartPositionMayHaveAWordBeforeTheNumberOfItsMove() throws Exception {
+        // game 12248739 of Mega Database 2027, as its record has it: 1000 before the move number 37
+        String record = "fbffe803 25000000 00003dc1 3ec187c2 8cc28dc0 f8c2d2c1 16c1ccc2 00c3d1c2 22c206c3 a4c166c0 d8c20bc3 fcff491b "
+                + "c373be1c b69fdb46 ed5ebf48 73a06346 2fa160ae 1cb1fcad 8cb01909 f9889346 a15f5341 4588ed43 7b5e8f41 cb86af42 cf858341 "
+                + "195dfb41 21888b3c 9b89d53a eda05341 799fed43 d99c5941 b587933c 1ab0c946 3f9ac307 159a5506 3f9a7906 acafad47 a1af07ae "
+                + "1bb1b3ad eb994f06 af9966ae 9f5e1605 eca6d903 e9a7774a 9a5f6505 715f374b 1fa8014b 4198ffff";
+        byte[] bytes = java.util.HexFormat.of().parseHex(record.replace(" ", ""));
+        int[] words = new int[bytes.length / 2];
+        for (int i = 0; i < words.length; i++) {
+            words[i] = (bytes[2 * i] & 0xff) | (bytes[2 * i + 1] & 0xff) << 8;
+        }
+        CbhMoves.Tree tree = Cb2Moves.decode(words);
+        assertEquals("3r2k1/5pp1/4q1np/4p3/8/3r1P1P/2R2BPK/2R1Q3 w - - 0 37", tree.fen);
+        // without that word it is the same game
+        int[] plain = new int[words.length - 1];
+        plain[0] = words[0];
+        System.arraycopy(words, 2, plain, 1, plain.length - 1);
+        assertEquals(tree.fen, Cb2Moves.decode(plain).fen);
+        // a word that is no piece is still refused where a piece has to be
+        words[6] = 0;
+        assertEquals("unknown word 0000 in the start position", assertThrows(CbhException.class, () -> Cb2Moves.decode(words)).getMessage());
+    }
+
+    @Test
     void theHeadSaysHowLongTheRecordsAre() throws Exception {
         String[] games = new String[9];
         try (CbhDatabase db = CbhDatabase.open(header)) {

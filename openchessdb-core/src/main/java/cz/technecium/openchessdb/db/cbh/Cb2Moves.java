@@ -32,7 +32,9 @@ import java.util.List;
  *
  * <p>A start position is the number of the move, a word with the side to move in its lowest bit
  * and the castling rights in bits 8 to 11, a word that was always 0, and one word for each piece:
- * its kind and its square. A start position of Chess960 is its number alone.
+ * its kind and its square. A start position of Chess960 is its number alone. One game of a database
+ * of twelve million had a word more before the number of the move, 1000 - a number no start
+ * position of Chess960 has; what it says is not known, and the position is read without it.
  *
  * <p>That the moves are such words, and the values of the marks, is what the MIT-licensed cbvault
  * project says of the format; the rest was worked out from databases, by comparing them with the
@@ -330,10 +332,12 @@ final class Cb2Moves {
         if (end < 4 || end == words.length) {
             throw new CbhException("the start position is cut short");
         }
-        int number = Math.max(1, words[1]), flags = words[2];
+        // a word more before the three, where the three are followed by a word that is no piece
+        int first = end > 5 && words[1] > 959 && words[4] < PIECE ? 2 : 1;
+        int number = Math.max(1, words[first]), flags = words[first + 1];
         boolean black = (flags & 1) != 0;
         int[] at = new int[64];
-        for (int i = 4; i < end; i++) {
+        for (int i = first + 3; i < end; i++) {
             int w = words[i];
             if (w < PIECE || w >= PIECES_END) {
                 throw new CbhException(String.format("unknown word %04x in the start position", w));

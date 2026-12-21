@@ -2,6 +2,20 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.9.3 – 2026-12-21
+
+- **Opening books of your own beside the opening tree.** A right click on the tabs beside the
+  board (*Notation*, *Opening tree*) has *Add an opening book…*: a Polyglot book (`.bin`) or one
+  of ChessBase (`.ctg`) becomes a tab of its own, with the moves it has for the position on the
+  board. A book is read from the disk, without the internet; the books are remembered, and a
+  right click on the tab of a book removes it.
+- **The opening tree follows the game.** While the tree or a book is showing, the move the game
+  goes on with is picked out among its moves. At the end of the line the arrow to the right plays
+  the move picked out in the tree - the first, or the one you clicked.
+- A game of a ChessBase database in the newer format whose start position has one word more
+  before the number of its move is imported (one game of Mega Database 2027 was refused with
+  *unknown word 0000 in the start position*).
+
 ## 1.9.2 – 2026-12-21
 
 - **Databases of ChessBase '27 in the newer format (`.2cbh`) are imported.** Their header records

@@ -2,6 +2,19 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.9.3 – 2026-12-21
+
+- **Vlastní knihy zahájení vedle stromu zahájení.** Pravé kliknutí na záložky vedle šachovnice
+  (*Notace*, *Strom zahájení*) nabízí *Přidat knihu zahájení…*: kniha Polyglot (`.bin`) nebo
+  ChessBase (`.ctg`) dostane vlastní záložku s tahy, které má pro pozici na šachovnici. Kniha se
+  čte z disku, bez internetu; knihy se pamatují a pravým kliknutím na záložku knihy se odebere.
+- **Strom zahájení sleduje partii.** Když je vidět strom nebo kniha, je mezi jejich tahy označený
+  ten, kterým partie pokračuje. Na konci varianty šipka doprava zahraje tah označený ve stromu –
+  první, nebo ten, na který jste klikli.
+- Importuje se partie z databáze ChessBase v novějším formátu, jejíž výchozí pozice má před číslem
+  tahu jedno slovo navíc (jedna partie z Mega Database 2027 byla odmítnuta s hláškou
+  *unknown word 0000 in the start position*).
+
 ## 1.9.2 – 2026-12-21
 
 - **Importují se databáze z ChessBase '27 v novějším formátu (`.2cbh`).** Jejich hlavičkové záznamy

@@ -66,6 +66,8 @@ If OpenChessDB is useful to you, you can support its development on
   their own; when the file changes, the next download adds the games that are new.
 - **Opening tree.** A tab beside the notation shows what masters played in the position on the
   board, how those games ended and the best-known of them, from the opening explorer of Lichess.
+  An opening book of yours, in the format of Polyglot (`.bin`) or of ChessBase (`.ctg`), is a tab
+  of its own beside it, read without the internet.
 - **Endgame tablebase.** With seven men or fewer on the board, a *Tablebase* tab appears and shows
   every move and who wins after it with perfect play, from the Syzygy tablebase of Lichess.
 - **Chess960.** Games of Fischer random chess are imported, stored, searched and replayed like any
@@ -208,7 +210,11 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
    arrows that move all pieces by a file or a rank. Tick *Follow the board*
    and the list keeps to the position on the board while you make or replay moves.
 4. **Opening tree**: the *Opening tree* tab beside the notation lists the moves masters played in
-   the position on the board. Double-click a move to play it, or a game to open it. Selected games go onto the
+   the position on the board, from Lichess. An opening book of yours gets a tab of its own beside
+   it: right-click the tabs and choose *Add an opening book…* - a Polyglot book (`.bin`) or one of
+   ChessBase (`.ctg`, with its `.ctb` and `.cto` beside it); a right click on the tab of a book
+   removes it. A Polyglot book shows how much it prefers each move, a ChessBase book the games,
+   their results and the moves it recommends (green) or warns of (red). Double-click a move to play it, or a game to open it. Selected games go onto the
    clipboard with Ctrl+C or into an open database from the right-click menu. Once at most seven
    men are left (and nobody may castle), a *Tablebase* tab appears next to it: each move
    with its result, the moves to mate and DTZ (half-moves to the next capture or pawn move).

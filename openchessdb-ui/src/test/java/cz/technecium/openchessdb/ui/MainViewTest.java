@@ -13,11 +13,14 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import cz.technecium.openchessdb.db.ChessDatabase;
 import cz.technecium.openchessdb.model.MoveNode;
+import java.util.ArrayList;
 import java.util.List;
 import java.awt.Font;
 import java.awt.Point;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import cz.technecium.openchessdb.db.chess.Board;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1910,6 +1913,127 @@ class MainViewTest {
             javax.swing.SwingUtilities.invokeAndWait(() -> busy[0] = view.fetchingMasterGames());
         }
         assertFalse(busy[0], "the games arrived");
+    }
+
+    @Test
+    void theOpeningTreeShowsAnOpeningBookTheUserAdded() throws Exception {
+        // a Polyglot book: three moves of the start position, one after 1. e4
+        Board start = Board.start(), afterE4 = Board.fromFen("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1");
+        long[][] entries = {{start.hash(), 1 << 9 | 4 << 6 | 3 << 3 | 4, 600}, {start.hash(), 1 << 9 | 3 << 6 | 3 << 3 | 3, 300},
+                {start.hash(), 6 << 6 | 2 << 3 | 5, 100}, {afterE4.hash(), 6 << 9 | 2 << 6 | 4 << 3 | 2, 5}};
+        java.util.Arrays.sort(entries, (a, b) -> Long.compareUnsigned(a[0], b[0]));
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.allocate(entries.length * 16);
+        for (long[] e : entries) {
+            bytes.putLong(e[0]).putShort((short) e[1]).putShort((short) e[2]).putInt(0);
+        }
+        Path book = tmp.resolve("mine.bin"), missing = tmp.resolve("gone.bin");
+        Files.write(book, bytes.array());
+        try {
+            assertEquals(List.of("*Notation", "Opening tree"), tabs());
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().addBook(book));
+            assertEquals(List.of("Notation", "Opening tree", "*mine.bin"), tabs(), "the book is a tab of its own, and it is showing");
+            OpeningTreePanel tree = view.bookTree(book);
+            awaitTree(tree);
+            assertEquals("Moves in the book: 3", tree.titleText());
+            assertEquals("Weight", tree.moveTable().getColumnModel().getColumn(1).getHeaderValue());
+            assertEquals(3, tree.moveTable().getRowCount());
+            assertEquals("e4", tree.moveTable().getValueAt(0, 0));
+            assertEquals("60 %", tree.moveTable().getValueAt(0, 1));
+            assertEquals("Nf3", tree.moveTable().getValueAt(2, 0));
+            assertEquals("10 %", tree.moveTable().getValueAt(2, 1));
+            assertEquals("", tree.moveTable().getValueAt(0, 3));
+            assertNull(tree.gameTable().getParent(), "a book has no games to list");
+
+            // a game without moves: the first move of the book is picked out, and the arrow to the right plays
+            // the one that is - here the third, picked by hand
+            assertEquals(0, tree.moveTable().getSelectedRow());
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().goForward());
+            assertNull(view.current().san(), "the wheel and the button go through the game only: at its end they play nothing");
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                tree.moveTable().setRowSelectionInterval(2, 2);
+                view.game().goForwardOrPlay();
+            });
+            awaitTree(tree);
+            assertEquals("Nf3", view.current().san());
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().goForwardOrPlay());
+            assertEquals("Nf3", view.current().san(), "the book has nothing after 1. Nf3");
+            // the game goes on with 1. Nf3: that move is picked out in the book, and the arrow follows the game
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().goBack());
+            awaitTree(tree);
+            assertEquals(2, tree.moveTable().getSelectedRow());
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                tree.moveTable().setRowSelectionInterval(0, 0); // whatever is picked by hand
+                view.game().goForwardOrPlay();
+            });
+            awaitTree(tree);
+            assertEquals("Nf3", view.current().san());
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().goBack());
+            awaitTree(tree);
+
+            // a move picked in the book is played, and the book is asked for the position after it
+            javax.swing.SwingUtilities.invokeAndWait(() -> doubleClick(tree.moveTable(), 0));
+            awaitTree(tree);
+            assertEquals("e4", view.current().san());
+            assertEquals("Moves in the book: 1", tree.titleText());
+            assertEquals("c5", tree.moveTable().getValueAt(0, 0));
+            javax.swing.SwingUtilities.invokeAndWait(() -> doubleClick(tree.moveTable(), 0));
+            awaitTree(tree);
+            assertEquals("The book does not have this position.", tree.titleText());
+            assertEquals(0, tree.moveTable().getRowCount());
+
+            // the menu of a right click on the tabs: a book is added anywhere, and removed on its own tab
+            List<String> onTree = new ArrayList<>(), onBook = new ArrayList<>();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                for (java.awt.Component item : view.game().tabMenu(1).getComponents()) {
+                    onTree.add(((javax.swing.JMenuItem) item).getText());
+                }
+                for (java.awt.Component item : view.game().tabMenu(2).getComponents()) {
+                    onBook.add(((javax.swing.JMenuItem) item).getText());
+                }
+            });
+            assertEquals(List.of("Add an opening book\u2026"), onTree);
+            assertEquals(List.of("Add an opening book\u2026", "Remove the book mine.bin"), onBook);
+
+            // the books are remembered, each a tab again, after the opening tree; one whose file is gone says so
+            assertEquals(book + "\n" + missing + "\n", roundTrip(book + "\n" + missing + "\n"));
+            javax.swing.SwingUtilities.invokeAndWait(() -> {});
+            assertEquals(List.of("*Notation", "Opening tree", "mine.bin", "gone.bin"), tabs().stream().map(t -> t.replace("*", "")).map(
+                    t -> t.equals("Notation") ? "*Notation" : t).toList());
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().addBook(missing));
+            OpeningTreePanel gone = view.bookTree(missing);
+            awaitTree(gone);
+            assertTrue(gone.titleText().startsWith("The book gone.bin could not be read: "), gone.titleText());
+
+            // a book that is removed takes its tab along, and its file is closed
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                Books.shared().remove(missing);
+                Books.shared().remove(book);
+            });
+            javax.swing.SwingUtilities.invokeAndWait(() -> {});
+            assertEquals(List.of("Notation", "*Opening tree"), tabs());
+            assertNull(view.bookTree(book));
+            Files.delete(book);
+        } finally {
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.showOpeningTree(false);
+                MainView.books("");
+            });
+        }
+    }
+
+    private List<String> tabs() throws Exception {
+        List<String> titles = new ArrayList<>();
+        javax.swing.SwingUtilities.invokeAndWait(() -> titles.addAll(view.game().tabTitles()));
+        return titles;
+    }
+
+    private static String roundTrip(String books) throws Exception {
+        String[] text = new String[1];
+        javax.swing.SwingUtilities.invokeAndWait(() -> {
+            MainView.books(books);
+            text[0] = MainView.books();
+        });
+        return text[0];
     }
 
     private void awaitTree(OpeningTreePanel tree) throws Exception {

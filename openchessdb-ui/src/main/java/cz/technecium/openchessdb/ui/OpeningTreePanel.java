@@ -3,7 +3,9 @@ package cz.technecium.openchessdb.ui;
 import static cz.technecium.openchessdb.Texts.t;
 
 import cz.technecium.openchessdb.Texts;
+import cz.technecium.openchessdb.db.book.BookMove;
 import cz.technecium.openchessdb.db.chess.Board;
+import cz.technecium.openchessdb.db.chess.San;
 import cz.technecium.openchessdb.source.OpeningExplorer;
 import cz.technecium.openchessdb.source.Tablebase;
 import java.awt.BorderLayout;
@@ -15,6 +17,8 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,10 +43,14 @@ import javax.swing.table.TableCellRenderer;
  * Made for the endgame tablebase instead, it is the tab that shows, once at most seven men are left
  * and nobody may castle, every move that can be played and how the game ends after it with perfect play.
  * It asks the server only while it is shown, and not for every position that is passed in a hurry.
+ * Made for an opening book in a file the user added - see {@link Books} - it is the tab of that book:
+ * the moves the book has for the position, with what it says of them, read from the disk.
  */
 final class OpeningTreePanel extends JPanel {
     /** Positions looked at stay in memory: going back and forth in a game asks the server once. */
     private static final int REMEMBERED = 400;
+    /** A move a book recommends, and one it warns of. */
+    private static final Color RECOMMENDED = new Color(0x1B8A3A), AVOID = new Color(0xC62828);
     /** After the server asked for a pause, it is left alone for so long. */
     private static final long PAUSE_MILLIS = 60_000;
 
@@ -74,6 +82,8 @@ final class OpeningTreePanel extends JPanel {
     private final javax.swing.JMenu copyTo = new javax.swing.JMenu(t("list.copyTo"));
     private boolean active;
     private Board board;
+    /** The move the game goes on with from the position, or null. */
+    private String next;
     /** The position the tables show or are waiting for, as {@link #key}. */
     private String shown;
     /** Counts the requests, so that an answer for a position that was left is dropped. */
@@ -83,6 +93,11 @@ final class OpeningTreePanel extends JPanel {
     private final long[] pause;
     /** Whether this is the tab of the endgame tablebase rather than the one of the opening tree. */
     private final boolean tablebase;
+    /** The opening book this tab shows instead of Lichess, or null. */
+    private final Path book;
+
+    /** What a book has for a position: the moves as the tables show them, and as the book has them. */
+    private record BookAnswer(OpeningExplorer.Position position, List<BookMove> moves) {}
 
     OpeningTreePanel() {
         this(false);
@@ -95,8 +110,18 @@ final class OpeningTreePanel extends JPanel {
 
     /** @param pause until when the server is left alone, shared by the panels that ask the same server */
     OpeningTreePanel(boolean tablebase, long[] pause) {
+        this(tablebase, pause, null);
+    }
+
+    /** The tab of an opening book in a file. */
+    OpeningTreePanel(Path book) {
+        this(false, new long[1], book);
+    }
+
+    private OpeningTreePanel(boolean tablebase, long[] pause, Path book) {
         super(new BorderLayout());
         this.tablebase = tablebase;
+        this.book = book;
         this.pause = pause;
         delay.setRepeats(false);
         title.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
@@ -203,11 +228,32 @@ final class OpeningTreePanel extends JPanel {
                 gameMenu.show(gameTable, e.getX(), e.getY());
             }
         });
-        JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scroll(moveTable), scroll(gameTable));
-        split.setResizeWeight(0.6);
-        split.setBorder(null);
+        if (!tablebase) {
+            // a book marks moves: the ones it recommends green, the ones it warns of red
+            moveTable.getColumnModel().getColumn(0).setCellRenderer(new DefaultTableCellRenderer() {
+                private static final long serialVersionUID = 1L;
+
+                @Override
+                public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
+                    Component c = super.getTableCellRendererComponent(table, value, selected, focus, row, column);
+                    c.setFont(Figurines.forMoves(table.getFont()));
+                    BookMove.Mark mark = moves.mark(row);
+                    if (!selected) {
+                        c.setForeground(mark == BookMove.Mark.RECOMMENDED ? RECOMMENDED : mark == BookMove.Mark.AVOID ? AVOID : table.getForeground());
+                    }
+                    return c;
+                }
+            });
+        }
         add(title, BorderLayout.NORTH);
-        center.add(split, "tree");
+        if (book != null) {
+            center.add(scroll(moveTable), "tree"); // a book has no games to list below its moves
+        } else {
+            JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, scroll(moveTable), scroll(gameTable));
+            split.setResizeWeight(0.6);
+            split.setBorder(null);
+            center.add(split, "tree");
+        }
         center.add(scroll(endTable), "end");
         add(center, BorderLayout.CENTER);
         cards.show(center, tablebase ? "end" : "tree");
@@ -301,7 +347,19 @@ final class OpeningTreePanel extends JPanel {
 
     /** The position on the board changed. */
     void setPosition(Board position) {
+        setPosition(position, null);
+    }
+
+    /**
+     * The position on the board changed.
+     *
+     * @param next the move the game goes on with, in English notation, or null at the end of its line: among
+     *             the moves of the tree it is the one picked out, and where the game has none the first is
+     */
+    void setPosition(Board position, String next) {
+        this.next = next;
         board = position;
+        pickMove();
         if (active) {
             look(false);
         }
@@ -314,6 +372,29 @@ final class OpeningTreePanel extends JPanel {
 
     boolean loading() {
         return loading || delay.isRunning();
+    }
+
+    /** Picks out, among the moves shown, the one the game goes on with; without one, or if it is not among them, the first. */
+    private void pickMove() {
+        if (tablebase || moves.list.isEmpty()) {
+            return;
+        }
+        int row = 0;
+        for (int i = 0; i < moves.list.size(); i++) {
+            row = moves.list.get(i).san().equals(next) ? i : row;
+        }
+        moveTable.setRowSelectionInterval(row, row);
+        moveTable.scrollRectToVisible(moveTable.getCellRect(row, 0, true));
+    }
+
+    /**
+     * The move picked out among those of the tree, in English notation, or null if it shows none -
+     * also while it shows the moves of a position the board has left, as a tree that is not looked at does.
+     */
+    String pickedMove() {
+        int row = moveTable.getSelectedRow();
+        boolean ofThisPosition = active && board != null && key(board).equals(shown);
+        return tablebase || !ofThisPosition || loading() || row < 0 || row >= moves.list.size() ? null : moves.list.get(row).san();
     }
 
     String titleText() {
@@ -342,6 +423,24 @@ final class OpeningTreePanel extends JPanel {
         return tablebase ? key + " " + f[4] : key;
     }
 
+    /** What a book has for the position, as the tables show it. */
+    private static BookAnswer inBook(Path file, Board position) throws java.io.IOException {
+        List<BookMove> found = position.isChess960() ? List.of() : Books.shared().book(file).moves(position);
+        int[] legal = new int[Board.MAX_MOVES];
+        int count = position.legalMoves(legal);
+        List<OpeningExplorer.Move> list = new ArrayList<>();
+        long white = 0, draws = 0, black = 0;
+        for (BookMove m : found) {
+            boolean results = m.games() > 0 && m.white() >= 0 && m.draws() >= 0 && m.black() >= 0;
+            list.add(new OpeningExplorer.Move(San.format(position, m.move(), legal, count), results ? m.white() : 0, results ? m.draws() : 0,
+                    results ? m.black() : 0, m.rating()));
+            white += results ? m.white() : 0;
+            draws += results ? m.draws() : 0;
+            black += results ? m.black() : 0;
+        }
+        return new BookAnswer(new OpeningExplorer.Position(white, draws, black, "", list, List.of()), found);
+    }
+
     private void look(boolean atOnce) {
         if (board == null) {
             return;
@@ -354,14 +453,15 @@ final class OpeningTreePanel extends JPanel {
         asked++; // an answer still on its way is for another position
         loading = false;
         delay.stop();
-        if (tablebase ? !Tablebase.covers(board.toFen()) : board.isChess960()) {
+        if (tablebase ? !Tablebase.covers(board.toFen()) : book == null && board.isChess960()) {
             fill(null, tablebase ? t("tb.unknown") : t("tree.standardOnly"));
             return;
         }
         Object known = remembered.get(key);
         if (known != null) {
             fill(known, null);
-        } else if (atOnce) {
+        } else if (atOnce || book != null) { // a book is on the disk: nothing to wait for
+
             ask();
         } else {
             // the moves and games of the position left go at once: they are not to be picked for this one
@@ -375,7 +475,8 @@ final class OpeningTreePanel extends JPanel {
         if (!active || board == null || shown == null) {
             return;
         }
-        long wait = pause[0] - System.currentTimeMillis();
+        Path file = book;
+        long wait = file != null ? 0 : pause[0] - System.currentTimeMillis();
         if (wait > 0) {
             fill(null, t("tree.busy"));
             delay.setInitialDelay((int) wait + 100);
@@ -386,11 +487,15 @@ final class OpeningTreePanel extends JPanel {
         int request = ++asked;
         String key = shown;
         String fen = board.toFen();
+        Board position = board.copy();
         loading = true;
-        fill(null, t("tree.loading"));
+        fill(null, file != null ? " " : t("tree.loading"));
         new SwingWorker<Object, Void>() {
             @Override
             protected Object doInBackground() throws Exception {
+                if (file != null) {
+                    return inBook(file, position);
+                }
                 return tablebase ? Tablebase.lookup(fen, AboutDialog.version()) : OpeningExplorer.lookup(fen, AboutDialog.version());
             }
 
@@ -424,7 +529,8 @@ final class OpeningTreePanel extends JPanel {
                 } else {
                     shown = null;
                     String why = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
-                    fill(null, failure instanceof java.net.ConnectException || failure instanceof java.net.http.HttpTimeoutException
+                    fill(null, file != null ? t("tree.book.failed", file.getFileName(), why)
+                            : failure instanceof java.net.ConnectException || failure instanceof java.net.http.HttpTimeoutException
                             ? t("tree.offline")
                             : tablebase ? t("tb.failed", why) : t("tree.failed", why));
                 }
@@ -433,18 +539,31 @@ final class OpeningTreePanel extends JPanel {
     }
 
     private void fill(Object answer, String message) {
-        OpeningExplorer.Position position = answer instanceof OpeningExplorer.Position p ? p : null;
+        BookAnswer inBook = answer instanceof BookAnswer b ? b : null;
+        OpeningExplorer.Position position = inBook != null ? inBook.position() : answer instanceof OpeningExplorer.Position p ? p : null;
         Tablebase.Position end = answer instanceof Tablebase.Position p ? p : null;
         boolean white = board == null || board.whiteToMove();
-        moves.set(position == null ? List.of() : position.moves());
+        moves.set(position == null ? List.of() : position.moves(), inBook == null ? null : inBook.moves());
+        if (!tablebase) {
+            // a book that has weights has them where the others have the number of games
+            Object heading = moves.weights() ? t("tree.col.weight") : t("tree.col.games");
+            if (!heading.equals(moveTable.getColumnModel().getColumn(1).getHeaderValue())) {
+                moveTable.getColumnModel().getColumn(1).setHeaderValue(heading);
+                moveTable.getTableHeader().repaint();
+            }
+        }
         games.set(position == null ? List.of() : position.games());
         ends.set(end == null ? List.of() : end.moves(), white);
+        pickMove();
         if (message != null) {
             title.setText(message);
         } else if (end != null) {
             String result = end.checkmate() ? t("tb.checkmate") : end.stalemate() ? t("tb.stalemate") : outcome(end.outcome(), white);
             title.setText(result + (end.mate() > 0 && !end.checkmate() ? "   ·   " + t("tb.mate", end.mate()) : "")
                     + (end.dtz() != null && end.dtz() != 0 ? "   ·   DTZ " + Math.abs(end.dtz()) : ""));
+        } else if (inBook != null) {
+            title.setText(position.moves().isEmpty() ? t("tree.book.none")
+                    : position.total() == 0 ? t("tree.book.moves", position.moves().size()) : t("tree.book.total", position.total()));
         } else if (position.total() == 0) {
             title.setText(t("tree.none"));
         } else {
@@ -527,11 +646,29 @@ final class OpeningTreePanel extends JPanel {
     private static final class MoveModel extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
         private List<OpeningExplorer.Move> list = List.of();
+        /** The moves as a book has them, in the order of {@link #list}; null for the moves of Lichess. */
+        private List<BookMove> book;
+        /** The sum of the weights of the moves of a book that has weights, else 0. */
+        private long weight;
         private final String[] columns = {t("tree.col.move"), t("tree.col.games"), t("tree.col.results"), t("tree.col.rating")};
 
-        void set(List<OpeningExplorer.Move> moves) {
+        void set(List<OpeningExplorer.Move> moves, List<BookMove> ofBook) {
             list = moves;
+            book = ofBook;
+            weight = 0;
+            for (BookMove m : ofBook == null ? List.<BookMove>of() : ofBook) {
+                weight += Math.max(0, m.weight());
+            }
             fireTableDataChanged();
+        }
+
+        /** Whether the moves are those of a book that says how much it prefers each, rather than how often it was played. */
+        boolean weights() {
+            return book != null && !book.isEmpty() && book.get(0).weight() >= 0;
+        }
+
+        BookMove.Mark mark(int row) {
+            return book == null || row >= book.size() ? BookMove.Mark.NONE : book.get(row).mark();
         }
 
         @Override
@@ -553,8 +690,10 @@ final class OpeningTreePanel extends JPanel {
         public Object getValueAt(int row, int column) {
             OpeningExplorer.Move m = list.get(row);
             return switch (column) {
-                case 0 -> Texts.san(m.san());
-                case 1 -> java.text.NumberFormat.getIntegerInstance(Texts.language()).format(m.games());
+                case 0 -> Texts.san(m.san()) + (book == null ? "" : book.get(row).annotation());
+                case 1 -> weights() ? (weight == 0 ? "" : Math.round(100.0 * Math.max(0, book.get(row).weight()) / weight) + " %")
+                        : book != null && book.get(row).games() < 0 ? ""
+                        : java.text.NumberFormat.getIntegerInstance(Texts.language()).format(book != null ? book.get(row).games() : m.games());
                 case 2 -> m;
                 default -> m.rating() > 0 ? String.valueOf(m.rating()) : "";
             };

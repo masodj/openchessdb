@@ -92,6 +92,10 @@ final class GamePane extends JPanel {
     final OpeningTreePanel openingTree;
     /** The tab of the endgame tablebase; it is among the tabs only while the tables know the position on the board. */
     final OpeningTreePanel tablebase;
+    /** The tabs of the opening books the user added, by their files; see {@link Books}. */
+    private final java.util.Map<java.nio.file.Path, OpeningTreePanel> bookTabs = new java.util.LinkedHashMap<>();
+    /** Told by {@link Books} when a book is added or removed; a field, for the list holds it weakly. */
+    private final Runnable booksChanged = () -> SwingUtilities.invokeLater(this::showBooks);
     /** The user was looking at the tablebase when its tab went away: it is shown again when it comes back. */
     private boolean tablebaseWanted;
     /** Set while the tabs beside the board are changed by the program rather than by the user. */
@@ -223,8 +227,7 @@ final class GamePane extends JPanel {
         gameTabs.addTab(t("tab.tree"), null, openingTree, t("tab.tree.tip"));
         gameTabs.setFocusable(false);
         gameTabs.addChangeListener(e -> {
-            openingTree.setActive(showing && gameTabs.getSelectedComponent() == openingTree);
-            tablebase.setActive(showing && gameTabs.getSelectedComponent() == tablebase);
+            activateTrees(showing);
             if (!arrangingTabs) {
                 tablebaseWanted = false; // the user chose a tab
             }
@@ -237,6 +240,27 @@ final class GamePane extends JPanel {
             host.status(t("copy.done", ids.size()));
         }));
         openingTree.copyTargets(() -> host.masterGameTargets(this));
+        // a right click on the tabs: an opening book is added as a tab of its own, and removed on its tab
+        gameTabs.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                popup(e);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                popup(e);
+            }
+
+            private void popup(java.awt.event.MouseEvent e) {
+                int tab = gameTabs.indexAtLocation(e.getX(), e.getY());
+                if (e.isPopupTrigger() && tab >= 0) {
+                    tabMenu(tab).show(gameTabs, e.getX(), e.getY());
+                }
+            }
+        });
+        Books.shared().listen(booksChanged);
+        showBooks();
         gameArea.add(headerPanel, BorderLayout.NORTH);
         gameArea.setPreferredSize(new Dimension(560, 520));
         if (multiboard != null) {
@@ -339,6 +363,11 @@ final class GamePane extends JPanel {
         if (gameTabs.indexOfComponent(tablebase) < 0) {
             SwingUtilities.updateComponentTreeUI(tablebase); // not among the tabs now, but it will be
         }
+        for (OpeningTreePanel book : bookTabs.values()) {
+            if (gameTabs.getSelectedComponent() != book) {
+                SwingUtilities.updateComponentTreeUI(book);
+            }
+        }
         notation.themeChanged();
         notation.showGame(tree, current);
     }
@@ -357,8 +386,7 @@ final class GamePane extends JPanel {
             if (on) {
                 kibitzers.setPosition(current.board());
             }
-            openingTree.setActive(on && gameTabs.getSelectedComponent() == openingTree);
-            tablebase.setActive(on && gameTabs.getSelectedComponent() == tablebase);
+            activateTrees(on);
             return;
         }
         if (on) {
@@ -372,8 +400,7 @@ final class GamePane extends JPanel {
             paused = kibitzers.kibitzers().stream().filter(KibitzerPanel::isRunning).toList();
             paused.forEach(kibitzer -> kibitzer.setRunning(false));
         }
-        openingTree.setActive(on && gameTabs.getSelectedComponent() == openingTree);
-        tablebase.setActive(on && gameTabs.getSelectedComponent() == tablebase);
+        activateTrees(on);
     }
 
     boolean inSight() {
@@ -519,6 +546,7 @@ final class GamePane extends JPanel {
         }
         openingTree.setActive(false); // nothing asks a server for a game that is closed
         tablebase.setActive(false);
+        bookTabs.values().forEach(book -> book.setActive(false));
     }
 
     String detailsText() {
@@ -591,8 +619,11 @@ final class GamePane extends JPanel {
         if (multiboard == null || showing) {
             kibitzers.setPosition(current.board()); // of the games of a multiboard, only the one with the focus
         }
-        openingTree.setPosition(current.board());
+        // the trees pick out the move the game goes on with
+        String next = current.next() == null ? null : current.next().san();
+        openingTree.setPosition(current.board(), next);
         tablebase.setPosition(current.board());
+        bookTabs.values().forEach(book -> book.setPosition(current.board(), next));
         offerTablebase(cz.technecium.openchessdb.source.Tablebase.covers(current.board().toFen()));
         host.positionShown(GamePane.this);
     }
@@ -645,6 +676,90 @@ final class GamePane extends JPanel {
     }
 
     // --- the opening tree ---
+
+    /** The tree, the tablebase and the books look their position up only while their tab is the one showing. */
+    private void activateTrees(boolean on) {
+        java.awt.Component selected = gameTabs.getSelectedComponent();
+        openingTree.setActive(on && selected == openingTree);
+        tablebase.setActive(on && selected == tablebase);
+        bookTabs.forEach((file, book) -> book.setActive(on && selected == book));
+    }
+
+    /** Makes the tabs of the opening books those of the list: after the opening tree, in the order they were added. */
+    private void showBooks() {
+        List<java.nio.file.Path> files = Books.shared().files();
+        arrangingTabs = true;
+        try {
+            for (var gone = bookTabs.entrySet().iterator(); gone.hasNext();) {
+                var tab = gone.next();
+                if (!files.contains(tab.getKey())) {
+                    if (gameTabs.getSelectedComponent() == tab.getValue()) {
+                        gameTabs.setSelectedComponent(openingTree);
+                    }
+                    tab.getValue().setActive(false);
+                    gameTabs.remove(tab.getValue());
+                    gone.remove();
+                }
+            }
+            for (java.nio.file.Path file : files) {
+                if (!bookTabs.containsKey(file)) {
+                    OpeningTreePanel book = new OpeningTreePanel(file);
+                    book.onMove(this::playTreeMove);
+                    if (current != null) {
+                        book.setPosition(current.board(), current.next() == null ? null : current.next().san());
+                    }
+                    gameTabs.insertTab(file.getFileName().toString(), null, book, t("tab.book.tip", file),
+                            gameTabs.indexOfComponent(openingTree) + 1 + bookTabs.size());
+                    bookTabs.put(file, book);
+                }
+            }
+        } finally {
+            arrangingTabs = false;
+        }
+        activateTrees(showing);
+    }
+
+    /** The menu of a right click on a tab: adds an opening book, and on the tab of a book removes it. */
+    javax.swing.JPopupMenu tabMenu(int tab) {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        menu.add(t("tab.book.add")).addActionListener(e -> chooseBook());
+        bookTabs.forEach((file, book) -> {
+            if (gameTabs.getComponentAt(tab) == book) {
+                menu.add(t("tab.book.remove", file.getFileName())).addActionListener(e -> Books.shared().remove(file));
+            }
+        });
+        return menu;
+    }
+
+    private void chooseBook() {
+        javax.swing.JFileChooser chooser = new javax.swing.JFileChooser();
+        chooser.setDialogTitle(t("tab.book.add.title"));
+        chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(t("tab.book.add.filter"), "bin", "ctg"));
+        if (chooser.showOpenDialog(host.windowOf(this)) == javax.swing.JFileChooser.APPROVE_OPTION) {
+            addBook(chooser.getSelectedFile().toPath());
+        }
+    }
+
+    /** Adds an opening book as a tab of every game, and shows its tab in this one. */
+    void addBook(java.nio.file.Path file) {
+        java.nio.file.Path book = Books.shared().add(file);
+        showBooks(); // now, and not when this game is told of the list
+        gameTabs.setSelectedComponent(bookTabs.get(book));
+    }
+
+    /** The tab of an opening book, or null if the book is not among the tabs. */
+    OpeningTreePanel bookTree(java.nio.file.Path file) {
+        return bookTabs.get(file.toAbsolutePath().normalize());
+    }
+
+    /** The titles of the tabs beside the board, the one showing with a star; for tests. */
+    List<String> tabTitles() {
+        List<String> titles = new java.util.ArrayList<>();
+        for (int i = 0; i < gameTabs.getTabCount(); i++) {
+            titles.add((gameTabs.getSelectedIndex() == i ? "*" : "") + gameTabs.getTitleAt(i));
+        }
+        return titles;
+    }
 
     OpeningTreePanel openingTree() {
         return openingTree;
@@ -1003,6 +1118,19 @@ final class GamePane extends JPanel {
     void goForward() {
         if (current.next() != null) {
             select(current.next());
+        }
+    }
+
+    /**
+     * A move on, as the arrow to the right asks for it: the next move of the game - or, at the end
+     * of its line, while the opening tree or an opening book is showing, the move picked out there
+     * is played. Only the key does that: the wheel and the button stop at the end of the game.
+     */
+    void goForwardOrPlay() {
+        if (current.next() != null) {
+            select(current.next());
+        } else if (gameTabs.getSelectedComponent() instanceof OpeningTreePanel tree && tree.pickedMove() != null) {
+            playTreeMove(tree.pickedMove());
         }
     }
 

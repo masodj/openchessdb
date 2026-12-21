@@ -21,6 +21,17 @@ import javax.swing.Timer;
 public final class OpenChessDB {
     /** Preferences: the databases that were open (one path per line) and the one whose tab was chosen. */
     private static final String DATABASES = "databases", LAST_DATABASE = "lastDatabase";
+    /** Preferences: the opening books of the opening tree, a line for each, the one shown marked. */
+    private static final String BOOKS = "openingBooks";
+
+    /** A list of lines as preferences can hold it: without the lines that are too many. */
+    private static String cut(String lines) {
+        String text = lines;
+        while (text.length() > Preferences.MAX_VALUE_LENGTH) {
+            text = text.substring(0, text.lastIndexOf('\n', text.length() - 2) + 1);
+        }
+        return text;
+    }
     /** The splash screen stays at least this long, so that it does not merely flash by. */
     private static final int SPLASH_MILLIS = 1200;
 
@@ -124,6 +135,11 @@ public final class OpenChessDB {
         long shown = System.currentTimeMillis();
         // in a later event, so that the splash screen is on the screen before the work starts
         SwingUtilities.invokeLater(() -> {
+            try {
+                cz.technecium.openchessdb.ui.MainView.books(Preferences.userNodeForPackage(OpenChessDB.class).get(BOOKS, ""));
+            } catch (RuntimeException e) {
+                // preferences are a convenience only
+            }
             buildWindow(databases, database);
             // the games of the last session again, in their tabs and multiboards
             view.reopen(OpenGames.remembered());
@@ -471,6 +487,11 @@ public final class OpenChessDB {
                 frame.getExtendedState(), fullScreen());
         remember(view.databasePaths(), view.databasePath());
         OpenGames.remember(view.openGames());
+        try {
+            Preferences.userNodeForPackage(OpenChessDB.class).put(BOOKS, cut(cz.technecium.openchessdb.ui.MainView.books()));
+        } catch (RuntimeException e) {
+            // preferences are a convenience only
+        }
         try {
             Preferences.userNodeForPackage(OpenChessDB.class).flush(); // now, and not when the Java machine gets to it on its way out
         } catch (java.util.prefs.BackingStoreException | RuntimeException e) {
