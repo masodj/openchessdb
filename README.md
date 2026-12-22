@@ -44,7 +44,7 @@ If OpenChessDB is useful to you, you can support its development on
 - **ChessBase databases.** *Import* also reads a ChessBase database, in the classic format and in
   the newer one of ChessBase 17 and later: choose its `.cbh` or `.2cbh` file, or the `.cbv`
   archive it was packed into, and the games come over with their variations, comments and move
-  symbols.
+  symbols. So do the databases of the oldest ChessBase and of Fritz for DOS (`.cbf`).
 - **Your games from Lichess and Chess.com.** Name a player and OpenChessDB downloads their games
   into a database of its own; later downloads fetch only what is new. Copy the games you want to
   keep into your own database.
@@ -314,7 +314,8 @@ docs/        the website (GitHub Pages) and the images for this page
 - Position search covers the main line of a game, not its variations.
 - ChessBase databases are read, and only read: in the classic format a `.cbh` file with its
   `.cbg`, `.cba`, `.cbp`, `.cbt` files beside it, in the newer format a `.2cbh` file with its
-  `.2cbg`, `.2cba`, `.2lid` files, or all of them packed in a `.cbv` archive. Not
+  `.2cbg`, `.2cba`, `.2lid` files, or all of them packed in a `.cbv` archive; in the oldest
+  format a `.cbf` file with its `.cbi` file. Not
   read: archives protected by a password (`.cbz`), coloured arrows and
   squares, clock times and engine evaluations, training questions, pictures and sounds, and the
   texts between the games. Names and comments

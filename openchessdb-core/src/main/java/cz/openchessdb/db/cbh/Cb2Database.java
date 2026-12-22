@@ -47,7 +47,7 @@ import java.util.stream.Stream;
  * are as the MIT-licensed cbvault project describes them; the rest was worked out here from
  * databases that exist in both formats. No code of another reader was used. See THIRD-PARTY.md.
  */
-final class Cb2Database implements Closeable {
+final class Cb2Database implements CbhDatabase.Format {
     /** The length of a header record where the head does not say, and the least one has to have for what is read of it. */
     private static final int RECORD = 192, FRAME = 26;
     /** The length of a header record of this database, and of the head before the records. */
@@ -156,7 +156,8 @@ final class Cb2Database implements Closeable {
         }
     }
 
-    int records() {
+    @Override
+    public int records() {
         return records;
     }
 
@@ -190,7 +191,8 @@ final class Cb2Database implements Closeable {
      *
      * @return the PGN, or null if the record is not a game
      */
-    String pgn(int id) throws IOException, CbhException {
+    @Override
+    public String pgn(int id) throws IOException, CbhException {
         ByteBuffer h = header(id);
         if (h == null) {
             throw new CbhException("no record " + id);
@@ -385,7 +387,8 @@ final class Cb2Database implements Closeable {
      * the files, the record of the header in hexadecimal, where it says the moves and annotations
      * are, the bytes there, and what reading the game gives. Nothing of it is the name of a player.
      */
-    String describe(int id) throws IOException {
+    @Override
+    public String describe(int id) throws IOException {
         StringBuilder out = new StringBuilder();
         out.append("records: ").append(records).append(" of ").append(record).append(" bytes, record asked for: ").append(id).append('\n');
         out.append(".2cbh ").append(headers.size()).append(" bytes, .2cbg ").append(moves.size()).append(" bytes, .2cba ")

@@ -80,6 +80,19 @@ public final class CbhDatabase implements Closeable {
             return reasons;
         }
 
+        private long cutCount;
+        private final List<String> cut = new ArrayList<>();
+
+        /** How many games were taken without a part that could not be read. */
+        public long cutCount() {
+            return cutCount;
+        }
+
+        /** Which games those are and what was left out, the first of them. */
+        public List<String> cut() {
+            return cut;
+        }
+
         /** Why the first of the failed games could not be read. */
         public List<String> errors() {
             return errors;
@@ -99,10 +112,32 @@ public final class CbhDatabase implements Closeable {
     private final int wideRecord;
     private final Names players, tournaments, annotators;
     private final Charset codePage;
-    /** The reader of the newer format, if the database is in it: then it does the reading and the fields above are unused. */
-    private final Cb2Database modern;
+    /** The reader of another format, if the database is in one: then it does the reading and the fields above are unused. */
+    private final Format modern;
 
-    private CbhDatabase(Path path, Cb2Database modern) {
+    /** A reader of a format of ChessBase other than CBH: the newer one (2CBH) or the oldest (CBF). */
+    interface Format extends java.io.Closeable {
+        /** The number of records, which are numbered from 1. */
+        int records();
+
+        /** The game of a record as PGN, or null if the record is not a game or is a deleted one. */
+        String pgn(int id) throws IOException, CbhException;
+
+        /** Whether the record is a deleted game. */
+        default boolean deleted(int id) throws IOException, CbhException {
+            return false;
+        }
+
+        /** What was left out of the game that {@link #pgn} gave last, for the report of an import; null if nothing. */
+        default String cut() {
+            return null;
+        }
+
+        /** What the files hold about a record, for a report. */
+        String describe(int id) throws IOException;
+    }
+
+    private CbhDatabase(Path path, Format modern) {
         this.path = path;
         this.modern = modern;
         this.headers = null;
@@ -135,8 +170,8 @@ public final class CbhDatabase implements Closeable {
 
     /** Whether the file looks like the header file of a ChessBase database. */
     public static boolean isCbh(Path file) {
-        // also the newer format, whose header file is .2cbh
-        return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith("cbh");
+        // also the newer format, whose header file is .2cbh, and the oldest, whose games are in a .cbf
+        return file.getFileName().toString().toLowerCase(Locale.ROOT).endsWith("cbh") || CbfDatabase.isCbf(file);
     }
 
     /**
@@ -158,6 +193,9 @@ public final class CbhDatabase implements Closeable {
     public static CbhDatabase open(Path cbh, Charset codePage) throws IOException {
         if (!Files.isRegularFile(cbh)) {
             throw new IOException("No such file: " + cbh);
+        }
+        if (CbfDatabase.isCbf(cbh)) {
+            return new CbhDatabase(cbh, CbfDatabase.open(cbh, codePage));
         }
         if (Cb2Database.is2cbh(cbh)) {
             return new CbhDatabase(cbh, Cb2Database.open(cbh, codePage));
@@ -333,8 +371,18 @@ public final class CbhDatabase implements Closeable {
     private String pgn(int id, Progress progress) throws IOException, CbhException {
         if (modern != null) {
             String pgn = modern.pgn(id);
+            if (pgn != null && progress != null && modern.cut() != null) {
+                progress.cutCount++;
+                if (progress.cut.size() < cz.openchessdb.db.ImportResult.CUT_GAMES_AT_MOST) {
+                    progress.cut.add("ChessBase game " + id + ": " + modern.cut());
+                }
+            }
             if (pgn == null && progress != null) {
-                progress.texts++;
+                if (modern.deleted(id)) {
+                    progress.deleted++;
+                } else {
+                    progress.texts++;
+                }
             }
             return pgn;
         }

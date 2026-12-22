@@ -10,7 +10,7 @@ searching, above all by exact position:
 - adding, editing and deleting games after the initial import; a deleted game can be brought
   back until the database is compacted
 - PGN import on all cores and PGN export
-- import of ChessBase databases in the classic and the newer format (`.cbh`, `.2cbh`, or packed as `.cbv`)
+- import of ChessBase databases in the classic and the newer format (`.cbh`, `.2cbh`, the old `.cbf`, or packed as `.cbv`)
 
 Standard chess and Chess960 (Fischer random chess): `Chess960.start(number)` gives any of the 960
 start positions, `GameFilter.chess960()` the Chess960 games of a database.
@@ -23,11 +23,11 @@ Java 25 and Maven.
 mvn package
 ```
 
-This runs the tests and produces `target/openchessdb-core-1.9.3.jar`.
+This runs the tests and produces `target/openchessdb-core-1.9.4.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.openchessdb:openchessdb-core:1.9.3`.
+Maven coordinates: `cz.openchessdb:openchessdb-core:1.9.4`.
 
 Everything an application needs is in the package `cz.openchessdb.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `cbh`, `util`) are internals.
@@ -140,7 +140,8 @@ cancelled. Only one process may have a database open at a time; nothing enforces
 
 `importCbh` reads a ChessBase database: in the classic format, given by its `.cbh` file with the
 `.cbg`, `.cba`, `.cbp`, `.cbt` files beside it, or in the newer format of ChessBase 17 and later,
-given by its `.2cbh` file with the `.2cbg`, `.2cba`, `.2lid` files; `importCbv` unpacks a `.cbv` archive into a
+given by its `.2cbh` file with the `.2cbg`, `.2cba`, `.2lid` files, or in the oldest format (ChessBase and
+Fritz for DOS), given by its `.cbf` file with the `.cbi` file; `importCbv` unpacks a `.cbv` archive into a
 temporary directory first. Both only read. The `codePage` says how to read names and comments that
 are not UTF-8: the Windows code page of the computer the database was written on (windows-1252 in
 western Europe, windows-1250 for Czech).
@@ -161,7 +162,7 @@ The jar is also a small command-line tool on top of the same API. It imports PGN
 import, restoring deleted games and compacting are in the API, not on the command line.
 
 ```
-java -jar target/openchessdb-core-1.9.3.jar <command> <db> ...
+java -jar target/openchessdb-core-1.9.4.jar <command> <db> ...
 ```
 
 | Command | What it does |
@@ -191,9 +192,9 @@ Search filters:
 Example:
 
 ```
-java -jar target/openchessdb-core-1.9.3.jar import mydb.tby games.pgn
-java -jar target/openchessdb-core-1.9.3.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
-java -jar target/openchessdb-core-1.9.3.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+java -jar target/openchessdb-core-1.9.4.jar import mydb.tby games.pgn
+java -jar target/openchessdb-core-1.9.4.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/openchessdb-core-1.9.4.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
 ```
 
 ## How position search works
@@ -356,6 +357,6 @@ src/main/java/cz/openchessdb/db/chess/    board, legal move generation, SAN, Zob
 src/main/java/cz/openchessdb/db/pgn/      PGN parser, splitter for parallel import, writer
 src/main/java/cz/openchessdb/db/store/    games.hdr, moves.dat, names.dat, record codec, importer
 src/main/java/cz/openchessdb/db/index/    position index
-src/main/java/cz/openchessdb/db/cbh/      reader of ChessBase databases (.cbh, .2cbh) and archives (.cbv)
+src/main/java/cz/openchessdb/db/cbh/      reader of ChessBase databases (.cbh, .2cbh, .cbf) and archives (.cbv)
 src/main/java/cz/openchessdb/db/util/     parallel tasks with results in submission order
 ```

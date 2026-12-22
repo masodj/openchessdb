@@ -229,9 +229,12 @@ public final class ChessDatabase implements AutoCloseable {
             }
             List<String> errors = new java.util.ArrayList<>(progress.errors());
             errors.addAll(r.errors());
-            return new ImportResult(r.imported(), r.rejected() + progress.failed(), r.gamesWithTruncatedVariations(),
+            // games the reader took without a part of them come first among the games cut short
+            List<String> cut = new java.util.ArrayList<>(progress.cut());
+            cut.addAll(r.cutGames());
+            return new ImportResult(r.imported(), r.rejected() + progress.failed(), r.gamesWithTruncatedVariations() + progress.cutCount(),
                     List.copyOf(errors), progress.deleted(), progress.texts(), ImportResult.sorted(progress.reasons(), r.reasons()),
-                    r.cutGames());
+                    List.copyOf(cut));
         }
     }
 

@@ -2,8 +2,13 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
-## Nevydáno
+## 1.9.4 – 2026-12-22
 
+- *Import* načte i databáze v nejstarším formátu ChessBase, tedy z ChessBase a Fritze pro DOS:
+  vyber soubor `.cbf` (vedle něj musí být soubor `.cbi`). Partie se převezmou s variantami,
+  komentáři, hodnocením tahů a výchozí pozicí; kolo a komentátor zapsaní ve jménech se z nich
+  vyjmou. Partie, u které nejde přečíst jen poslední tah, se převezme bez něj s poznámkou
+  v komentáři. Partii, kterou nejde přečíst, popíše zpráva o importu jako u ostatních formátů ChessBase.
 - Balíčky programu i knihovny jsou nově pod `cz.openchessdb` a artefakt Maven knihovny je
   `cz.openchessdb:openchessdb-core`. Nastavení se při prvním spuštění převezme. Na Macu se s tím
   změnil identifikátor aplikace (`cz.openchessdb`).

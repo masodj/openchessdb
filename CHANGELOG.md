@@ -2,8 +2,14 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
-## Unreleased
+## 1.9.4 – 2026-12-22
 
+- *Import* also reads databases in the oldest format of ChessBase, the one of ChessBase and Fritz
+  for DOS: choose the `.cbf` file (its `.cbi` file must be beside it). Games come over with their
+  variations, comments, move symbols and start positions; a round and an annotator written into
+  the names are taken out of them. A game whose last move alone cannot be read is taken without
+  it, with a comment saying so. A game that cannot be read is described in the import report,
+  as with the other ChessBase formats.
 - The packages of the program and of the library are now under `cz.openchessdb`, and the Maven
   artifact of the library is `cz.openchessdb:openchessdb-core`. The settings are taken over at the
   first start. On a Mac the identifier of the application changed with it (`cz.openchessdb`).

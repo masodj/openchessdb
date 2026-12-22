@@ -67,6 +67,14 @@ names, the items of annotations - was worked out for OpenChessDB by comparing a 
 exists in both formats (cbvault's public test corpus of games from Lichess, CC0) with what the
 reader of the classic format gives for it, and was then checked on a larger database.
 
+The reader of the oldest format (`.cbf` with `.cbi`, in `CbfDatabase.java`) is no port of anyone's
+code either. No description of that format was published. Its facts - how the game data, the
+names and the moves are made unreadable, what the bytes of the game data mean, the order in which
+ChessBase listed the moves of a position, and how comments and start positions are stored - were
+learned from what two programs under the GPL do: CBUFF 0.9.0 (Anjo Anjewierden and Horst Aurisch,
+1993) and [Scidb](https://scidb.sourceforge.net/) (Gregor Cramer). The reader was written anew
+from those facts and checked on a database that came with Fritz 3; no code of either was used.
+
 What was worked from, exactly:
 
 | Project | Revision | License of that revision |
