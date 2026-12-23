@@ -1024,6 +1024,7 @@ final class GamePane extends JPanel {
     void movePlayed(int move) {
         boolean existed = tree.childPlaying(current, move) != null;
         current = tree.play(current, move);
+        Sounds.play(Sounds.of(current.san()));
         if (existed) {
             select(current);
         } else {
@@ -1118,6 +1119,7 @@ final class GamePane extends JPanel {
     void goForward() {
         if (current.next() != null) {
             select(current.next());
+            Sounds.play(Sounds.of(current.san())); // a step through the game is heard; a jump is not
         }
     }
 
@@ -1128,7 +1130,7 @@ final class GamePane extends JPanel {
      */
     void goForwardOrPlay() {
         if (current.next() != null) {
-            select(current.next());
+            goForward();
         } else if (gameTabs.getSelectedComponent() instanceof OpeningTreePanel tree && tree.pickedMove() != null) {
             playTreeMove(tree.pickedMove());
         }

@@ -42,7 +42,26 @@ public final class GameListPanel extends JPanel {
     private static final int[] WIDTHS = {60, 190, 50, 190, 50, 60, 90, 250, 50, 45, 50, 46};
 
     private final Model model = new Model();
-    private final JTable table = new JTable(model);
+    private final JTable table = new JTable(model) {
+        private java.awt.Font plain, crossed;
+
+        @Override
+        public java.awt.Component prepareRenderer(javax.swing.table.TableCellRenderer renderer, int row, int column) {
+            java.awt.Component c = super.prepareRenderer(renderer, row, column);
+            // a deleted game is crossed out
+            boolean gone = model.list != null && row < model.list.size() && isDeleted(model.list.id(row));
+            if (plain != getFont()) {
+                plain = getFont();
+                crossed = plain.deriveFont(java.util.Map.of(java.awt.font.TextAttribute.STRIKETHROUGH,
+                        java.awt.font.TextAttribute.STRIKETHROUGH_ON));
+            }
+            c.setFont(gone ? crossed : plain);
+            if (!isRowSelected(row)) {
+                c.setForeground(gone ? javax.swing.UIManager.getColor("Label.disabledForeground") : getForeground());
+            }
+            return c;
+        }
+    };
     private final JTextField filter = new JTextField(22);
     /** Which side the searched player has; the items are in the order of {@link PlayerSide}. */
     private final JComboBox<String> side = new JComboBox<>(
@@ -63,6 +82,8 @@ public final class GameListPanel extends JPanel {
     private Runnable onShowAll = () -> {};
     private IntConsumer onOpen = id -> {};
     private IntConsumer onOpenInTab = id -> {};
+    private IntConsumer onActivate = id -> {};
+    private Runnable onNext = () -> {}, onPrevious = () -> {};
     private java.util.function.Consumer<int[]> onMultiboard = ids -> {};
     private java.util.function.Consumer<int[]> onOpenInTabs = ids -> {};
     private java.util.function.Supplier<java.util.List<Target>> multiboards = java.util.List::of;
@@ -77,8 +98,12 @@ public final class GameListPanel extends JPanel {
     private Runnable onProfile = () -> {};
     private Runnable onDelete = () -> {};
     private Runnable onRestore = () -> {};
-    /** Says whether a game of the list is a deleted one. */
-    private java.util.function.IntPredicate deleted = id -> false;
+    /** Gives the ids of the deleted games of the database; asked each time the list is given new games. */
+    private java.util.function.Supplier<java.util.BitSet> deletedIds = java.util.BitSet::new;
+    /** The deleted games as they were when the list got its games. */
+    private java.util.BitSet gone = new java.util.BitSet();
+    /** Whether the list is one of deleted games, asked for as such: then they are its games like any others. */
+    private boolean deletedOnly;
     private final javax.swing.JMenuItem restore = new javax.swing.JMenuItem(t("list.restore"));
     /** The part of the menu that copies the selected games straight into another open database. */
     private final javax.swing.JMenu copyTo = new javax.swing.JMenu(t("list.copyTo"));
@@ -98,6 +123,19 @@ public final class GameListPanel extends JPanel {
                 multiboard = menu.add(t("list.multiboard"));
         javax.swing.JMenu addToMultiboard = new javax.swing.JMenu(t("list.multiboard.add"));
         menu.add(addToMultiboard);
+        menu.addSeparator();
+        // the keys that go through the list from anywhere, said where they are looked for
+        javax.swing.JMenuItem next = menu.add(t("list.next")), previous = menu.add(t("list.previous"));
+        next.setAccelerator(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F10, 0));
+        int shortcut = java.awt.event.InputEvent.CTRL_DOWN_MASK;
+        try {
+            shortcut = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx(); // the Command key on a Mac
+        } catch (RuntimeException e) {
+            // no screen: there is no platform to ask
+        }
+        previous.setAccelerator(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F10, shortcut));
+        next.addActionListener(e -> onNext.run());
+        previous.addActionListener(e -> onPrevious.run());
         multiboard.addActionListener(e -> onMultiboard.accept(selectedGames()));
         open.addActionListener(e -> {
             if (selectedGame() >= 0) {
@@ -135,7 +173,7 @@ public final class GameListPanel extends JPanel {
                 addToMultiboard.setVisible(addToMultiboard.getItemCount() > 0); // only where there is one to add to
                 addToMultiboard.setEnabled(toOpen > 0);
                 addToMultiboard.setToolTipText(why);
-                restore.setVisible(Arrays.stream(selectedGames()).anyMatch(deleted)); // only where there is something to restore
+                restore.setVisible(Arrays.stream(selectedGames()).anyMatch(gone::get)); // only where there is something to restore
             }
 
             @Override
@@ -187,13 +225,21 @@ public final class GameListPanel extends JPanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 int row = table.rowAtPoint(e.getPoint());
+                // the wheel of the mouse, pressed: the game gets a tab of its own, as a link does in a browser
+                if (row >= 0 && model.list != null && javax.swing.SwingUtilities.isMiddleMouseButton(e)) {
+                    table.setRowSelectionInterval(row, row);
+                    onOpenInTab.accept(model.list.id(row));
+                    return;
+                }
                 // the left button only: with the right one "meta" is set as well, and the menu is what was asked for
                 if (e.getClickCount() == 2 && row >= 0 && model.list != null && javax.swing.SwingUtilities.isLeftMouseButton(e)) {
-                    // the game gets a tab of its own, as with Enter
+                    // the game takes the place of the one on the board, as with Enter; with Ctrl it gets a tab of its own
                     if (e.isControlDown() || e.isMetaDown()) {
                         table.setRowSelectionInterval(row, row); // with Ctrl the two clicks selected the row and took that back
+                        onOpenInTab.accept(model.list.id(row));
+                    } else {
+                        onActivate.accept(model.list.id(row));
                     }
-                    onOpenInTab.accept(model.list.id(row));
                 }
             }
         });
@@ -365,6 +411,17 @@ public final class GameListPanel extends JPanel {
     }
 
     /** Called with the game id when a row is double-clicked: the game is to get a tab of its own. */
+    /** What the menu's items for the game after and before the one on the board do. */
+    public void onStep(Runnable next, Runnable previous) {
+        this.onNext = next;
+        this.onPrevious = previous;
+    }
+
+    /** What a double click on a game does. */
+    public void onActivate(IntConsumer handler) {
+        this.onActivate = handler;
+    }
+
     public void onOpenInTab(IntConsumer handler) {
         this.onOpenInTab = handler;
     }
@@ -402,9 +459,40 @@ public final class GameListPanel extends JPanel {
      * Called when the user asks to bring the selected deleted games back (the list's menu). The
      * menu offers that only if {@code deleted} says of a selected game that it is deleted.
      */
-    public void onRestore(Runnable handler, java.util.function.IntPredicate deleted) {
+    public void onRestore(Runnable handler, java.util.function.Supplier<java.util.BitSet> deleted) {
         this.onRestore = handler;
-        this.deleted = deleted;
+        this.deletedIds = deleted;
+    }
+
+    /** Whether the game was a deleted one when the list got its games. */
+    public boolean isDeleted(int id) {
+        return gone.get(id);
+    }
+
+    /** What the list says of the number of its games. */
+    String countText() {
+        return count.getText();
+    }
+
+    /** Whether the game is shown crossed out among games that are not: one that going through the list passes over. */
+    public boolean passedOver(int id) {
+        return !deletedOnly && gone.get(id);
+    }
+
+    /** Says that the list shown now is one of deleted games: what is done with the list is done with them. */
+    public void setDeletedOnly() {
+        deletedOnly = true;
+        count.setText(model.list == null ? " " : t("list.count", model.list.size()));
+    }
+
+    /** The games without the deleted ones among them, unless the list is one of deleted games. */
+    private int[] live(int[] ids) {
+        return deletedOnly || gone.isEmpty() ? ids : Arrays.stream(ids).filter(id -> !gone.get(id)).toArray();
+    }
+
+    /** The selected games that are not deleted: what is copied or exported of a selection. */
+    public int[] selectedLiveGames() {
+        return live(selectedGames());
     }
 
     /** Called when the user asks to export the selected games to a PGN file (the list's menu). */
@@ -467,8 +555,15 @@ public final class GameListPanel extends JPanel {
     public void setGames(GameList list) {
         sortedBy = SortBy.ID;
         ascending = true;
+        gone = list == null ? new java.util.BitSet() : deletedIds.get();
+        deletedOnly = false;
         model.setList(list);
-        count.setText(list == null ? " " : t("list.count", list.size()));
+        // the deleted games among them are shown, crossed out, and not counted
+        int live = list == null ? 0 : list.size();
+        for (int i = 0; list != null && !gone.isEmpty() && i < list.size(); i++) {
+            live -= gone.get(list.id(i)) ? 1 : 0;
+        }
+        count.setText(list == null ? " " : t("list.count", live));
     }
 
     /**
@@ -561,7 +656,8 @@ public final class GameListPanel extends JPanel {
         for (int i = 0; i < ids.length; i++) {
             ids[i] = model.list.id(i);
         }
-        return ids;
+        // the deleted games among the others are shown, but what is done with the list is not done with them
+        return live(ids);
     }
 
     /** The ids of the selected games, in the order of the list. */

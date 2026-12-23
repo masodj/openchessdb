@@ -2,6 +2,33 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.9.5 – 2026-12-23
+
+- Hledání hráče: co napíšete, musí být začátkem slova jména, i když je to jediné slovo -
+  `Navar` najde Navaru i Navarathama, už ne Kanavarise. `*` zastupuje libovolná písmena slova
+  a `?` jedno (`*ova` najde slovo kdekoli ve jméně, `Kor*no?` najde Kortschnoje) a slovo
+  v uvozovkách musí být celým slovem jména (`"Navara"` nenajde Navarathama). Hvězdičky, otazníky
+  a uvozovky fungují i u turnaje a místa; jediné obyčejné slovo se tam dál hledá kdekoli.
+- Poklepání na partii v seznamu i Enter tam otevřou partii místo té, která je vpředu; s Ctrl
+  nebo klikem kolečkem myši dostane vlastní záložku. Je-li vybráno víc partií, Enter dá dál každé vlastní záložku.
+- Nabídka pravého tlačítka v seznamu partií má *Další partie* (F10) a *Předchozí partie*
+  (Ctrl+F10, na Macu ⌘F10), aby se klávesy daly najít.
+- Smazané partie zůstávají v seznamu přeškrtnuté, dokud se databáze nezhutní. Co se dělá s celým
+  seznamem nebo s výběrem (export, tisk, kopírování, profil hráče, hledání v nalezeném), je
+  vynechává, počet partií nad seznamem je nepočítá a F10 je přeskakuje.
+- *Údržba → Smazat databázi* smaže databázi, která je vpředu, z disku; předtím se zeptá.
+- Záložka *Tablebase* ukazuje i pozice s osmi kameny, ve kterých se bílý a černý pěšec na sloupci
+  navzájem blokují (tabulky op1 z Lichess), s počtem tahů do příštího braní nebo proměny (DTC)
+  tam, kde není počet tahů do matu.
+- Profil hráče: oblíbená varianta končí tahem hráče, ne odpovědí soupeřů - bílými už
+  `1. e4 e6 2. d4 d5` není samostatnou variantou.
+
+- Zvuky šachovnice: tah, braní a mat jsou slyšet při zahrání tahu a při krokování partií;
+  skoky v partii jsou tiché. V multiboardu sledovaného vysílání jsou slyšet tahy, které
+  přicházejí, na všech jeho šachovnicích. *Nastavení → Zvuky* je vypne. Zvuky si program vyrábí sám, žádné
+  nahrávky nepoužívá. Na Linuxu potřebují zvukový systém ALSA, který balíček `.deb`
+  doporučuje, ale nevyžaduje.
+
 ## 1.9.4 – 2026-12-22
 
 - *Import* načte i databáze v nejstarším formátu ChessBase, tedy z ChessBase a Fritze pro DOS:

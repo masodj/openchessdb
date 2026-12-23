@@ -24,6 +24,7 @@ public final class GameFilter implements Cloneable {
 
     String player, white, black, event, site, fen;
     boolean ignoreColours;
+    boolean withDeleted;
     /** Packed like the header's date; 0 and {@code Integer.MAX_VALUE} mean no limit. */
     int dateFrom, dateTo = Integer.MAX_VALUE;
     int ecoFrom = -1, ecoTo = -1;
@@ -80,6 +81,17 @@ public final class GameFilter implements Cloneable {
     public GameFilter black(String text) {
         GameFilter f = copy();
         f.black = blankToNull(text);
+        return f;
+    }
+
+    /**
+     * Deleted games that meet the conditions are found too, for a list that shows them as deleted
+     * (see {@link ChessDatabase#isDeleted}). A search by position does not find them: the index of
+     * positions leaves deleted games out.
+     */
+    public GameFilter withDeleted() {
+        GameFilter f = copy();
+        f.withDeleted = true;
         return f;
     }
 

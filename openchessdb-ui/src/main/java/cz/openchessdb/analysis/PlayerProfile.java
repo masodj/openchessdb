@@ -291,7 +291,7 @@ public final class PlayerProfile {
                 shortLosses.stream().mapToInt(Integer::intValue).toArray());
         return new Profile(List.copyOf(new TreeSet<>(names)), side, ids, unfinished, firstYear, lastYear, lowest, highest,
                 colours[0].score(), colours[0].ids(), colours[1].score(), colours[1].ids(), performance, rated, byYear, byBand, length,
-                met.subList(0, Math.min(met.size(), 8)), lines(db, roots[0]), lines(db, roots[1]));
+                met.subList(0, Math.min(met.size(), 8)), lines(db, roots[0], true), lines(db, roots[1], false));
     }
 
     private static int average(long sum, int count) {
@@ -300,12 +300,15 @@ public final class PlayerProfile {
 
     /**
      * The openings worth a line of their own: the positions deepest in the tree that still have a
-     * fair share of the games - one in twenty-five, and two at least.
+     * fair share of the games - one in twenty-five, and two at least - and that the player went
+     * for: a line ends with a move of the player, not with what the opponents chose to answer.
+     *
+     * @param white whether the player has White in these games
      */
-    private static List<Line> lines(ChessDatabase db, Node root) throws IOException {
+    private static List<Line> lines(ChessDatabase db, Node root, boolean white) throws IOException {
         int enough = Math.max(2, (int) Math.ceil(root.tally.ids.size() * 0.04));
         List<Node> chosen = new ArrayList<>();
-        collect(root, enough, chosen);
+        collect(root, enough, chosen, white);
         chosen.sort(Comparator.comparingInt((Node n) -> -n.tally.ids.size()).thenComparing(n -> String.join(" ", n.sans)));
         List<Line> lines = new ArrayList<>();
         for (Node node : chosen.subList(0, Math.min(chosen.size(), LINES_AT_MOST))) {
@@ -318,18 +321,43 @@ public final class PlayerProfile {
         return lines;
     }
 
-    private static boolean collect(Node node, int enough, List<Node> chosen) {
+    private static final int NONE = 0, CHOSEN = 1, LEFT_TO_THE_MOVE_BEFORE = 2;
+
+    /**
+     * Whether a line through the node was chosen - the node itself or one deeper - or the node,
+     * played often enough, is left to the move before it, having no line of its own.
+     */
+    private static int collect(Node node, int enough, List<Node> chosen, boolean white) {
         if (node.tally.ids.size() < enough) {
-            return false;
+            return NONE;
         }
-        boolean deeper = false;
+        boolean deeper = false, left = false;
         for (Node next : node.next.values()) {
-            deeper |= collect(next, enough, chosen);
+            int found = collect(next, enough, chosen, white);
+            deeper |= found == CHOSEN;
+            left |= found == LEFT_TO_THE_MOVE_BEFORE;
         }
-        if (!deeper && !node.sans.isEmpty()) {
-            chosen.add(node);
+        // White plays the first, third, ... move of a line: a line ends with a move of the player
+        boolean own = node.sans.size() % 2 == (white ? 1 : 0);
+        if (own) {
+            // also beside a deeper line, when an answer of the opponents that is common has none: its games are not lost
+            if (!node.sans.isEmpty() && (!deeper || left)) {
+                chosen.add(node);
+                return CHOSEN;
+            }
+            return deeper ? CHOSEN : NONE;
         }
-        return true;
+        if (deeper) {
+            return CHOSEN;
+        }
+        // what the player answers most, if that is more than a game; else the move before stands for it
+        Node most = node.next.values().stream().max(Comparator.comparingInt((Node n) -> n.tally.ids.size())
+                .thenComparing(n -> String.join(" ", n.sans), Comparator.reverseOrder())).orElse(null);
+        if (most != null && most.tally.ids.size() >= 2) {
+            chosen.add(most);
+            return CHOSEN;
+        }
+        return LEFT_TO_THE_MOVE_BEFORE;
     }
 
     /** The ids as text, for a link. */

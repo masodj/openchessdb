@@ -46,6 +46,24 @@ class PlayerProfileTest {
     }
 
     @Test
+    void noCommonAnswerOfTheOpponentsIsLostFromTheLines() throws Exception {
+        try (ChessDatabase db = database(
+                game("Novak, Jan", "A", "1-0", "2020.01.01", 0, 0, "1. e4 e5 2. Nf3 Nc6"),
+                game("Novak, Jan", "B", "1-0", "2020.01.02", 0, 0, "1. e4 e5 2. Nf3 d6"),
+                game("Novak, Jan", "C", "1-0", "2020.01.03", 0, 0, "1. e4 c5 2. Nf3 d6"),
+                game("Novak, Jan", "D", "1-0", "2020.01.04", 0, 0, "1. e4 c5 2. Nf3 e6"),
+                game("Novak, Jan", "E", "1-0", "2020.01.05", 0, 0, "1. e4 c5 2. c3 d5"),
+                game("Novak, Jan", "F", "1-0", "2020.01.06", 0, 0, "1. e4 e6 2. d4 d5"),
+                game("Novak, Jan", "G", "1-0", "2020.01.07", 0, 0, "1. e4 e6 2. d3 d5"))) {
+            PlayerProfile.Profile p = PlayerProfile.of(db, Set.of("Novak, Jan"), PlayerProfile.Side.WHITE, null);
+            // against the Sicilian the move played most; against the French, where every game went its own way, 1. e4 stands for it
+            assertEquals(List.of(List.of("e4"), List.of("e4", "c5", "Nf3"), List.of("e4", "e5", "Nf3")),
+                    p.whiteLines().stream().map(PlayerProfile.Line::sans).toList());
+            assertEquals(7, p.whiteLines().get(0).ids().length);
+        }
+    }
+
+    @Test
     void resultsAndOpeningsOfAPlayer() throws Exception {
         try (ChessDatabase db = database(
                 game("Novak, Jan", "Adam, A", "1-0", "2020.03.01", 2000, 2100, "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6"),
@@ -77,10 +95,10 @@ class PlayerProfileTest {
             assertEquals(1, p.length().shortLosses().length);
             assertEquals(List.of("Adam, A"), p.opponents().stream().map(PlayerProfile.Opponent::name).toList(), "met twice or more, with a result");
 
-            // as White: the line two games share, to where they part
+            // as White: the line two games share, to the last move of White before they part
             assertEquals(1, p.whiteLines().size());
             PlayerProfile.Line ruy = p.whiteLines().get(0);
-            assertEquals(List.of("e4", "e5", "Nf3", "Nc6", "Bb5", "a6"), ruy.sans());
+            assertEquals(List.of("e4", "e5", "Nf3", "Nc6", "Bb5"), ruy.sans());
             assertTrue(ruy.name().startsWith("Ruy Lopez"), ruy.name());
             assertTrue(ruy.eco().startsWith("C"), ruy.eco());
             assertEquals(new PlayerProfile.Score(1, 1, 0), ruy.score());
@@ -91,8 +109,8 @@ class PlayerProfileTest {
             // both spellings of the name
             PlayerProfile.Profile both = PlayerProfile.of(db, Set.of("Novak, Jan", "Novak, J"), PlayerProfile.Side.BLACK, null);
             assertArrayEquals(new int[] {3, 4}, both.ids());
-            assertEquals(List.of("d4", "d5", "c4"), both.blackLines().get(0).sans());
-            assertTrue(both.blackLines().get(0).name().startsWith("Queen's Gambit"), both.blackLines().get(0).name());
+            assertEquals(List.of("d4", "d5"), both.blackLines().get(0).sans(), "to the move of Black: c4 was White's choice");
+            assertTrue(both.blackLines().get(0).name().startsWith("Queen's Pawn"), both.blackLines().get(0).name());
 
             assertArrayEquals(new int[] {0, 1, 2, 6}, PlayerProfile.games(db, name, PlayerProfile.Side.WHITE, null));
             assertArrayEquals(new int[] {1, 3}, PlayerProfile.games(db, name, PlayerProfile.Side.BOTH, new int[] {1, 3, 4, 5}));
@@ -101,7 +119,7 @@ class PlayerProfileTest {
             String page = ProfileReport.html(p, null, "", 0, ProfileReport.Style.PAPER);
             assertTrue(page.contains("<h1>Novak, Jan</h1>"), page);
             assertTrue(page.contains("href=\"games:0,1\""), page);
-            assertTrue(page.contains("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6"), page);
+            assertTrue(page.contains("1. e4 e5 2. Nf3 Nc6 3. Bb5<"), page);
             assertTrue(page.contains("Games without a result, which do not count: 1."), page);
             assertFalse(page.contains("Frequent mistakes"));
             assertFalse(ProfileReport.withoutLinks(page).contains("games:"));

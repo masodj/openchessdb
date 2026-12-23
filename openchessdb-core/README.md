@@ -23,11 +23,11 @@ Java 25 and Maven.
 mvn package
 ```
 
-This runs the tests and produces `target/openchessdb-core-1.9.4.jar`.
+This runs the tests and produces `target/openchessdb-core-1.9.5.jar`.
 
 ## Using it from an application
 
-Maven coordinates: `cz.openchessdb:openchessdb-core:1.9.4`.
+Maven coordinates: `cz.openchessdb:openchessdb-core:1.9.5`.
 
 Everything an application needs is in the package `cz.openchessdb.db`, starting from one
 class, `ChessDatabase`. Its subpackages (`store`, `index`, `pgn`, `chess`, `cbh`, `util`) are internals.
@@ -74,9 +74,9 @@ try (ChessDatabase db = ChessDatabase.create(Path.of("my-games.tby"))) {   // or
 | Compact | `ChessDatabase.compact(dir, listener)`, on a database that is not open |
 
 **Filters.** `GameFilter` is immutable; each method adds a condition and all conditions must hold:
-`player`, `white`, `black`, `event`, `site` (a single word is looked for anywhere in the name; of several
-words each begins a word of the name, in any order; case and diacritics are ignored: `"Novak,J"`
-finds `Novák, Jan`), `ignoreColours` (White and Black
+`player`, `white`, `black`, `event`, `site` (each word of the text begins a word of the name, in any
+order - a single word of an event or a site may be anywhere in it; case and diacritics are ignored: `"Novak,J"` finds `Novák, Jan`; `*` stands for any letters, `?` for
+one, and a word in quotation marks is a whole word of the name), `withDeleted` (deleted games are found too), `ignoreColours` (White and Black
 may be the other way round), `year`, `years`, `dates` (`"2023.09"` to `"2024"`), `elo` (a range for
 both players, at least one, or their average), `rounds` (`"3"` covers 3.1, 3.2 …), `moves`,
 `result`, `results`, `eco` (single code or range), `commented`, `withVariations`, `chess960` and
@@ -162,7 +162,7 @@ The jar is also a small command-line tool on top of the same API. It imports PGN
 import, restoring deleted games and compacting are in the API, not on the command line.
 
 ```
-java -jar target/openchessdb-core-1.9.4.jar <command> <db> ...
+java -jar target/openchessdb-core-1.9.5.jar <command> <db> ...
 ```
 
 | Command | What it does |
@@ -192,9 +192,9 @@ Search filters:
 Example:
 
 ```
-java -jar target/openchessdb-core-1.9.4.jar import mydb.tby games.pgn
-java -jar target/openchessdb-core-1.9.4.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
-java -jar target/openchessdb-core-1.9.4.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
+java -jar target/openchessdb-core-1.9.5.jar import mydb.tby games.pgn
+java -jar target/openchessdb-core-1.9.5.jar search mydb.tby --player kasparov --year 1990-2005 --eco B30-B39
+java -jar target/openchessdb-core-1.9.5.jar search mydb.tby --fen "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2" --sort date --desc
 ```
 
 ## How position search works

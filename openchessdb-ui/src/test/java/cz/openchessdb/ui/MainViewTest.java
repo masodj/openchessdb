@@ -230,6 +230,30 @@ class MainViewTest {
     }
 
     @Test
+    void aStepThroughTheGameIsHeardAndAJumpIsNot() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(Sounds.on());
+        view.startGame(cz.openchessdb.model.GameTree.newGame());
+        String[][] moves = {{"e2", "e4", "e4"}, {"e7", "e5", "e5"}, {"d1", "h5", "Qh5"}, {"b8", "c6", "Nc6"}, {"f1", "c4", "Bc4"},
+                {"g8", "f6", "Nf6"}, {"h5", "f7", "Qxf7#"}};
+        for (String[] move : moves) {
+            Sounds.last = null;
+            drag(move[0], move[1]);
+            assertEquals(move[2], view.current().san());
+            assertEquals(Sounds.of(move[2]), Sounds.last, move[2]);
+        }
+        assertEquals(Sounds.Kind.MATE, Sounds.last);
+        Sounds.last = null;
+        view.game().goToStart();
+        view.game().goBack();
+        assertNull(Sounds.last, "going back and jumping are silent");
+        view.goForward();
+        assertEquals(Sounds.Kind.MOVE, Sounds.last);
+        Sounds.last = null;
+        view.goToEnd();
+        assertNull(Sounds.last);
+    }
+
+    @Test
     void arrowKeysReplayTheGameWhereverTheFocusIs() {
         final int left = java.awt.event.KeyEvent.VK_LEFT, right = java.awt.event.KeyEvent.VK_RIGHT;
         view.openGame(0);
@@ -1215,7 +1239,7 @@ class MainViewTest {
         assertEquals(second, view.gameId());
 
         assertFalse(press(view.games().filterField(), up, ctrl), "not while typing in the search field");
-        // Enter opens the game selected in the list, and only there - in a tab of its own, beside the game that was open
+        // Enter opens the game selected in the list, and only there - in the place of the game that was open
         table.setRowSelectionInterval(0, 0);
         int tabs = view.gamePanes().size();
         assertEquals(second, view.gameId());
@@ -1223,10 +1247,16 @@ class MainViewTest {
         assertTrue(press(table, java.awt.event.KeyEvent.VK_ENTER, 0));
         javax.swing.SwingUtilities.invokeAndWait(() -> { });
         assertEquals(first, view.gameId());
+        assertEquals(tabs, view.gamePanes().size());
+        // with Ctrl the game gets a tab of its own, beside the game that was open
+        table.setRowSelectionInterval(1, 1);
+        assertTrue(press(table, java.awt.event.KeyEvent.VK_ENTER, ctrl));
+        javax.swing.SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(second, view.gameId());
         assertEquals(tabs + 1, view.gamePanes().size());
-        assertEquals(List.of(second, first), view.gamePanes().stream().map(g -> g.gameId).toList().subList(tabs - 1, tabs + 1));
-        // once more: the game is open already and only comes to the front; several selected games get a tab each
-        view.choose(view.gamePanes().get(tabs - 1));
+        assertEquals(List.of(first, second), view.gamePanes().stream().map(g -> g.gameId).toList().subList(tabs - 1, tabs + 1));
+        // a game that is open already only comes to the front; several selected games get a tab each
+        table.setRowSelectionInterval(0, 0);
         assertTrue(press(table, java.awt.event.KeyEvent.VK_ENTER, 0));
         javax.swing.SwingUtilities.invokeAndWait(() -> { });
         assertEquals(first, view.gameId());
@@ -1236,15 +1266,36 @@ class MainViewTest {
         javax.swing.SwingUtilities.invokeAndWait(() -> { });
         assertEquals(table.getRowCount(), view.gamePanes().stream().filter(g -> g.gameId >= 0).count());
 
-        // a double click does what Enter does: a tab of its own for the game, beside those that are open
+        // a double click does what Enter does: the game takes the place of the one on the board
         view.closeGame(view.gamePanes().stream().filter(g -> g.gameId == second).findFirst().orElseThrow());
         int open = view.gamePanes().size();
-        doubleClick(table, 1);
+        doubleClick(table, 1, 0);
         assertEquals(second, view.gameId());
-        assertEquals(open + 1, view.gamePanes().size());
-        doubleClick(table, 0);
+        assertEquals(open, view.gamePanes().size());
+        // with Ctrl it gets a tab of its own, unless it is open already: then it comes to the front
+        boolean firstOpen = view.gamePanes().stream().anyMatch(g -> g.gameId == first);
+        doubleClick(table, 0, java.awt.event.InputEvent.CTRL_DOWN_MASK);
         assertEquals(first, view.gameId());
-        assertEquals(open + 1, view.gamePanes().size(), "open already: it comes to the front");
+        assertEquals(open + (firstOpen ? 0 : 1), view.gamePanes().size());
+        view.closeGame(view.gamePanes().stream().filter(g -> g.gameId == first).findFirst().orElseThrow());
+        int left = view.gamePanes().size();
+        doubleClick(table, 0, java.awt.event.InputEvent.CTRL_DOWN_MASK);
+        assertEquals(first, view.gameId());
+        assertEquals(left + 1, view.gamePanes().size());
+
+        // a click with the wheel of the mouse gives the game a tab of its own too
+        view.closeGame(view.gamePanes().stream().filter(g -> g.gameId == first).findFirst().orElseThrow());
+        assertEquals(left, view.gamePanes().size());
+        java.awt.Rectangle cell = table.getCellRect(0, 0, true);
+        java.awt.event.MouseEvent wheel = new java.awt.event.MouseEvent(table, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), java.awt.event.InputEvent.BUTTON2_DOWN_MASK, cell.x + 3, cell.y + 3, 0, 0, 1, false,
+                java.awt.event.MouseEvent.BUTTON2);
+        for (java.awt.event.MouseListener l : table.getMouseListeners()) {
+            l.mouseClicked(wheel);
+        }
+        assertEquals(first, view.gameId());
+        assertEquals(left + 1, view.gamePanes().size());
+        assertArrayEquals(new int[] {first}, view.games().selectedGames());
     }
 
     @Test
@@ -1454,9 +1505,13 @@ class MainViewTest {
             assertFalse(boards[0].dirty);
             assertSame(boards[0], view.game());
 
-            // a move is played: who is at the last move sees it
+            // a move is played: who is at the last move sees it, and hears it
+            Sounds.last = null;
             server.page(stream, round.apply("1. e4 e5 2. Nf3", "*"));
             await(() -> boards[0].current.san().equals("Nf3"), "the next move");
+            if (Sounds.on()) {
+                assertEquals(Sounds.Kind.MOVE, Sounds.last, "a move of a board of the multiboard in front");
+            }
             assertFalse(boards[0].dirty);
             javax.swing.SwingUtilities.invokeAndWait(() -> assertFalse(several[0].backButton(boards[0]).isVisible(), "still at the game as it is played"));
             assertSame(boards[0], several[0].members().get(0), "the same board");
@@ -1897,9 +1952,13 @@ class MainViewTest {
     }
 
     private static void doubleClick(javax.swing.JTable table, int row) {
+        doubleClick(table, row, 0);
+    }
+
+    private static void doubleClick(javax.swing.JTable table, int row, int modifiers) {
         java.awt.Rectangle cell = table.getCellRect(row, 0, true);
         java.awt.event.MouseEvent click = new java.awt.event.MouseEvent(table, java.awt.event.MouseEvent.MOUSE_CLICKED,
-                System.currentTimeMillis(), 0, cell.x + 3, cell.y + 3, 0, 0, 2, false, java.awt.event.MouseEvent.BUTTON1);
+                System.currentTimeMillis(), modifiers, cell.x + 3, cell.y + 3, 0, 0, 2, false, java.awt.event.MouseEvent.BUTTON1);
         for (java.awt.event.MouseListener l : table.getMouseListeners()) {
             l.mouseClicked(click);
         }
@@ -2742,6 +2801,28 @@ class MainViewTest {
     }
 
     @Test
+    void aDatabaseIsDeletedFromTheDiskWithItsFolder() throws Exception {
+        DatabaseTab tab = view.activeTab();
+        java.nio.file.Path path = tab.path();
+        assertTrue(java.nio.file.Files.isDirectory(path));
+        view.openGame(0);
+        view.deleteDatabase(tab);
+        assertFalse(java.nio.file.Files.exists(path));
+        assertNull(view.activeTab());
+        assertEquals(-1, view.gameId(), "its game is on the board no more");
+        assertTrue(view.statusText().contains(path.toString()), view.statusText());
+        assertTrue(java.nio.file.Files.isDirectory(path.getParent()), "the folder it was in stays");
+    }
+
+    @Test
+    void theMenuOfTheListSaysTheKeysOfTheNextAndThePreviousGame() {
+        javax.swing.JPopupMenu menu = view.games().menu();
+        javax.swing.JMenuItem next = java.util.Arrays.stream(menu.getComponents()).filter(c -> c instanceof javax.swing.JMenuItem)
+                .map(c -> (javax.swing.JMenuItem) c).filter(i -> "Next game".equals(i.getText())).findFirst().orElseThrow();
+        assertEquals(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F10, 0), next.getAccelerator());
+    }
+
+    @Test
     void gamesAreDeletedOneAfterAnotherFromTheList() throws Exception {
         String pgn = "";
         for (int i = 0; i < 5; i++) {
@@ -2755,17 +2836,33 @@ class MainViewTest {
         view.openGame(2);
         view.deleteGames(tab, new int[] {2}); // the game in the editor
         assertEquals(-1, view.gameId(), "the editor starts a new game");
-        assertEquals(5, table.getRowCount());
+        assertEquals(6, table.getRowCount(), "a deleted game stays in the list, crossed out");
+        assertEquals(5, view.games().listedGames().length, "but is not one of the games of the list");
+        assertEquals("5 games", view.games().countText());
+        table.setRowSelectionInterval(1, 3);
+        assertArrayEquals(new int[] {1, 3}, view.gamesToExport(tab), "nor of a selection that is exported");
+        table.setRowSelectionInterval(2, 2);
+        assertEquals(0, view.gamesToExport(tab).length, "a selection of deleted games only is one of no games, not of all");
+        assertEquals("", view.selectionAsPgn(), "and nothing to copy");
+        view.openGame(1);
+        view.nextGame();
+        assertEquals(3, view.gameId(), "going through the list passes over it");
+        table.clearSelection();
+        java.awt.Font crossed = table.prepareRenderer(table.getCellRenderer(2, 1), 2, 1).getFont();
+        assertEquals(java.awt.font.TextAttribute.STRIKETHROUGH_ON, crossed.getAttributes().get(java.awt.font.TextAttribute.STRIKETHROUGH));
+        assertNull(table.prepareRenderer(table.getCellRenderer(1, 1), 1, 1).getFont().getAttributes()
+                .get(java.awt.font.TextAttribute.STRIKETHROUGH));
 
         // and then further games, straight from the list, without opening them
         table.setRowSelectionInterval(0, 0);
         view.deleteGames(tab, view.games().selectedGames());
-        assertEquals(4, table.getRowCount());
-        table.setRowSelectionInterval(1, 2);
+        assertEquals(4, view.games().listedGames().length);
+        table.setRowSelectionInterval(3, 4);
         view.deleteGames(tab, view.games().selectedGames());
-        assertEquals(2, table.getRowCount());
-        assertEquals("Player 0", table.getValueAt(0, 1));
-        assertEquals("Player 4", table.getValueAt(1, 1));
+        assertEquals(6, table.getRowCount());
+        assertArrayEquals(new int[] {1, 5}, view.games().listedGames());
+        assertEquals("Player 0", table.getValueAt(1, 1));
+        assertEquals("Player 4", table.getValueAt(5, 1));
         assertEquals(2, tab.db.gameCount());
 
         javax.swing.JPopupMenu menu = view.games().menu();
@@ -2778,8 +2875,9 @@ class MainViewTest {
         table.setRowSelectionInterval(1, 2);
         view.restoreGames();
         assertEquals(4, tab.db.gameCount());
-        assertEquals(4, table.getRowCount(), "the list shows the games of the database again");
-        assertEquals("Player 1", table.getValueAt(1, 1));
+        assertEquals(6, table.getRowCount(), "the list shows the games of the database again");
+        assertEquals(4, view.games().listedGames().length);
+        assertEquals("Player 1", table.getValueAt(2, 1));
         assertTrue(view.statusText().contains("restored: 2"), view.statusText());
 
         // compacting takes the two that are still deleted out for good; the game in the editor is found under its new number

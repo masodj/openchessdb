@@ -338,6 +338,20 @@ public final class ChessDatabase implements AutoCloseable {
         return store.headers().deleted(checkId(id));
     }
 
+    /** The ids of the deleted games, for a list that shows many games and has to tell the deleted among them. */
+    public synchronized BitSet deletedIds() throws IOException {
+        checkOpen();
+        HeaderTable t = store.headers();
+        BitSet ids = new BitSet();
+        for (int id = 0, left = t.count() - liveGames; id < t.count() && left > 0; id++) {
+            if (t.deleted(id)) {
+                ids.set(id);
+                left--;
+            }
+        }
+        return ids;
+    }
+
     /**
      * The deleted games, in id order. A deleted game is only marked: it stays in the database
      * files, can be read like any other, and {@link #restoreGames} brings it back.
@@ -436,7 +450,7 @@ public final class ChessDatabase implements AutoCloseable {
     public synchronized GameList find(GameFilter f) throws IOException {
         checkOpen();
         if (f.and != null) {
-            return new GameList(this, inBoth(find(f.withoutAnd()).ids(), find(f.and).ids()));
+            return new GameList(this, inBoth(find(f.withoutAnd()).ids(), find(f.withDeleted ? f.and.withDeleted() : f.and).ids()));
         }
         HeaderTable t = store.headers();
         int[] candidates = f.fen == null ? null : index().lookup(Board.fromFen(f.fen).hash());
@@ -454,7 +468,7 @@ public final class ChessDatabase implements AutoCloseable {
         for (int k = 0; k < n; k++) {
             int id = candidates == null ? k : candidates[k];
             int flags = t.flags(id);
-            if ((flags & GameHeader.FLAG_DELETED) != 0 || (flags & f.flags) != f.flags) continue;
+            if ((flags & GameHeader.FLAG_DELETED) != 0 && !f.withDeleted || (flags & f.flags) != f.flags) continue;
             if (f.among != null && !f.among.get(id)) continue;
             if (names) {
                 int w = t.whiteId(id), b = t.blackId(id);
@@ -717,7 +731,8 @@ public final class ChessDatabase implements AutoCloseable {
             return null;
         }
         NameDictionary names = store.names();
-        NameQuery query = new NameQuery(text);
+        // an event or a place is also found by a part of a word: "bundesliga" finds the Schachbundesliga
+        NameQuery query = new NameQuery(text, kind != NameDictionary.PLAYER);
         BitSet ids = new BitSet();
         for (int id = 0; id < names.size(kind); id++) {
             if (query.matches(names.get(kind, id))) {

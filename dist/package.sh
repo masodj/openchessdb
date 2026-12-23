@@ -85,20 +85,45 @@ Darwin)
     ;;
 Linux)
     ARCH=$(uname -m)
-    # The runtime is put together here rather than by jpackage, to leave out the sound library of
-    # Java. OpenChessDB makes no sound, and that library would make the .deb depend on the system's ALSA
-    # package - which has different names in different releases (libasound2, libasound2t64), so the
-    # installation failed wherever the name was not the one of the build machine.
+    # The runtime is put together here rather than by jpackage, to decide about the sound library of
+    # Java. The archive has it: the sounds of the board are heard where the system has ALSA, and the
+    # program is silent where it has not. The installer is made without it and gets it afterwards (see
+    # below): with it, jpackage would make the .deb depend on the system's ALSA package - which has
+    # different names in different releases (libasound2, libasound2t64), so the installation failed
+    # wherever the name was not the one of the build machine. An .rpm stays without the sounds.
     "${JAVA_BIN}jlink" --add-modules "$MODULES" --strip-debug --no-header-files --no-man-pages \
         --strip-native-commands --output "$WORK/runtime"
-    rm -f "$WORK/runtime/lib/libjsound.so"
     LINUX=(--runtime-image "$WORK/runtime" --app-version "$VERSION" --icon "$WORK/icons/openchessdb.png")
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${LINUX[@]}"
     tar -C "$OUT" -czf "$OUT/OpenChessDB-$VERSION-linux-$ARCH.tar.gz" OpenChessDB
+    cp "$WORK/runtime/lib/libjsound.so" "$WORK/libjsound.so"
+    rm -f "$WORK/runtime/lib/libjsound.so"
     if [ "$WANT" = installer ]; then
         INSTALLER=(--license-file "$ROOT/LICENSE" --linux-shortcut --linux-menu-group "Game;BoardGame" --linux-app-category games --linux-package-name openchessdb)
         if command -v dpkg-deb >/dev/null && command -v fakeroot >/dev/null; then
             "${JAVA_BIN}jpackage" --type deb "${COMMON[@]}" "${LINUX[@]}" "${INSTALLER[@]}"
+            # The sound library goes into the finished package: made without it, the package does not
+            # depend on ALSA, and it only recommends it, under both names. Where ALSA is, the sounds are
+            # heard; where it is not, the program is silent.
+            for DEB in "$OUT"/*.deb; do
+                rm -rf "$WORK/deb"
+                dpkg-deb -R "$DEB" "$WORK/deb"
+                JAVA_LIB=$(find "$WORK/deb" -name libjava.so -print -quit)
+                [ -n "$JAVA_LIB" ] || { echo "the package has no Java runtime to add the sound library to" >&2; exit 1; }
+                cp "$WORK/libjsound.so" "$(dirname "$JAVA_LIB")/libjsound.so"
+                chmod 644 "$(dirname "$JAVA_LIB")/libjsound.so"
+                if grep -q '^Recommends:' "$WORK/deb/DEBIAN/control"; then
+                    sed -i 's/^Recommends: \(.*\)$/Recommends: \1, libasound2 | libasound2t64/' "$WORK/deb/DEBIAN/control"
+                else
+                    sed -i 's/^\(Depends:.*\)$/\1\nRecommends: libasound2 | libasound2t64/' "$WORK/deb/DEBIAN/control"
+                fi
+                grep -q '^Recommends:.*libasound2' "$WORK/deb/DEBIAN/control" \
+                    || echo "Recommends: libasound2 | libasound2t64" >> "$WORK/deb/DEBIAN/control"
+                if grep -q '^Depends:.*libasound' "$WORK/deb/DEBIAN/control"; then
+                    echo "the package depends on ALSA, which it must not" >&2; exit 1
+                fi
+                dpkg-deb --root-owner-group -b "$WORK/deb" "$DEB" >/dev/null
+            done
         elif command -v rpmbuild >/dev/null; then
             "${JAVA_BIN}jpackage" --type rpm "${COMMON[@]}" "${LINUX[@]}" "${INSTALLER[@]}"
         else

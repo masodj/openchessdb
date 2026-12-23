@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, FIGURINES, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT, BROADCAST
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, FIGURINES, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT, BROADCAST, SOUND
     }
 
     Ribbon() {
@@ -336,6 +336,11 @@ final class Ribbon extends JTabbedPane {
                     g.draw(new Ellipse2D.Double(4, 4, 16, 16));
                     g.draw(new Ellipse2D.Double(8.5, 4, 7, 16));
                     g.draw(new Line2D.Double(4, 12, 20, 12));
+                }
+                case SOUND -> { // a loudspeaker with two waves
+                    g.draw(path(4, 9.5, 8, 9.5, 12.5, 5.5, 12.5, 18.5, 8, 14.5, 4, 14.5, 4, 9.5));
+                    g.draw(new java.awt.geom.Arc2D.Double(11, 8.5, 6, 7, -50, 100, java.awt.geom.Arc2D.OPEN));
+                    g.draw(new java.awt.geom.Arc2D.Double(11, 5, 10, 14, -50, 100, java.awt.geom.Arc2D.OPEN));
                 }
                 case FIGURINES -> { // a pawn
                     g.draw(new Ellipse2D.Double(9, 3.5, 6, 6));

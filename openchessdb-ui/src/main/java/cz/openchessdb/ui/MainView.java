@@ -1239,6 +1239,7 @@ public final class MainView extends JPanel {
             }
         }
         boolean atEnd = !onMainLine || pane.current.next() == null;
+        boolean longer = mainLine(fresh).size() > mainLine(pane.tree).size(); // not only a result
         pane.loadingGame = true;
         try {
             pane.setGame(fresh, -1, null);
@@ -1250,6 +1251,11 @@ public final class MainView extends JPanel {
             pane.select(to);
         } finally {
             pane.loadingGame = false;
+        }
+        // a move that came is heard on every board of the multiboard in front, and on the board in front
+        if (atEnd && longer && !pane.current.isRoot() && (pane == game() || pane.multiboard != null && pane.multiboard == game().multiboard
+                || pane.isShowing())) {
+            Sounds.play(Sounds.of(pane.current.san()));
         }
         live.behind.remove(pane);
         if (pane == game()) {
@@ -1991,7 +1997,7 @@ public final class MainView extends JPanel {
                 case KeyEvent.VK_T -> this::newGameTab;
                 case KeyEvent.VK_W -> () -> closeGame(game());
                 case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGames().length > 0
-                        ? this::openFromList : null; // as without Ctrl
+                        ? () -> openFromList(true) : null; // each in a tab of its own
                 // not from a field one types into: there the keys move the caret, and the board would take the focus
                 case KeyEvent.VK_DOWN -> target instanceof JTextComponent || target instanceof JComboBox ? null : this::nextGame;
                 case KeyEvent.VK_UP, KeyEvent.VK_F10 -> target instanceof JTextComponent || target instanceof JComboBox
@@ -2016,9 +2022,9 @@ public final class MainView extends JPanel {
             case KeyEvent.VK_UP -> list ? null : () -> game().previousVariation();
             case KeyEvent.VK_DOWN -> list ? null : () -> game().nextVariation();
             case KeyEvent.VK_F10 -> () -> SwingUtilities.invokeLater(this::nextGame); // may ask about unsaved changes
-            // Enter in the game list opens what is selected there, in new tabs
+            // Enter in the game list opens what is selected there
             case KeyEvent.VK_ENTER -> active() != null && target == active().games.table() && active().games.selectedGames().length > 0
-                    ? () -> SwingUtilities.invokeLater(this::openFromList) : null;
+                    ? () -> SwingUtilities.invokeLater(() -> openFromList(false)) : null;
             default -> null;
         };
         if (action == null) {
@@ -2218,14 +2224,16 @@ public final class MainView extends JPanel {
         maintenance.group(t("group.database"))
                 .button(t("action.duplicates"), Ribbon.Glyph.DUPLICATES, t("action.duplicates.tip"), this::findDuplicates)
                 .button(t("action.deleted"), Ribbon.Glyph.RESTORE, t("action.deleted.tip"), this::showDeleted)
-                .button(t("action.compact"), Ribbon.Glyph.COMPACT, t("action.compact.tip"), this::compactDatabase);
+                .button(t("action.compact"), Ribbon.Glyph.COMPACT, t("action.compact.tip"), this::compactDatabase)
+                .button(t("action.db.delete"), Ribbon.Glyph.DELETE, t("action.db.delete.tip"), this::deleteDatabase);
         // a tab of its own: the Home tab has no room left for it in a window of ordinary width
         Ribbon.Tab settings = ribbon.tab(t("ribbon.settings"));
         settings.group(t("group.appearance"))
                 .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
                 .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme)
                 .button(t("action.font"), Ribbon.Glyph.FONT, t("action.font.tip"), this::chooseFontSize)
-                .button(t("action.figurines"), Ribbon.Glyph.FIGURINES, t("action.figurines.tip"), this::toggleFigurines);
+                .button(t("action.figurines"), Ribbon.Glyph.FIGURINES, t("action.figurines.tip"), this::toggleFigurines)
+                .button(t("action.sounds"), Ribbon.Glyph.SOUND, t("action.sounds.tip"), this::toggleSounds);
         settings.group(t("group.application"))
                 .button(t("action.lichessToken"), Ribbon.Glyph.BROADCAST, t("action.lichessToken.tip"), this::askLichessToken)
                 .button(t("action.update"), Ribbon.Glyph.UPDATE, t("action.update.tip"), () -> checkForUpdate(true))
@@ -2679,7 +2687,8 @@ public final class MainView extends JPanel {
         }
         int id = tab.games.neighbour(game().gameTab == tab ? game().gameId : -1, step);
         // a game that is open in another tab is passed over: the keys go through the list in the tab they are pressed in
-        while (id >= 0 && paneHolding(tab, id) != null && paneHolding(tab, id) != game()) {
+        // and so is a deleted game, which the list shows crossed out
+        while (id >= 0 && (paneHolding(tab, id) != null && paneHolding(tab, id) != game() || tab.games.passedOver(id))) {
             id = tab.games.neighbour(id, step);
         }
         if (id < 0) {
@@ -2700,11 +2709,24 @@ public final class MainView extends JPanel {
      * Enter in the list of games: every selected game gets a tab of its own, and the list keeps
      * the focus - so that the keys go on to the next game there, not to the board.
      */
-    private void openFromList() {
+    /** Opens the game in place of the one in front; a board of a multiboard and a game in a window of its own keep theirs. */
+    private void openHere(int id) {
+        if (game().multiboard != null || game().detached) {
+            openGameInTab(id);
+        } else {
+            openGame(id);
+        }
+    }
+
+    private void openFromList(boolean inTabs) {
         DatabaseTab tab = active();
         int[] ids = tab == null ? new int[0] : tab.games.selectedGames();
         if (ids.length > 0) {
-            openGamesInTabs(ids);
+            if (inTabs || ids.length > 1) {
+                openGamesInTabs(ids);
+            } else {
+                openHere(ids[0]);
+            }
             tab.games.table().requestFocusInWindow();
         }
     }
@@ -2937,6 +2959,59 @@ public final class MainView extends JPanel {
                 : t("compact.done", compacted.removed(), before, after);
     }
 
+    /** Deletes the database in front from the disk - its folder with all that is in it - after a warning that this cannot be taken back. */
+    private void deleteDatabase() {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("dbdelete.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        GameSource source = SourceList.ofDatabase(tab.path());
+        if (downloads.containsKey(tab.db) || source != null) {
+            // games are downloaded into it, now or the next time: it would only come back
+            JOptionPane.showMessageDialog(window(), t("dbdelete.source", source == null ? tab.name() : source.toString()),
+                    t("dbdelete.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        Object[] choices = {t("dbdelete.go"), t("compact.cancel")};
+        if (JOptionPane.showOptionDialog(window(), t("dbdelete.ask", tab.path().toString(), tab.db.gameCount()), t("dbdelete.title"),
+                JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null, choices, choices[1]) != 0) {
+            return;
+        }
+        if (!confirmLeavingGames(tab)) {
+            return;
+        }
+        try {
+            deleteDatabase(tab);
+        } catch (IOException | RuntimeException e) {
+            error(t("error.dbDelete"), e);
+        }
+    }
+
+    /** Closes the database and deletes its folder. */
+    void deleteDatabase(DatabaseTab tab) throws IOException {
+        Path dir = tab.path();
+        if (!ChessDatabase.isDatabase(dir)) {
+            throw new IOException("Not a database: " + dir); // never a folder of something else
+        }
+        if (!close(tab)) {
+            throw new IOException("The database could not be closed, and so it was not deleted: " + dir);
+        }
+        List<Path> files;
+        try (java.util.stream.Stream<Path> walk = Files.walk(dir)) {
+            // what is in a folder before the folder; the two files that make it a database last of them, so that
+            // a deletion that stops half way leaves a database that can be opened and deleted once more
+            java.util.Set<Path> last = java.util.Set.of(dir.resolve("manifest"), dir.resolve("games.hdr"));
+            files = walk.sorted(java.util.Comparator.comparing((Path p) -> p.equals(dir) ? 2 : last.contains(p) ? 1 : 0)
+                    .thenComparing(java.util.Comparator.reverseOrder())).toList();
+        }
+        for (Path file : files) {
+            Files.delete(file);
+        }
+        LOG.info("Deleted the database {} from the disk", dir);
+        status.setText(t("dbdelete.done", dir.toString()));
+    }
+
     /** Lists the deleted games of the database in front; the list's menu brings them back. */
     void showDeleted() {
         DatabaseTab tab = active();
@@ -2951,6 +3026,7 @@ public final class MainView extends JPanel {
                 return;
             }
             showGames(tab, deleted, "deleted.shown");
+            tab.games.setDeletedOnly();
         } catch (IOException | RuntimeException e) {
             error(t("error.list"), e);
         }
@@ -3241,9 +3317,10 @@ public final class MainView extends JPanel {
      */
     private void deleteGame() {
         DatabaseTab tab = active();
-        int[] selected = tab == null ? new int[0] : tab.games.selectedGames();
-        DatabaseTab from = selected.length > 0 ? tab : game().gameTab;
-        int[] ids = selected.length > 0 ? selected : game().gameId >= 0 ? new int[] {game().gameId} : new int[0];
+        boolean selection = tab != null && tab.games.selectedGames().length > 0;
+        int[] selected = selection ? tab.games.selectedLiveGames() : new int[0]; // not those deleted already
+        DatabaseTab from = selection ? tab : game().gameTab;
+        int[] ids = selection ? selected : game().gameId >= 0 ? new int[] {game().gameId} : new int[0];
         if (from == null || ids.length == 0) {
             JOptionPane.showMessageDialog(window(), t("delete.nothing"), t("delete.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
@@ -3751,11 +3828,16 @@ public final class MainView extends JPanel {
             reloadList(tab);
         });
         tab.games.onOpen(this::openGame);
-        tab.games.onOpenInTab(id -> {
-            openGameInTab(id);
+        tab.games.onActivate(id -> {
+            openHere(id);
             tab.games.table().requestFocusInWindow(); // a double click, like Enter, leaves the keys with the list
         });
+        tab.games.onOpenInTab(id -> {
+            openGameInTab(id);
+            tab.games.table().requestFocusInWindow();
+        });
         tab.games.onOpenInTabs(this::openGamesInTabs);
+        tab.games.onStep(this::nextGame, this::previousGame);
         tab.games.openAlready(id -> paneHolding(tab, id) != null);
         tab.games.multiboards(() -> multiboards().stream().filter(several -> roundOf(several) == null)
                 .map(several -> new GameListPanel.Target(several.label(), several.members().size() < MultiBoard.MOST,
@@ -3778,11 +3860,11 @@ public final class MainView extends JPanel {
         tab.games.onPrint(() -> print(true));
         tab.games.onProfile(this::playerProfile);
         tab.games.onDelete(this::deleteGame);
-        tab.games.onRestore(this::restoreGames, id -> {
+        tab.games.onRestore(this::restoreGames, () -> {
             try {
-                return tab.db.isDeleted(id);
+                return tab.db.deletedIds();
             } catch (IOException | RuntimeException e) {
-                return false;
+                return new java.util.BitSet();
             }
         });
         open.add(tab);
@@ -3833,10 +3915,10 @@ public final class MainView extends JPanel {
         close(tab);
     }
 
-    private void close(DatabaseTab tab) {
+    private boolean close(DatabaseTab tab) {
         int index = open.indexOf(tab);
         if (index < 0) {
-            return;
+            return true;
         }
         for (GamePane pane : games) {
             if (pane.gameTab == tab) {
@@ -3854,13 +3936,16 @@ public final class MainView extends JPanel {
         } else {
             databases.remove(tab.games);
         }
+        boolean closed = true;
         try {
             tab.db.close();
         } catch (IOException | RuntimeException e) {
+            closed = false;
             error(t("error.dbClose"), e);
         }
         showListArea();
         activeChanged();
+        return closed;
     }
 
     /** Stops what runs in the background (the engine); call when the application ends. */
@@ -4041,6 +4126,13 @@ public final class MainView extends JPanel {
         }
         multiboards().forEach(MultiBoard::frame); // the frame of the game with the focus has the colour of the theme
         repaint();
+    }
+
+    /** The sounds of the board on or off; turned on, one is heard at once. */
+    void toggleSounds() {
+        Sounds.save(!Sounds.on());
+        Sounds.play(Sounds.Kind.MOVE);
+        status.setText(Sounds.on() ? t("sounds.on") : t("sounds.off"));
     }
 
     /** Figurines in place of the letters of the pieces, or back: in the notation, the opening tree, the kibitzers' lines and on paper. */
@@ -4278,6 +4370,8 @@ public final class MainView extends JPanel {
             } else if (tab.within != null) {
                 filter = filter.among(tab.within);
             }
+            // deleted games stay in the list, crossed out, until the database is compacted
+            filter = filter.withDeleted();
             if (keep) {
                 tab.games.updateGames(tab.db.find(filter));
             } else {
@@ -4306,7 +4400,7 @@ public final class MainView extends JPanel {
         JPopupMenu menu = new JPopupMenu();
         menu.add(item(t("menu.copyGame"), this::copyBoardGame));
         DatabaseTab tab = active();
-        int selected = tab == null ? 0 : tab.games.selectedGames().length;
+        int selected = tab == null ? 0 : tab.games.selectedLiveGames().length;
         JMenuItem listed = item(t("menu.copySelected", selected), this::copyGames);
         listed.setEnabled(selected > 0);
         menu.add(listed);
@@ -4320,7 +4414,11 @@ public final class MainView extends JPanel {
 
     private void copyGames() {
         DatabaseTab tab = active();
-        int count = tab == null ? 0 : tab.games.selectedGames().length;
+        int count = tab == null ? 0 : tab.games.selectedLiveGames().length;
+        if (count == 0 && tab != null && tab.games.selectedGames().length > 0) {
+            status.setText(t("export.nothing")); // deleted games only are selected
+            return;
+        }
         if (count > COPY_WITHOUT_ASKING && JOptionPane.showConfirmDialog(window(), t("copy.many", count), t("action.copy"),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
             return;
@@ -4339,7 +4437,7 @@ public final class MainView extends JPanel {
 
     /** Adds the games selected in the list of one database to another, which need not be shown. */
     void copyGames(DatabaseTab from, DatabaseTab target) {
-        int[] ids = from.games.selectedGames();
+        int[] ids = from.games.selectedLiveGames();
         if (ids.length == 0 || ids.length > COPY_WITHOUT_ASKING && JOptionPane.showConfirmDialog(window(),
                 t("copy.many", ids.length), t("action.copy"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE)
                 != JOptionPane.OK_OPTION) {
@@ -4367,9 +4465,10 @@ public final class MainView extends JPanel {
     /** The games selected in the chosen tab's list as PGN text; without a selection, the game in the editor. */
     String selectionAsPgn() throws IOException {
         DatabaseTab tab = active();
-        int[] ids = tab == null ? new int[0] : tab.games.selectedGames();
+        int[] ids = tab == null ? new int[0] : tab.games.selectedLiveGames();
         if (ids.length == 0) {
-            return game().tree.toPgn();
+            // deleted games only are selected: nothing to copy, rather than the game on the board
+            return tab != null && tab.games.selectedGames().length > 0 ? "" : game().tree.toPgn();
         }
         StringBuilder sb = new StringBuilder();
         for (int id : ids) {
@@ -4517,14 +4616,14 @@ public final class MainView extends JPanel {
     private void print(boolean fromList) {
         DatabaseTab tab = active();
         int[] ids = tab == null ? new int[0] : gamesToExport(tab);
-        boolean selection = tab != null && tab.games.selectedGames().length > 0;
+        boolean selection = tab != null && tab.games.selectedLiveGames().length > 0;
         PrintDialog.show(window(), game().tree, tab == null ? null : tab.db, ids, selection, fromList && ids.length > 0);
     }
 
     /** The games an export takes: those selected in the tab's list, or - without a selection - all that are listed. */
     int[] gamesToExport(DatabaseTab tab) {
-        int[] selected = tab.games.selectedGames();
-        return selected.length > 0 ? selected : tab.games.listedGames();
+        // a selection of deleted games only is a selection of no games, not a wish for all of them
+        return tab.games.selectedGames().length > 0 ? tab.games.selectedLiveGames() : tab.games.listedGames();
     }
 
     /** Writes the games as PGN in UTF-8, replacing the file; reports the number written so far now and then. */

@@ -31,7 +31,9 @@ If OpenChessDB is useful to you, you can support its development on
 - **Built for millions of games.** Two million games import from PGN in about 23 seconds, position
   index included, and take roughly 400 bytes each on disk.
 - **Search that forgives.** Find players as `Novak,Jan`, `jan novák` or `Novak J` – word order, case
-  and accents do not matter. Restrict the search to White or Black and combine it with a position.
+  and accents do not matter. What you type begins a word of the name: `Navar` finds Navara, not
+  Kanavaris. `*` stands for any letters and `?` for one (`*ova`, `Kor*no?`), and a word in
+  quotation marks has to be a whole word (`"Navara"` does not find Navaratham). Restrict the search to White or Black and combine it with a position.
 - **Search by everything.** One dialog combines players, event, site, date, Elo, round, ECO,
   number of moves, result, annotations and a position.
 - **Several databases side by side.** Each database opens in its own tab. Drag a tab out and
@@ -69,7 +71,9 @@ If OpenChessDB is useful to you, you can support its development on
   An opening book of yours, in the format of Polyglot (`.bin`) or of ChessBase (`.ctg`), is a tab
   of its own beside it, read without the internet.
 - **Endgame tablebase.** With seven men or fewer on the board, a *Tablebase* tab appears and shows
-  every move and who wins after it with perfect play, from the Syzygy tablebase of Lichess.
+  every move and who wins after it with perfect play, from the Syzygy tablebase of Lichess. With
+  eight men it appears when a white and a black pawn block each other on a file, which is what
+  the eight-men tables of Lichess cover.
 - **Chess960.** Games of Fischer random chess are imported, stored, searched and replayed like any
   others; start a new one from any of the 960 positions and let the engines analyse it.
 - **Printing.** Print the game on the board or the games selected in the list the way chess books
@@ -84,8 +88,10 @@ If OpenChessDB is useful to you, you can support its development on
 - **Duplicates and deleted games.** *Maintenance → Duplicates* finds the games that are in a database
   more than once - the same players, moves and result, however the names are written, and a
   game that breaks off as a copy of the whole one if you like - and keeps the fullest of each.
-  A deleted game is only marked: *Maintenance → Deleted games* lists them, and the right-click
-  menu brings them back - until *Maintenance → Compact* takes them out of the database for good.
+  A deleted game is only marked: it stays in the list, crossed out, *Maintenance → Deleted games*
+  lists them alone, and the right-click menu brings them back - until *Maintenance → Compact*
+  takes them out of the database for good. *Maintenance → Delete database* removes a whole
+  database from the disk.
 - **Automatic comments.** Let an engine comment a game: it marks the mistakes, says in words what
   they lose and adds the better moves as variations - in English or in Czech. You choose what is
   written: marks, words, the evaluation in numbers, and where the engine's lines go in.
@@ -201,8 +207,9 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 
 1. **Create a database** (*Database → New*) and **import a PGN file** – or open an existing `.tby`
    database. Databases you had open are there again next time.
-2. **Double-click a game** in the list, or press Enter there, to open it in a tab of its own
-   (*Open in the current tab* in the right-click menu puts it in place of the game in front). Replay it with the arrow keys
+2. **Double-click a game** in the list, or press Enter there, to open it in place of the game in
+   front; with Ctrl it gets a tab of its own (*Open in a new tab* in the right-click menu). F10
+   goes on to the next game of the list, Ctrl+F10 back. Replay it with the arrow keys
    or with the mouse wheel over the board.
 3. **Search**: type a name into *Player*, press *Filter…* for a search by all game data, or
    *Position…* to search for the position on the board or one you set up. For a row of similar positions the
@@ -261,7 +268,7 @@ java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
 | Home / End | Start / end of the game |
 | ↑ / ↓ | Switch between variations (the alternatives to the current move) |
 | Ctrl+↓ / Ctrl+↑ | Next / previous game of the list (also F10 / Ctrl+F10) |
-| Enter or double-click in the game list | Open the game in a new tab - with Enter all selected games, a tab each; the list keeps the focus |
+| Enter or double-click in the game list | Open the game in place of the one in front; with Ctrl, or with a click of the mouse wheel, in a new tab. With several games selected, Enter gives each a tab. The list keeps the focus |
 | Ctrl+T / Ctrl+W | New game in a tab of its own, also with a multiboard in front / close the tab of the game |
 | Drag a tab of a game | To another place among the tabs; onto the tab of a multiboard to add the game to it; out of the tabs for a window of its own |
 | Ctrl+N / Ctrl+S | New game – in a tab of its own, or as another board of the multiboard in front; the game that is open stays / save game |

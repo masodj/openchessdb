@@ -40,7 +40,7 @@ import javax.swing.table.TableCellRenderer;
 /**
  * The opening tree: for the position on the board, the moves masters played in it and how those
  * games ended, from the opening explorer of Lichess, and the best-known games with the position.
- * Made for the endgame tablebase instead, it is the tab that shows, once at most seven men are left
+ * Made for the endgame tablebase instead, it is the tab that shows, once so few men are left that the tables know the position
  * and nobody may castle, every move that can be played and how the game ends after it with perfect play.
  * It asks the server only while it is shown, and not for every position that is passed in a hurry.
  * Made for an opening book in a file the user added - see {@link Books} - it is the tab of that book:
@@ -560,7 +560,8 @@ final class OpeningTreePanel extends JPanel {
         } else if (end != null) {
             String result = end.checkmate() ? t("tb.checkmate") : end.stalemate() ? t("tb.stalemate") : outcome(end.outcome(), white);
             title.setText(result + (end.mate() > 0 && !end.checkmate() ? "   ·   " + t("tb.mate", end.mate()) : "")
-                    + (end.dtz() != null && end.dtz() != 0 ? "   ·   DTZ " + Math.abs(end.dtz()) : ""));
+                    + (end.dtz() != null && end.dtz() != 0 ? "   ·   DTZ " + Math.abs(end.dtz())
+                            : end.dtc() != null && end.dtc() != 0 ? "   ·   DTC " + Math.abs(end.dtc()) : ""));
         } else if (inBook != null) {
             title.setText(position.moves().isEmpty() ? t("tree.book.none")
                     : position.total() == 0 ? t("tree.book.moves", position.moves().size()) : t("tree.book.total", position.total()));
@@ -618,7 +619,9 @@ final class OpeningTreePanel extends JPanel {
                 case 0 -> Texts.san(m.san());
                 case 1 -> m.checkmate() ? t("tb.checkmate") : m.stalemate() ? t("tb.stalemate") : outcome(m.outcome(), white);
                 case 2 -> m.mate() > 0 ? String.valueOf(m.mate()) : "";
-                default -> m.dtz() == null || m.dtz() == 0 ? "" : String.valueOf(Math.abs(m.dtz()));
+                // the tables of eight men count to the next capture or promotion instead
+                default -> m.dtz() != null && m.dtz() != 0 ? String.valueOf(Math.abs(m.dtz()))
+                        : m.dtc() != null && m.dtc() != 0 ? "DTC " + Math.abs(m.dtc()) : "";
             };
         }
     }

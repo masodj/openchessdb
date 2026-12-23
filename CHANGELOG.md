@@ -2,6 +2,36 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.9.5 – 2026-12-23
+
+- Searching for a player: what is typed has to begin a word of the name, a single word too -
+  `Navar` finds Navara and Navaratham, no longer Kanavaris. `*` stands for any letters of a word
+  and `?` for one (`*ova` finds a word anywhere in a name, `Kor*no?` finds Kortschnoj), and a word
+  in quotation marks has to be a whole word of the name (`"Navara"` does not find Navaratham).
+  The stars, question marks and quotation marks work for an event and a place as well; a single
+  plain word is still found anywhere in those.
+- A double click on a game of the list, and Enter there, open the game in place of the one in
+  front; with Ctrl, or with a click of the mouse wheel, the game gets a tab of its own. With several games selected, Enter still gives
+  each a tab.
+- The right-click menu of the game list has *Next game* (F10) and *Previous game* (Ctrl+F10, on a Mac ⌘F10), so
+  that the keys are found.
+- Deleted games stay in the list, crossed out, until the database is compacted. What is done with
+  the whole list or a selection (export, printing, copying, a player's profile, a search within
+  it) leaves them out, the number of games above the list does not count them, and F10 passes
+  over them.
+- *Maintenance → Delete database* deletes the database in front from the disk, after a warning.
+- The *Tablebase* tab also shows positions of eight men in which a white and a black pawn block
+  each other on a file (the op1 tables of Lichess), with the number of moves to the next capture
+  or promotion (DTC) where there is none to mate.
+- Player profile: a favourite line ends with a move of the player, not with what the opponents
+  answered - as White `1. e4 e6 2. d4 d5` is no longer a line of its own.
+
+- Sounds of the board: a move, a capture and mate are heard when a move is played or the
+  game is stepped through; jumps in the game are silent. In a multiboard of a broadcast that is
+  followed, the moves that come are heard on all its boards. *Settings → Sounds* turns them off. The
+  sounds are made by the program itself, no recordings are used. On Linux they need the sound
+  system ALSA, which the `.deb` package recommends and does not require.
+
 ## 1.9.4 – 2026-12-22
 
 - *Import* also reads databases in the oldest format of ChessBase, the one of ChessBase and Fritz

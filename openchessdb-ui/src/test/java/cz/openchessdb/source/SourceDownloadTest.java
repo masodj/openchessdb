@@ -424,6 +424,10 @@ public class SourceDownloadTest {
         assertTrue(Tablebase.covers("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"));
         assertFalse(Tablebase.covers("r3k3/8/8/8/8/8/8/4K2R w Kq - 0 1"), "nobody may castle in the tables");
         assertFalse(Tablebase.covers("4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 1"), "ten men");
+        assertTrue(Tablebase.covers("8/8/4kp2/8/5P2/4K3/1R4PP/5r2 w - - 0 1"), "eight men with pawns that block each other");
+        assertFalse(Tablebase.covers("8/5k2/8/3p4/4P3/1nR5/1r3K1P/8 w - - 0 1"), "eight men, no pawn in the way of another");
+        assertFalse(Tablebase.covers("8/8/4k3/5P2/5p2/4K3/1R4PP/5r2 w - - 0 1"), "the pawns have passed each other");
+        assertFalse(Tablebase.covers("8/8/4kp2/5n2/5P2/4K3/1R4PP/5r2 w - - 0 1"), "nine men");
         assertFalse(Tablebase.covers("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"));
 
         page("/standard", PAWN_ENDING);
@@ -433,17 +437,24 @@ public class SourceDownloadTest {
         assertEquals(9, p.mate(), "17 half-moves");
         assertEquals(1, p.dtz());
         // what a move leads to is told for the one who plays it
-        assertEquals(List.of(new Tablebase.Move("h8=Q+", Tablebase.Outcome.WIN, 9, -2, true, false, false),
-                new Tablebase.Move("Kg8", Tablebase.Outcome.DRAW, 0, 0, false, false, false),
-                new Tablebase.Move("Kf6", Tablebase.Outcome.CURSED_WIN, 0, -120, false, false, false),
-                new Tablebase.Move("Kh8", Tablebase.Outcome.LOSS, 8, 3, false, false, false)), p.moves());
+        assertEquals(List.of(new Tablebase.Move("h8=Q+", Tablebase.Outcome.WIN, 9, -2, true, false, false, null),
+                new Tablebase.Move("Kg8", Tablebase.Outcome.DRAW, 0, 0, false, false, false, null),
+                new Tablebase.Move("Kf6", Tablebase.Outcome.CURSED_WIN, 0, -120, false, false, false, null),
+                new Tablebase.Move("Kh8", Tablebase.Outcome.LOSS, 8, 3, false, false, false, null)), p.moves());
 
         page("/standard", "{\"checkmate\":true,\"stalemate\":false,\"dtz\":0,\"dtm\":0,\"category\":\"loss\",\"moves\":[]}");
         Tablebase.Position mate = Tablebase.lookup("7k/6Q1/6K1/8/8/8/8/8 b - - 0 1", null);
         assertTrue(mate.checkmate());
         assertEquals(List.of(), mate.moves());
+        // eight men: no distance to mate, but one to the next capture or promotion
+        page("/standard", "{\"category\":\"maybe-win\",\"dtz\":null,\"dtm\":null,\"dtc\":10,\"moves\":[{\"san\":\"g4\","
+                + "\"category\":\"maybe-loss\",\"dtz\":null,\"dtm\":null,\"dtc\":-9,\"zeroing\":true}]}");
+        Tablebase.Position eight = Tablebase.lookup("8/8/4kp2/8/5P2/4K3/1R4PP/5r2 w - - 0 1", null);
+        assertEquals(Tablebase.Outcome.MAYBE_WIN, eight.outcome());
+        assertEquals(10, eight.dtc());
+        assertEquals(new Tablebase.Move("g4", Tablebase.Outcome.MAYBE_WIN, 0, null, true, false, false, -9), eight.moves().get(0));
         page("/standard", "{\"category\":\"unknown\",\"dtz\":null,\"dtm\":null,\"moves\":[]}");
-        assertEquals(new Tablebase.Position(Tablebase.Outcome.UNKNOWN, 0, null, false, false, List.of()),
+        assertEquals(new Tablebase.Position(Tablebase.Outcome.UNKNOWN, 0, null, false, false, List.of(), null),
                 Tablebase.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));
         busy.set(1);
         assertThrows(OpeningExplorer.BusyException.class, () -> Tablebase.lookup("8/8/8/8/8/8/8/8 w - - 0 1", null));

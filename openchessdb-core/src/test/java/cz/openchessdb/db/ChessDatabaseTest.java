@@ -789,6 +789,11 @@ class ChessDatabaseTest {
             assertEquals(List.of(0, 2, 3, 4), ids(db.allGames()));
             assertEquals(List.of(2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3))));
             assertEquals("Karpov, Anatoly", before.get(1).white(), "an older list can still show the deleted row");
+            // a list that shows deleted games as deleted asks for them; a search by position has none
+            assertEquals(List.of(0, 1, 2, 3, 4), ids(db.find(GameFilter.all().withDeleted())));
+            assertEquals(List.of(1), ids(db.find(GameFilter.all().white("karpov").withDeleted())));
+            assertEquals(List.of(), ids(db.find(GameFilter.all().white("karpov"))));
+            assertEquals(List.of(2, 4), ids(db.find(GameFilter.all().position(AFTER_E4_C5_NF3).withDeleted())));
 
             // a deleted game is only marked: it is listed among the deleted and comes back as it was
             assertTrue(db.isDeleted(1));
