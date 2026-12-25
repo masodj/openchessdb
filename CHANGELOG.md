@@ -2,6 +2,32 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.9.6 – 2026-12-25
+
+- The ribbon has one Search button: its dialog asks for a position as well, so the separate
+  Position button is gone. The position alone is still asked for with Ctrl+F and from the list.
+
+- Engines play a position out: Analysis → Engines play it out asks for an engine for White and
+  one for Black and for the seconds per move or a fixed depth; the engines then move in turn from
+  the position on the board, their moves going into the game, until mate or a draw by the rules –
+  or until Stop, which ends it at any time. On request they play only until a decisive advantage:
+  until both see an advantage of the pawns given (5.00, say) for the same side, or a mate.
+
+- A game plays by itself: the ▶ button under the board, Play in the ribbon or the key P starts
+  and stops it; the menu beside the button sets the speed (0.5 to 10 s per move) and whether the
+  next game follows: the one below in the list, or in a multiboard the one on the board beside it. Any step of the user in the game stops the playing.
+
+- Auto-comment from a move on: the dialog asks from which move number the engine is to look at
+  the game, so that the opening is not gone through again.
+- Auto-comment of several games: right click on the games selected in the list → Auto-comment…
+  has the engine comment them one after another and saves each with its notes.
+
+- Clean games: takes clock times, engine evaluations, comments with arrows, variations, symbols
+  and extra header tags out of the games, whichever of them are ticked – out of the whole database
+  (Maintenance → Clean games) or out of the games selected in the list (right click → Clean
+  games…) or out of the game in the editor (right click on a move in the notation → Clean the
+  game…; this one can be taken back, and the game is not saved by it). The moves stay as they are.
+
 ## 1.9.5 – 2026-12-23
 
 - Searching for a player: what is typed has to begin a word of the name, a single word too -

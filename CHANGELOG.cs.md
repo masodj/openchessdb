@@ -2,6 +2,32 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 1.9.6 – 2026-12-25
+
+- V pásu karet je jedno tlačítko Hledat: jeho dialog se ptá i na pozici, takže samostatné
+  tlačítko Pozice zmizelo. Na samotnou pozici se dá dál zeptat klávesou Ctrl+F a ze seznamu.
+
+- Dohrání pozice motory: Analýza → Dohrát motory se zeptá na motor za bílého a za černého a na
+  počet sekund na tah nebo pevnou hloubku; motory pak střídavě táhnou od pozice na šachovnici a
+  jejich tahy se zapisují do partie, až do matu nebo remízy podle pravidel – nebo do stisku Stop,
+  který to kdykoli ukončí. Na přání hrají jen do rozhodující výhody: dokud oba nevidí výhodu
+  zadaného počtu pěšců (třeba 5,00) pro tutéž stranu, nebo mat.
+
+- Samočinné přehrávání partie: tlačítko ▶ pod šachovnicí, Přehrát v pásu karet nebo klávesa P
+  ho spustí a zastaví; nabídka vedle tlačítka nastaví rychlost (0,5 až 10 s na tah) a to, zda má
+  následovat další partie: ta pod ní v seznamu, v multiboardu ta na vedlejší šachovnici. Jakýkoli krok uživatele v partii přehrávání zastaví.
+
+- Automatický komentář od tahu: dialog se ptá, od kterého čísla tahu má motor partii procházet,
+  aby se zahájení neprocházelo znovu.
+- Automatický komentář více partií: pravé tlačítko na partie označené v seznamu → Automatický
+  komentář… nechá motor okomentovat jednu po druhé a každou s poznámkami uloží.
+
+- Vyčistit partie: odstraní z partií časy hodin, hodnocení motoru, komentáře se šipkami, varianty,
+  symboly a nadbytečné hlavičky, podle toho, co se zaškrtne – z celé databáze (Údržba → Vyčistit
+  partie), z partií označených v seznamu (pravé tlačítko → Vyčistit partie…) nebo z partie
+  v editoru (pravé tlačítko na tah v notaci → Vyčistit partii…; tohle jde vrátit a partie se tím
+  neukládá). Tahy zůstanou, jak jsou.
+
 ## 1.9.5 – 2026-12-23
 
 - Hledání hráče: co napíšete, musí být začátkem slova jména, i když je to jediné slovo -

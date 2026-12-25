@@ -110,6 +110,33 @@ public final class MainView extends JPanel {
         }
 
         @Override
+        public boolean nextGame(GamePane pane) {
+            if (pane.multiboard != null) {
+                // in a multiboard the game beside it is the next one: that board takes the playing over, from its first move
+                List<GamePane> boards = pane.multiboard.members();
+                int at = boards.indexOf(pane);
+                if (at >= 0 && at + 1 < boards.size()) {
+                    GamePane next = boards.get(at + 1);
+                    pane.stopAutoplay();
+                    if (pane == game()) {
+                        choose(next);
+                    }
+                    if (!next.autoplaying() && next.tree.root().next() != null) {
+                        next.goToStart();
+                        next.toggleAutoplay();
+                    }
+                }
+                return false; // this board has played its game
+            }
+            if (pane != game() || pane.dirty) {
+                return false; // only the game in front goes through the list, and never over what was not saved
+            }
+            int before = pane.gameId;
+            MainView.this.nextGame();
+            return game() == pane && pane.gameId != before;
+        }
+
+        @Override
         public void status(String message) {
             if (message == null) {
                 showStatus();
@@ -2017,6 +2044,7 @@ public final class MainView extends JPanel {
         Runnable action = switch (e.getKeyCode()) {
             case KeyEvent.VK_LEFT -> () -> game().goBack();
             case KeyEvent.VK_RIGHT -> repeated ? () -> game().goForward() : () -> game().goForwardOrPlay();
+            case KeyEvent.VK_P -> list ? null : () -> game().toggleAutoplay();
             case KeyEvent.VK_HOME -> () -> game().goToStart();
             case KeyEvent.VK_END -> () -> game().goToEnd();
             case KeyEvent.VK_UP -> list ? null : () -> game().previousVariation();
@@ -2156,7 +2184,8 @@ public final class MainView extends JPanel {
                         on(pane, GamePane::toggleKibitzers))
                 .button(t("action.engines"), Ribbon.Glyph.ENGINES, t("action.engines.tip"), on(pane, g -> manageEngines()));
         analysis.group(t("group.game"))
-                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), on(pane, GamePane::annotateGame));
+                .button(t("action.annotate"), Ribbon.Glyph.ANNOTATE, t("action.annotate.tip"), on(pane, GamePane::annotateGame))
+                .button(t("action.playout"), Ribbon.Glyph.MATCH, t("action.playout.tip"), on(pane, GamePane::playOut));
         return analysis;
     }
 
@@ -2178,7 +2207,8 @@ public final class MainView extends JPanel {
         game.group(t("group.clipboard"))
                 .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), on(pane, GamePane::copyBoardGame));
         game.group(t("group.board"))
-                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), on(pane, GamePane::flipBoard));
+                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), on(pane, GamePane::flipBoard))
+                .button(t("action.play"), Ribbon.Glyph.PLAY, t("action.play.tip"), on(pane, GamePane::toggleAutoplay));
         game.group(t("group.engine"))
                 .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
                         on(pane, GamePane::toggleKibitzers));
@@ -2209,10 +2239,11 @@ public final class MainView extends JPanel {
                 .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), () -> game().editGameData())
                 .button(t("action.delete"), Ribbon.Glyph.DELETE, t("action.delete.tip"), this::deleteGame);
         home.group(t("group.search"))
-                .button(t("action.find"), Ribbon.Glyph.FILTER, t("action.find.tip", key), this::searchGames)
-                .button(t("action.position"), Ribbon.Glyph.SEARCH, t("action.position.tip", key), this::searchPosition);
+                // one button: its dialog asks for a position too; the position alone is asked for with its key and from the list
+                .button(t("action.find"), Ribbon.Glyph.SEARCH, t("action.find.tip", key), this::searchGames);
         home.group(t("group.board"))
-                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), () -> game().flipBoard());
+                .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), () -> game().flipBoard())
+                .button(t("action.play"), Ribbon.Glyph.PLAY, t("action.play.tip"), () -> game().toggleAutoplay());
         // the engine at hand where most of the work is done; all that is done with engines is on the Analysis tab
         home.group(t("group.engine"))
                 .button(t("action.kibitzer.toggle"), Ribbon.Glyph.START_STOP, t("action.kibitzer.toggle.tip", key),
@@ -2224,6 +2255,7 @@ public final class MainView extends JPanel {
         maintenance.group(t("group.database"))
                 .button(t("action.duplicates"), Ribbon.Glyph.DUPLICATES, t("action.duplicates.tip"), this::findDuplicates)
                 .button(t("action.deleted"), Ribbon.Glyph.RESTORE, t("action.deleted.tip"), this::showDeleted)
+                .button(t("action.clean"), Ribbon.Glyph.CLEAN, t("action.clean.tip"), () -> cleanGames(false))
                 .button(t("action.compact"), Ribbon.Glyph.COMPACT, t("action.compact.tip"), this::compactDatabase)
                 .button(t("action.db.delete"), Ribbon.Glyph.DELETE, t("action.db.delete.tip"), this::deleteDatabase);
         // a tab of its own: the Home tab has no room left for it in a window of ordinary width
@@ -3012,6 +3044,141 @@ public final class MainView extends JPanel {
         status.setText(t("dbdelete.done", dir.toString()));
     }
 
+    /**
+     * Takes out of the games what the user ticks - clock times, evaluations, comments, variations,
+     * symbols, extra tags: out of those selected in the list, or out of all games of the database
+     * in front. Asks first; the moves of the games stay as they are.
+     */
+    private void cleanGames(boolean selected) {
+        DatabaseTab tab = active();
+        if (tab == null) {
+            JOptionPane.showMessageDialog(window(), t("needDatabase"), t("clean.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        int[] ids;
+        if (selected) {
+            ids = tab.games.selectedLiveGames();
+        } else {
+            try {
+                java.util.BitSet deleted = tab.db.deletedIds();
+                ids = java.util.stream.IntStream.range(0, tab.db.gameCount()).filter(id -> !deleted.get(id)).toArray();
+            } catch (IOException | RuntimeException e) {
+                error(t("error.clean"), e);
+                return;
+            }
+        }
+        if (ids.length == 0) {
+            JOptionPane.showMessageDialog(window(), t("clean.nothing"), t("clean.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        GameTree.Cleaning what = GamePane.askCleaning(window(), selected ? t("clean.askGames", ids.length) : t("clean.askDatabase", ids.length),
+                t("clean.warning"));
+        if (what == null || !confirmLeavingGames(tab, ids)) {
+            return;
+        }
+        JDialog progress = new JDialog(window(), t("clean.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel label = new JLabel(t("clean.progress", 0, ids.length));
+        JProgressBar bar = new JProgressBar(0, ids.length);
+        JButton cancel = new JButton(t("clean.cancel"));
+        java.util.concurrent.atomic.AtomicBoolean stopped = new java.util.concurrent.atomic.AtomicBoolean();
+        cancel.addActionListener(e -> stopped.set(true));
+        JPanel south = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        south.add(cancel);
+        JPanel p = new JPanel(new BorderLayout(0, 10));
+        p.setBorder(BorderFactory.createEmptyBorder(16, 20, 14, 20));
+        p.add(label, BorderLayout.NORTH);
+        p.add(bar, BorderLayout.CENTER);
+        p.add(south, BorderLayout.SOUTH);
+        progress.setContentPane(p);
+        progress.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        progress.pack();
+        progress.setSize(Math.max(420, progress.getWidth()), progress.getHeight());
+        progress.setLocationRelativeTo(window());
+        SwingWorker<int[], Integer> worker = new SwingWorker<>() {
+            @Override
+            protected int[] doInBackground() throws IOException {
+                return clean(tab, ids, what, done -> {
+                    publish(done);
+                    return !stopped.get();
+                });
+            }
+
+            @Override
+            protected void process(List<Integer> chunks) {
+                int done = chunks.get(chunks.size() - 1);
+                bar.setValue(done);
+                label.setText(t("clean.progress", done, ids.length));
+            }
+
+            @Override
+            protected void done() {
+                progress.dispose();
+                try {
+                    int[] result = get();
+                    cleaned(tab, ids);
+                    LOG.info("Cleaned {} of {} games of {} ({}); {} could not be read", result[0], ids.length, tab.path(), what, result[1]);
+                    status.setText(result[1] > 0 ? t("clean.doneSkipped", result[0], result[1]) : t("clean.done", result[0]));
+                } catch (Exception e) {
+                    cleaned(tab, ids);
+                    error(t("error.clean"), e.getCause() instanceof Exception cause ? cause : e);
+                }
+            }
+        };
+        worker.execute();
+        progress.setVisible(true);
+    }
+
+    /**
+     * Cleans the games of a database one after another; a game that is as it was is not written.
+     *
+     * @param goOn told how many games are seen to, now and then; false from it stops the work
+     * @return how many games were changed, and how many could not be read and were left as they are
+     */
+    static int[] clean(DatabaseTab tab, int[] ids, GameTree.Cleaning what, java.util.function.IntPredicate goOn) throws IOException {
+        int changed = 0, skipped = 0;
+        for (int i = 0; i < ids.length; i++) {
+            if (i % 64 == 0 && !goOn.test(i)) {
+                break;
+            }
+            try {
+                if (tab.db.isDeleted(ids[i])) {
+                    continue;
+                }
+                GameTree tree = GameTree.of(tab.db.game(ids[i]));
+                if (tree.clean(what)) {
+                    tab.db.replaceGame(ids[i], tree.toPgn());
+                    changed++;
+                }
+            } catch (RuntimeException | cz.openchessdb.db.InvalidGameException e) {
+                skipped++;
+                LOG.info("Game {} of {} was not cleaned: {}", ids[i] + 1, tab.path(), e.toString());
+            }
+        }
+        goOn.test(ids.length);
+        return new int[] {changed, skipped};
+    }
+
+    /** After a cleaning: the list says what the games are like now, and so do the boards that show them unchanged. */
+    private void cleaned(DatabaseTab tab, int[] ids) {
+        if (!open.contains(tab)) {
+            return;
+        }
+        reloadList(tab);
+        java.util.BitSet seen = new java.util.BitSet();
+        for (int id : ids) {
+            seen.set(id);
+        }
+        for (GamePane pane : List.copyOf(games)) {
+            if (pane.gameTab == tab && pane.gameId >= 0 && seen.get(pane.gameId) && !pane.dirty) {
+                try {
+                    pane.setGame(GameTree.of(tab.db.game(pane.gameId)), pane.gameId, tab);
+                } catch (IOException | RuntimeException e) {
+                    LOG.info("Game {} was not shown anew after the cleaning: {}", pane.gameId + 1, e.toString());
+                }
+            }
+        }
+    }
+
     /** Lists the deleted games of the database in front; the list's menu brings them back. */
     void showDeleted() {
         DatabaseTab tab = active();
@@ -3209,10 +3376,143 @@ public final class MainView extends JPanel {
     static Annotator.Result annotations(Annotator.Line line, List<String> command, int threads, int hashMb, List<String> setup,
             long millis, boolean white, boolean black, Annotator.Show show, Annotator.Progress progress)
             throws IOException, InterruptedException {
+        return annotations(line, command, threads, hashMb, setup, millis, white, black, show, 1, progress);
+    }
+
+    /** As above, from the move of a number on: the moves before it are not looked at and get no notes. */
+    static Annotator.Result annotations(Annotator.Line line, List<String> command, int threads, int hashMb, List<String> setup,
+            long millis, boolean white, boolean black, Annotator.Show show, int fromMove, Annotator.Progress progress)
+            throws IOException, InterruptedException {
         try (cz.openchessdb.analysis.EngineEvaluator evaluator =
                 cz.openchessdb.analysis.EngineEvaluator.start(command, threads, hashMb, setup, millis)) {
-            return Annotator.comment(line, Annotator.evaluate(line, evaluator, progress),
+            return Annotator.comment(line, Annotator.evaluate(line, evaluator, progress, Annotator.fromPly(line, fromMove)),
                     new Annotator.Options(white, black, evaluator.name(), millis / 1000.0, show));
+        }
+    }
+
+    /** Hears how far the commenting of several games got. */
+    interface AnnotatingGames {
+        void at(int game, int of, int position, int positions);
+    }
+
+    /**
+     * Has an engine comment games of a database one after another and writes each back with its notes.
+     *
+     * @return how many games were commented, and how many were left as they are: without moves, or not to be read
+     */
+    static int[] annotateGames(DatabaseTab tab, int[] ids, Annotator.Evaluator evaluator, String engine, GamePane.Annotation how,
+            AnnotatingGames progress) throws IOException, InterruptedException {
+        int done = 0, skipped = 0;
+        for (int i = 0; i < ids.length; i++) {
+            int at = i;
+            progress.at(at, ids.length, 0, 0);
+            try {
+                if (tab.db.isDeleted(ids[i])) {
+                    continue;
+                }
+                GameTree tree = GameTree.of(tab.db.game(ids[i]));
+                Annotator.Line line = Annotator.mainLine(tree);
+                int from = Annotator.fromPly(line, how.fromMove());
+                if (from >= line.moves().size()) {
+                    skipped++; // no moves, or none from that move on
+                    continue;
+                }
+                if (tree.isChess960() && evaluator instanceof cz.openchessdb.analysis.EngineEvaluator engineOf && !engineOf.knowsChess960()) {
+                    skipped++; // a game this engine cannot be asked about: the others are commented all the same
+                    LOG.info("Game {} of {} was not commented: the engine does not know Chess960", ids[i] + 1, tab.path());
+                    continue;
+                }
+                Annotator.Result result = Annotator.comment(line, Annotator.evaluate(line, evaluator,
+                        (position, of) -> progress.at(at, ids.length, position, of), from),
+                        new Annotator.Options(how.white(), how.black(), engine, how.perMove(), how.show()));
+                if (how.clear()) {
+                    tree.strip();
+                }
+                Annotator.apply(tree, result);
+                tab.db.replaceGame(ids[i], tree.toPgn());
+                done++;
+            } catch (RuntimeException | cz.openchessdb.db.InvalidGameException e) {
+                skipped++;
+                LOG.info("Game {} of {} was not commented: {}", ids[i] + 1, tab.path(), e.toString());
+            }
+        }
+        return new int[] {done, skipped};
+    }
+
+    /** Has an engine comment the games selected in the list of the database in front, and saves them with its notes. */
+    private void annotateGames() {
+        DatabaseTab tab = active();
+        int[] ids = tab == null ? new int[0] : tab.games.selectedLiveGames();
+        if (ids.length == 0) {
+            return;
+        }
+        GamePane.Annotation how = GamePane.askAnnotation(window(), null);
+        if (how == null || !confirmLeavingGames(tab, ids)) {
+            return;
+        }
+        JDialog dialog = new JDialog(window(), t("annotate.games.title"), Dialog.ModalityType.APPLICATION_MODAL);
+        JProgressBar bar = new JProgressBar(0, ids.length * 100);
+        JLabel state = new JLabel(t("annotate.starting", how.config().name()));
+        JButton cancel = new JButton(t("annotate.cancel"));
+        JPanel content = new JPanel(new BorderLayout(0, 8));
+        content.setBorder(BorderFactory.createEmptyBorder(14, 16, 12, 16));
+        content.add(state, BorderLayout.NORTH);
+        content.add(bar, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
+        buttons.add(cancel);
+        content.add(buttons, BorderLayout.SOUTH);
+        dialog.setContentPane(content);
+        dialog.setSize(460, 140);
+        dialog.setLocationRelativeTo(window());
+        dialog.setDefaultCloseOperation(JDialog.DO_NOTHING_ON_CLOSE);
+        Object[] outcome = new Object[1]; // the numbers, or what went wrong; null if the user gave up
+        boolean[] cancelled = {false};
+        int[] reached = {0}; // the games seen to, also when the work was stopped
+        Thread worker = new Thread(() -> {
+            Object result;
+            try (cz.openchessdb.analysis.EngineEvaluator evaluator = cz.openchessdb.analysis.EngineEvaluator.start(
+                    List.of(how.config().path()), how.config().threads(), how.config().hashMb(), how.config().setup(),
+                    Math.round(how.perMove() * 1000))) {
+                result = annotateGames(tab, ids, evaluator, evaluator.name(), how, (game, of, position, positions) -> {
+                    reached[0] = game;
+                    javax.swing.SwingUtilities.invokeLater(() -> {
+                        bar.setValue(game * 100 + (positions == 0 ? 0 : position * 100 / positions));
+                        state.setText(t("annotate.games.progress", game + 1, of, position, positions));
+                    });
+                });
+            } catch (InterruptedException e) {
+                result = null;
+            } catch (Throwable e) { // whatever it is, the dialog has to close
+                result = cancelled[0] ? null : e;
+            }
+            Object found = result;
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                outcome[0] = found;
+                dialog.dispose();
+            });
+        }, "annotator");
+        worker.setDaemon(true);
+        Runnable stop = () -> {
+            cancelled[0] = true;
+            worker.interrupt();
+        };
+        cancel.addActionListener(e -> stop.run());
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                stop.run();
+            }
+        });
+        worker.start();
+        dialog.setVisible(true); // until the worker is done
+        cleaned(tab, ids); // the list and the boards show the games as they are now
+        if (outcome[0] instanceof int[] result) {
+            LOG.info("An engine commented {} of {} games of {}; {} were left as they are", result[0], ids.length, tab.path(), result[1]);
+            status.setText(result[1] > 0 ? t("annotate.games.doneSkipped", result[0], result[1]) : t("annotate.games.done", result[0]));
+        } else if (outcome[0] instanceof Throwable e) {
+            error(t("annotate.failed"), e instanceof Exception known ? known : new RuntimeException(e));
+        } else {
+            status.setText(t("annotate.games.stopped", reached[0]));
         }
     }
 
@@ -3857,6 +4157,8 @@ public final class MainView extends JPanel {
             return targets;
         });
         tab.games.onExport(this::exportPgn);
+        tab.games.onClean(() -> cleanGames(true));
+        tab.games.onAnnotate(this::annotateGames);
         tab.games.onPrint(() -> print(true));
         tab.games.onProfile(this::playerProfile);
         tab.games.onDelete(this::deleteGame);

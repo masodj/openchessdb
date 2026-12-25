@@ -74,6 +74,9 @@ final class GamePane extends JPanel {
         /** The game, its data or its state of being saved changed: titles are to say so. */
         void gameChanged(GamePane game);
 
+        /** Opens in the place of the game the one listed below it, for a game that plays by itself; false if there is none or the user stays. */
+        boolean nextGame(GamePane game);
+
         /** Begins a new game beside the one that asks for it: a game that is open is never given up for a new one. */
         void newGame(GamePane from, GameTree game);
 
@@ -171,6 +174,13 @@ final class GamePane extends JPanel {
         navigation.add(button("<", t("nav.back.tip"), this::goBack));
         navigation.add(button(">", t("nav.forward.tip"), this::goForward));
         navigation.add(button(">|", t("nav.end.tip"), this::goToEnd));
+        playButton = button(PLAY, t("nav.play.tip"), this::toggleAutoplay);
+        navigation.add(playButton);
+        JButton speed = new JButton("\u25be");
+        speed.setToolTipText(t("nav.speed.tip"));
+        speed.setFocusable(false);
+        speed.addActionListener(e -> autoplayMenu().show(speed, 0, speed.getHeight()));
+        navigation.add(speed);
         navigation.add(Box.createHorizontalStrut(12));
         navigation.add(button(t("nav.flip"), t("nav.flip.tip"), this::flipBoard));
         navigation.add(Box.createHorizontalStrut(12));
@@ -540,6 +550,7 @@ final class GamePane extends JPanel {
 
     /** Ends the engines of the game. */
     void shutdown() {
+        stopAutoplay();
         paused = List.of();
         if (multiboard == null) {
             kibitzers.shutdown(); // those of a multiboard end with their tab
@@ -573,6 +584,7 @@ final class GamePane extends JPanel {
         JMenuItem promote = item(t("menu.promote"), () -> promote(node));
         promote.setEnabled(!tree.isMainLine(node));
         menu.add(promote);
+        menu.add(item(t("menu.cleanGame"), this::cleanGame));
         menu.addSeparator();
         menu.add(item(t("menu.deleteMove"), () -> deleteMove(node)));
         return menu;
@@ -957,7 +969,121 @@ final class GamePane extends JPanel {
         saveState.repaint();
     }
 
+    // --- the game playing by itself ---
+
+    private static final String PLAY = "\u25b6", PAUSE = "\u23f8";
+    /** The seconds a move can stay on the board while the game plays by itself. */
+    static final double[] SPEEDS = {0.5, 1, 2, 3, 5, 10};
+    private final JButton playButton;
+    private final javax.swing.Timer autoplay = new javax.swing.Timer(1000, e -> autoplayStep());
+    /** True while the game itself makes a step: any other step is the user's and stops the playing. */
+    private boolean autoStep;
+
+    private static java.util.prefs.Preferences autoplayPrefs() {
+        return java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+    }
+
+    /** How long a move stays on the board, in milliseconds: what the user chose last, two seconds otherwise. */
+    static int autoplayMillis() {
+        try {
+            int millis = autoplayPrefs().getInt("autoplay.millis", 2000);
+            return millis >= 100 && millis <= 60_000 ? millis : 2000;
+        } catch (RuntimeException e) {
+            return 2000;
+        }
+    }
+
+    /** Whether the next game of the list follows when one is played to its end. */
+    static boolean autoplayGoesOn() {
+        try {
+            return autoplayPrefs().getBoolean("autoplay.next", false);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    boolean autoplaying() {
+        return autoplay.isRunning();
+    }
+
+    /** Starts the game playing by itself from where it is - from its start, if it is at its end - or stops it. */
+    void toggleAutoplay() {
+        if (autoplay.isRunning()) {
+            stopAutoplay();
+            return;
+        }
+        if (current.next() == null) {
+            if (tree.root().next() == null) {
+                return; // no moves to play
+            }
+            select(tree.root());
+        }
+        autoplay.setInitialDelay(Math.min(400, autoplayMillis())); // the first move soon: the key was a wish for it
+        autoplay.setDelay(autoplayMillis());
+        autoplay.start();
+        playButton.setText(PAUSE);
+        playButton.setToolTipText(t("nav.pause.tip"));
+    }
+
+    void stopAutoplay() {
+        if (autoplay.isRunning()) {
+            autoplay.stop();
+            playButton.setText(PLAY);
+            playButton.setToolTipText(t("nav.play.tip"));
+        }
+    }
+
+    /** One step of a game that plays by itself: the next move, or at the end the next game of the list, or the stop. */
+    void autoplayStep() {
+        autoStep = true;
+        try {
+            if (current.next() != null) {
+                goForward();
+            } else if (!autoplayGoesOn() || !host.nextGame(this) || tree.root().next() == null) {
+                autoStep = false;
+                stopAutoplay();
+            }
+        } finally {
+            autoStep = false;
+        }
+    }
+
+    /** The speeds to choose from, and whether the next game follows. */
+    JPopupMenu autoplayMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        javax.swing.ButtonGroup group = new javax.swing.ButtonGroup();
+        for (double seconds : SPEEDS) {
+            int millis = (int) Math.round(seconds * 1000);
+            javax.swing.JRadioButtonMenuItem item = new javax.swing.JRadioButtonMenuItem(t("nav.speed", seconds), millis == autoplayMillis());
+            item.addActionListener(e -> {
+                try {
+                    autoplayPrefs().putInt("autoplay.millis", millis);
+                } catch (RuntimeException failed) {
+                    // the speed holds for nothing then
+                }
+                autoplay.setDelay(millis); // also of a game that is playing
+                autoplay.setInitialDelay(Math.min(400, millis));
+            });
+            group.add(item);
+            menu.add(item);
+        }
+        menu.addSeparator();
+        javax.swing.JCheckBoxMenuItem next = new javax.swing.JCheckBoxMenuItem(t("nav.playNext"), autoplayGoesOn());
+        next.addActionListener(e -> {
+            try {
+                autoplayPrefs().putBoolean("autoplay.next", next.isSelected());
+            } catch (RuntimeException failed) {
+                // asked again
+            }
+        });
+        menu.add(next);
+        return menu;
+    }
+
     void select(MoveNode node) {
+        if (!autoStep) {
+            stopAutoplay(); // the user went somewhere in the game
+        }
         current = node;
         notation.setCurrent(node);
         showPosition();
@@ -1022,6 +1148,7 @@ final class GamePane extends JPanel {
 
     /** A move entered on the board: follow it if it is already in the game, otherwise add it. */
     void movePlayed(int move) {
+        stopAutoplay();
         boolean existed = tree.childPlaying(current, move) != null;
         current = tree.play(current, move);
         Sounds.play(Sounds.of(current.san()));
@@ -1050,6 +1177,347 @@ final class GamePane extends JPanel {
         if (added) {
             changed();
         }
+    }
+
+    // --- two engines play the position out ---
+
+    /**
+     * Asks what a cleaning is to take out of a game, or of games; null if the user gave up or ticked nothing.
+     *
+     * @param question what is asked, above the boxes to tick
+     * @param note     what is said below them
+     */
+    static GameTree.Cleaning askCleaning(java.awt.Window window, String question, String note) {
+        javax.swing.JCheckBox clocks = new javax.swing.JCheckBox(t("clean.clocks"), true), evals = new javax.swing.JCheckBox(t("clean.evals"), true),
+                comments = new javax.swing.JCheckBox(t("clean.comments")), variations = new javax.swing.JCheckBox(t("clean.variations")),
+                symbols = new javax.swing.JCheckBox(t("clean.symbols")), tags = new javax.swing.JCheckBox(t("clean.tags"));
+        tags.setToolTipText(t("clean.tags.tip"));
+        Object[] options = {t("clean.ok"), t("clean.cancel")};
+        if (JOptionPane.showOptionDialog(window, new Object[] {question, clocks, evals, comments, variations, symbols, tags, note},
+                t("clean.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE, null, options, options[1]) != 0) {
+            return null;
+        }
+        GameTree.Cleaning what = new GameTree.Cleaning(clocks.isSelected(), evals.isSelected(), comments.isSelected(),
+                variations.isSelected(), symbols.isSelected(), tags.isSelected());
+        return what.nothing() ? null : what;
+    }
+
+    /** Asks what to take out of the game in the editor - clock times, comments and the like - and takes it out; the game is not saved by that. */
+    void cleanGame() {
+        GameTree.Cleaning what = askCleaning(window(), t("clean.askGame"), t("clean.noteGame"));
+        if (what != null) {
+            cleaned(what);
+        }
+    }
+
+    /** Takes out of the game in the editor what a cleaning asks for; a change like any other, which can be taken back. */
+    void cleaned(GameTree.Cleaning what) {
+        while (what.variations() && !tree.isMainLine(current)) {
+            current = current.parent(); // its variation goes
+        }
+        if (tree.clean(what)) {
+            changed();
+            host.status(t("clean.doneGame"));
+        } else {
+            host.status(t("clean.nothingGame"));
+        }
+    }
+
+    /** Takes what was typed into the fields as their values; what is no number of theirs is left out, and the value before it holds. */
+    static void typed(javax.swing.JSpinner... fields) {
+        for (javax.swing.JSpinner field : fields) {
+            try {
+                field.commitEdit();
+            } catch (java.text.ParseException e) {
+                // a number beyond what the field takes becomes the nearest it takes; what is no number leaves the value it had
+                try {
+                    String text = ((javax.swing.JSpinner.DefaultEditor) field.getEditor()).getTextField().getText().trim().replace(',', '.');
+                    javax.swing.SpinnerNumberModel model = (javax.swing.SpinnerNumberModel) field.getModel();
+                    double wanted = Math.max(((Number) model.getMinimum()).doubleValue(),
+                            Math.min(((Number) model.getMaximum()).doubleValue(), Double.parseDouble(text)));
+                    if (model.getValue() instanceof Integer) {
+                        model.setValue((int) Math.round(wanted));
+                    } else {
+                        model.setValue(wanted);
+                    }
+                } catch (RuntimeException notANumber) {
+                    // the value the field had
+                }
+            }
+        }
+    }
+
+    /** How two engines play a position out: who has which side, and for how long, or how deep, each move is thought about. */
+    record EngineMatch(EngineConfig white, EngineConfig black, double seconds, int depth, double advantage) {
+        /** In words: "1 s per move", or "depth 20". */
+        String pace() {
+            return depth > 0 ? t("playout.pace.depth", depth) : t("playout.pace.seconds", seconds);
+        }
+    }
+
+    /** The longest an engine is given for a move when it is to reach a depth, in milliseconds. */
+    private static final long DEPTH_PATIENCE = 600_000;
+    /** The deepest an engine can be asked to look, in half-moves. */
+    private static final int DEEPEST = 245;
+    /** The half-moves after which engines that neither win nor draw are stopped. */
+    private static final int LONGEST_PLAYOUT = 600;
+
+    /** Asks which engines play and how; null if the user gave up, or has no engine. */
+    private EngineMatch askEngineMatch() {
+        List<EngineConfig> engines = EngineList.load();
+        if (engines.isEmpty()) {
+            JOptionPane.showMessageDialog(window(), t("engines.none"), t("action.playout"), JOptionPane.INFORMATION_MESSAGE);
+            EngineDialog.show(window());
+            engines = EngineList.load();
+            if (engines.isEmpty()) {
+                return null;
+            }
+        }
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        JComboBox<EngineConfig> white = new JComboBox<>(engines.toArray(EngineConfig[]::new));
+        JComboBox<EngineConfig> black = new JComboBox<>(engines.toArray(EngineConfig[]::new));
+        double lastSeconds = 1;
+        int lastDepth = 20;
+        boolean byDepth = false;
+        try {
+            for (EngineConfig e : engines) { // the engines of the last time, if they are there still
+                if (e.name().equals(prefs.get("playout.white", ""))) {
+                    white.setSelectedItem(e);
+                }
+                if (e.name().equals(prefs.get("playout.black", ""))) {
+                    black.setSelectedItem(e);
+                }
+            }
+            lastSeconds = Math.max(0.1, Math.min(600, prefs.getDouble("playout.seconds", 1)));
+            lastDepth = Math.max(1, Math.min(DEEPEST, prefs.getInt("playout.depth", 20)));
+            byDepth = prefs.getBoolean("playout.byDepth", false);
+        } catch (RuntimeException e) {
+            // as usual then
+        }
+        javax.swing.JRadioButton time = new javax.swing.JRadioButton(t("playout.seconds"), !byDepth);
+        javax.swing.JRadioButton deep = new javax.swing.JRadioButton(t("playout.depth"), byDepth);
+        javax.swing.ButtonGroup group = new javax.swing.ButtonGroup();
+        group.add(time);
+        group.add(deep);
+        javax.swing.JSpinner seconds = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(lastSeconds, 0.1, 600.0, 0.5));
+        javax.swing.JSpinner depth = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(lastDepth, 1, DEEPEST, 1));
+        double lastAdvantage = 5;
+        boolean toAdvantage = false;
+        try {
+            lastAdvantage = Math.max(0.5, Math.min(99, prefs.getDouble("playout.advantage", 5)));
+            toAdvantage = prefs.getBoolean("playout.toAdvantage", false);
+        } catch (RuntimeException e) {
+            // as usual then
+        }
+        javax.swing.JCheckBox decided = new javax.swing.JCheckBox(t("playout.advantage"), toAdvantage);
+        decided.setToolTipText(t("playout.advantage.tip"));
+        javax.swing.JSpinner advantage = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(lastAdvantage, 0.5, 99.0, 0.5));
+        advantage.setEditor(new javax.swing.JSpinner.NumberEditor(advantage, "0.00"));
+        Runnable enable = () -> {
+            seconds.setEnabled(time.isSelected());
+            depth.setEnabled(deep.isSelected());
+            advantage.setEnabled(decided.isSelected());
+        };
+        time.addActionListener(e -> enable.run());
+        deep.addActionListener(e -> enable.run());
+        decided.addActionListener(e -> enable.run());
+        enable.run();
+        JPanel p = new JPanel(new java.awt.GridBagLayout());
+        java.awt.GridBagConstraints c = new java.awt.GridBagConstraints();
+        c.anchor = java.awt.GridBagConstraints.WEST;
+        c.insets = new java.awt.Insets(3, 0, 3, 8);
+        Object[][] rows = {{new JLabel(t("playout.white")), white}, {new JLabel(t("playout.black")), black}, {time, seconds}, {deep, depth}, {decided, advantage}};
+        for (int row = 0; row < rows.length; row++) {
+            c.gridy = row;
+            c.gridx = 0;
+            p.add((Component) rows[row][0], c);
+            c.gridx = 1;
+            p.add((Component) rows[row][1], c);
+        }
+        c.gridy = rows.length;
+        c.gridx = 0;
+        c.gridwidth = 2;
+        p.add(new JLabel(t("playout.hint")), c);
+        Object[] options = {t("playout.start"), t("playout.cancel")};
+        if (JOptionPane.showOptionDialog(window(), p, t("action.playout"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE,
+                null, options, options[0]) != 0) {
+            return null;
+        }
+        typed(seconds, depth, advantage); // a number typed and not confirmed with Enter counts too
+        EngineMatch match = new EngineMatch((EngineConfig) white.getSelectedItem(), (EngineConfig) black.getSelectedItem(),
+                (Double) seconds.getValue(), deep.isSelected() ? (Integer) depth.getValue() : 0,
+                decided.isSelected() ? (Double) advantage.getValue() : 0);
+        try {
+            prefs.put("playout.white", match.white().name());
+            prefs.put("playout.black", match.black().name());
+            prefs.putDouble("playout.seconds", match.seconds());
+            prefs.putInt("playout.depth", (Integer) depth.getValue());
+            prefs.putBoolean("playout.byDepth", match.depth() > 0);
+            prefs.putDouble("playout.advantage", (Double) advantage.getValue());
+            prefs.putBoolean("playout.toAdvantage", match.advantage() > 0);
+        } catch (RuntimeException e) {
+            // asked again next time
+        }
+        return match;
+    }
+
+    private static cz.openchessdb.analysis.EngineEvaluator start(EngineConfig config, EngineMatch match) throws java.io.IOException {
+        return cz.openchessdb.analysis.EngineEvaluator.start(List.of(config.path()), config.threads(), config.hashMb(), config.setup(),
+                Math.round(match.seconds() * 1000));
+    }
+
+    private static cz.openchessdb.analysis.EngineGame.Player player(cz.openchessdb.analysis.EngineEvaluator engine, EngineMatch match) {
+        return position -> {
+            try {
+                return (match.depth() > 0 ? engine.evaluate(position, 1, match.depth(), DEPTH_PATIENCE) : engine.evaluate(position, 1)).get(0);
+            } finally {
+                engine.pause(); // while the other one thinks
+            }
+        };
+    }
+
+    /**
+     * Two engines play the position on the board out: asks which and how, then lets them move in
+     * turn, every move going into the game and onto the board as it is played, until the game is
+     * over or the user stops it. At the end of a line the moves go on with it; elsewhere they are
+     * a variation.
+     */
+    void playOut() {
+        if (current.board().legalMoves(new int[cz.openchessdb.db.chess.Board.MAX_MOVES]) == 0) {
+            JOptionPane.showMessageDialog(window(), t("playout.over"), t("action.playout"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        EngineMatch match = askEngineMatch();
+        if (match == null) {
+            return;
+        }
+        stopAutoplay();
+        JDialog dialog = new JDialog(window(), t("action.playout"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        JLabel who = new JLabel(t("playout.who", match.white().name(), match.black().name(), match.pace()));
+        JLabel state = new JLabel(t("annotate.starting", match.white().name()));
+        JButton stop = new JButton(t("playout.stop"));
+        JPanel content = new JPanel(new BorderLayout(0, 8));
+        content.setBorder(BorderFactory.createEmptyBorder(14, 16, 12, 16));
+        content.add(who, BorderLayout.NORTH);
+        content.add(state, BorderLayout.CENTER);
+        JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.RIGHT, 0, 0));
+        buttons.add(stop);
+        content.add(buttons, BorderLayout.SOUTH);
+        dialog.setContentPane(content);
+        dialog.pack();
+        dialog.setSize(Math.max(420, dialog.getWidth()), dialog.getHeight());
+        // in the lower right corner of the window, off the board: the game is there to be watched
+        java.awt.Rectangle w = window().getBounds();
+        dialog.setLocation(w.x + w.width - dialog.getWidth() - 24, w.y + w.height - dialog.getHeight() - 48);
+        dialog.setDefaultCloseOperation(javax.swing.WindowConstants.DO_NOTHING_ON_CLOSE);
+
+        MoveNode from = current;
+        Object[] outcome = new Object[1]; // how it ended, or what went wrong
+        boolean[] stopped = {false};
+        int[] winning = {0, 0}; // for whom the last move's engine saw the game decided: 1 White, -1 Black; and the same of the move before
+        Thread worker = new Thread(() -> {
+            Object result;
+            try (cz.openchessdb.analysis.EngineEvaluator white = start(match.white(), match);
+                    cz.openchessdb.analysis.EngineEvaluator black = start(match.black(), match)) {
+                result = cz.openchessdb.analysis.EngineGame.play(from.board(), player(white, match), player(black, match), (move, line) -> {
+                    try {
+                        SwingUtilities.invokeAndWait(() -> {
+                            enginePlayed(move);
+                            state.setText(t("playout.move", current.moveNumber() + (current.white() ? ". " : "... ")
+                                    + Texts.sanInLetters(current.san()), line.depth(), score(line, current.white())));
+                        });
+                    } catch (InterruptedException | java.lang.reflect.InvocationTargetException e) {
+                        return false;
+                    }
+                    if (match.advantage() > 0) {
+                        // decided when both engines say so, one after the other: one of them alone may be seeing things
+                        winning[1] = winning[0];
+                        winning[0] = cz.openchessdb.analysis.EngineGame.decided(line, match.advantage()) * (current.white() ? 1 : -1);
+                        if (winning[0] != 0 && winning[0] == winning[1]) {
+                            return false;
+                        }
+                    }
+                    return !stopped[0];
+                }, LONGEST_PLAYOUT);
+                if (result == cz.openchessdb.analysis.EngineGame.End.STOPPED && !stopped[0] && winning[0] != 0 && winning[0] == winning[1]) {
+                    result = winning[0] > 0 ? cz.openchessdb.analysis.EngineGame.End.WHITE_WINNING
+                            : cz.openchessdb.analysis.EngineGame.End.BLACK_WINNING;
+                }
+            } catch (InterruptedException e) {
+                result = cz.openchessdb.analysis.EngineGame.End.STOPPED;
+            } catch (Throwable e) { // whatever it is, the dialog has to close
+                result = stopped[0] ? cz.openchessdb.analysis.EngineGame.End.STOPPED : e;
+            }
+            Object found = result;
+            SwingUtilities.invokeLater(() -> {
+                outcome[0] = found;
+                dialog.dispose();
+            });
+        }, "engine game");
+        worker.setDaemon(true);
+        Runnable halt = () -> {
+            stopped[0] = true;
+            worker.interrupt();
+        };
+        stop.addActionListener(e -> halt.run());
+        dialog.getRootPane().registerKeyboardAction(e -> halt.run(), javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0),
+                javax.swing.JComponent.WHEN_IN_FOCUSED_WINDOW);
+        dialog.addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosing(java.awt.event.WindowEvent e) {
+                halt.run();
+            }
+        });
+        worker.start();
+        dialog.setVisible(true); // until the engines are done, or stopped
+
+        enginesDone(from, outcome[0] instanceof cz.openchessdb.analysis.EngineGame.End end ? end : cz.openchessdb.analysis.EngineGame.End.STOPPED,
+                match.white().name(), match.black().name(), match.pace());
+        if (outcome[0] instanceof Throwable e) {
+            error(t("playout.failed"), e);
+        }
+    }
+
+    /** The engine's evaluation as White sees it, for a move that was just played by the side given. */
+    private static String score(cz.openchessdb.engine.EngineLine line, boolean byWhite) {
+        int sign = byWhite ? 1 : -1;
+        if (line.mate() != null) {
+            return (line.mate() * sign > 0 ? "+" : "-") + "M" + Math.abs(line.mate());
+        }
+        return line.cp() == null ? "" : String.format(java.util.Locale.ROOT, "%+.2f", line.cp() * sign / 100.0);
+    }
+
+    /** A move of an engine that plays the position out: into the game, onto the board, and heard. */
+    void enginePlayed(int move) {
+        current = tree.play(current, move);
+        dirty = true;
+        Sounds.play(Sounds.of(current.san()));
+        showGame();
+    }
+
+    /**
+     * The engines have played, or were stopped: the last move says who played and how it ended,
+     * and all their moves are one change to the game, taken back in one step.
+     */
+    void enginesDone(MoveNode from, cz.openchessdb.analysis.EngineGame.End end, String white, String black, String pace) {
+        if (current == from) {
+            return; // not a move was played
+        }
+        String how = switch (end) {
+            case MATE -> t("playout.end.mate");
+            case STALEMATE -> t("playout.end.stalemate");
+            case REPETITION -> t("playout.end.repetition");
+            case FIFTY_MOVES -> t("playout.end.fifty");
+            case MATERIAL -> t("playout.end.material");
+            case LENGTH -> t("playout.end.length");
+            case STOPPED -> t("playout.end.stopped");
+            case WHITE_WINNING -> t("playout.end.white");
+            case BLACK_WINNING -> t("playout.end.black");
+        };
+        String note = t("playout.note", white, black, pace, how);
+        tree.setComments(current, current.commentBefore(), current.commentText() == null ? note : current.commentText() + " " + note);
+        changed();
+        host.status(t("playout.done", how));
     }
 
     // --- kibitzers ---
@@ -1194,77 +1662,14 @@ final class GamePane extends JPanel {
             JOptionPane.showMessageDialog(window(), t("annotate.noMoves"), t("action.annotate"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
-        List<EngineConfig> engines = EngineList.load();
-        if (engines.isEmpty()) {
-            JOptionPane.showMessageDialog(window(), t("engines.none"), t("action.annotate"), JOptionPane.INFORMATION_MESSAGE);
-            EngineDialog.show(window());
-            engines = EngineList.load();
-            if (engines.isEmpty()) {
-                return;
-            }
-        }
-        JComboBox<EngineConfig> engine = new JComboBox<>(engines.toArray(EngineConfig[]::new));
-        javax.swing.JSpinner seconds = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(annotationSeconds(), 0.1, 120.0, 0.5));
-        javax.swing.JCheckBox white = new javax.swing.JCheckBox(t("annotate.white"), true);
-        javax.swing.JCheckBox black = new javax.swing.JCheckBox(t("annotate.black"), true);
-        javax.swing.JCheckBox clear = new javax.swing.JCheckBox(t("annotate.clear"));
-        // what of the engine's findings goes into the game; remembered from the last time
-        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
-        Annotator.Show usual = Annotator.Show.USUAL, last = usual;
-        try {
-            int lines = prefs.getInt("annotate.lines", usual.lines().ordinal());
-            last = new Annotator.Show(prefs.getBoolean("annotate.symbols", usual.symbols()), prefs.getBoolean("annotate.words", usual.words()),
-                    prefs.getBoolean("annotate.scores", usual.scores()),
-                    Annotator.Lines.values()[lines >= 0 && lines < Annotator.Lines.values().length ? lines : usual.lines().ordinal()]);
-        } catch (RuntimeException e) {
-            // as usual then
-        }
-        javax.swing.JCheckBox symbols = new javax.swing.JCheckBox(t("annotate.symbols"), last.symbols());
-        javax.swing.JCheckBox words = new javax.swing.JCheckBox(t("annotate.words"), last.words());
-        javax.swing.JCheckBox scores = new javax.swing.JCheckBox(t("annotate.scores"), last.scores());
-        JComboBox<String> lines = new JComboBox<>(new String[] {t("annotate.lines.none"), t("annotate.lines.mistakes"), t("annotate.lines.every")});
-        lines.setSelectedIndex(last.lines().ordinal());
-        JPanel variations = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
-        variations.add(new JLabel(t("annotate.lines")));
-        variations.add(lines);
-        JLabel write = new JLabel(t("annotate.show"));
-        int positions = Annotator.mainLine(tree).boards().size();
-        JLabel takes = new JLabel(" ");
-        Runnable estimate = () -> takes.setText(t("annotate.takes", Math.max(1, Math.round(positions * (Double) seconds.getValue() / 60))));
-        seconds.addChangeListener(e -> estimate.run());
-        estimate.run();
-        JPanel time = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
-        time.add(new JLabel(t("annotate.seconds")));
-        time.add(seconds);
-        JPanel which = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
-        which.add(new JLabel(t("annotate.engine")));
-        which.add(engine);
-        JPanel p = new JPanel();
-        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
-        for (javax.swing.JComponent c : new javax.swing.JComponent[] {which, time, takes, white, black, write, symbols, words, scores,
-                variations, clear}) {
-            c.setAlignmentX(Component.LEFT_ALIGNMENT);
-            p.add(c);
-            p.add(javax.swing.Box.createVerticalStrut(6));
-        }
-        if (JOptionPane.showConfirmDialog(window(), p, t("action.annotate"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
-                != JOptionPane.OK_OPTION || !(white.isSelected() || black.isSelected())) {
+        Annotator.Line line = Annotator.mainLine(tree);
+        Annotation how = askAnnotation(window(), move -> line.boards().size() - Annotator.fromPly(line, move));
+        if (how == null) {
             return;
         }
-        EngineConfig config = (EngineConfig) engine.getSelectedItem();
-        double perMove = (Double) seconds.getValue();
-        Annotator.Show show = new Annotator.Show(symbols.isSelected(), words.isSelected(), scores.isSelected(),
-                Annotator.Lines.values()[lines.getSelectedIndex()]);
-        try {
-            prefs.putDouble("annotate.seconds", perMove);
-            prefs.putBoolean("annotate.symbols", show.symbols());
-            prefs.putBoolean("annotate.words", show.words());
-            prefs.putBoolean("annotate.scores", show.scores());
-            prefs.putInt("annotate.lines", show.lines().ordinal());
-        } catch (RuntimeException e) {
-            // asked again next time
-        }
-        Annotator.Line line = Annotator.mainLine(tree);
+        EngineConfig config = how.config();
+        double perMove = how.perMove();
+        Annotator.Show show = how.show();
 
         JDialog dialog = new JDialog(window(), t("action.annotate"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
         JProgressBar bar = new JProgressBar(0, line.boards().size());
@@ -1288,7 +1693,8 @@ final class GamePane extends JPanel {
             Object result;
             try {
                 result = MainView.annotations(line, List.of(config.path()), config.threads(), config.hashMb(), config.setup(), Math.round(perMove * 1000),
-                        white.isSelected(), black.isSelected(), show, (done, of) -> SwingUtilities.invokeLater(() -> {
+                        how.white(), how.black(), show, how.fromMove(), (done, of) -> SwingUtilities.invokeLater(() -> {
+                            bar.setMaximum(of); // fewer than the game has, when it is looked at from a later move on
                             bar.setValue(done);
                             state.setText(t("annotate.progress", done, of));
                         }));
@@ -1319,10 +1725,99 @@ final class GamePane extends JPanel {
         dialog.setVisible(true); // until the worker is done
 
         if (outcome[0] instanceof Annotator.Result result) {
-            annotated(result, clear.isSelected());
+            annotated(result, how.clear());
         } else if (outcome[0] instanceof Throwable e) {
             error(t("annotate.failed"), e);
         }
+    }
+
+    /** How a game, or several, are to be commented by an engine: what the user chose in the dialog. */
+    record Annotation(EngineConfig config, double perMove, boolean white, boolean black, Annotator.Show show, boolean clear, int fromMove) {}
+
+    /**
+     * Asks which engine is to comment and how; null if the user gave up, or has no engine.
+     *
+     * @param positions how many positions there are to look at from a move number on; null for several games
+     */
+    static Annotation askAnnotation(java.awt.Window window, java.util.function.IntUnaryOperator positions) {
+        List<EngineConfig> engines = EngineList.load();
+        if (engines.isEmpty()) {
+            JOptionPane.showMessageDialog(window, t("engines.none"), t("action.annotate"), JOptionPane.INFORMATION_MESSAGE);
+            EngineDialog.show(window);
+            engines = EngineList.load();
+            if (engines.isEmpty()) {
+                return null;
+            }
+        }
+        JComboBox<EngineConfig> engine = new JComboBox<>(engines.toArray(EngineConfig[]::new));
+        javax.swing.JSpinner seconds = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(annotationSeconds(), 0.1, 120.0, 0.5));
+        javax.swing.JCheckBox white = new javax.swing.JCheckBox(t("annotate.white"), true);
+        javax.swing.JCheckBox black = new javax.swing.JCheckBox(t("annotate.black"), true);
+        javax.swing.JCheckBox clear = new javax.swing.JCheckBox(t("annotate.clear"));
+        javax.swing.JSpinner from = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(1, 1, 500, 1));
+        // what of the engine's findings goes into the game; remembered from the last time
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        Annotator.Show usual = Annotator.Show.USUAL, last = usual;
+        try {
+            int lines = prefs.getInt("annotate.lines", usual.lines().ordinal());
+            last = new Annotator.Show(prefs.getBoolean("annotate.symbols", usual.symbols()), prefs.getBoolean("annotate.words", usual.words()),
+                    prefs.getBoolean("annotate.scores", usual.scores()),
+                    Annotator.Lines.values()[lines >= 0 && lines < Annotator.Lines.values().length ? lines : usual.lines().ordinal()]);
+        } catch (RuntimeException e) {
+            // as usual then
+        }
+        javax.swing.JCheckBox symbols = new javax.swing.JCheckBox(t("annotate.symbols"), last.symbols());
+        javax.swing.JCheckBox words = new javax.swing.JCheckBox(t("annotate.words"), last.words());
+        javax.swing.JCheckBox scores = new javax.swing.JCheckBox(t("annotate.scores"), last.scores());
+        JComboBox<String> lines = new JComboBox<>(new String[] {t("annotate.lines.none"), t("annotate.lines.mistakes"), t("annotate.lines.every")});
+        lines.setSelectedIndex(last.lines().ordinal());
+        JPanel variations = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        variations.add(new JLabel(t("annotate.lines")));
+        variations.add(lines);
+        JLabel write = new JLabel(t("annotate.show"));
+        JLabel takes = new JLabel(" ");
+        // of several games the time cannot be said before they are read
+        Runnable estimate = () -> takes.setText(positions == null ? t("annotate.takesEach") : t("annotate.takes",
+                Math.max(1, Math.round(positions.applyAsInt((Integer) from.getValue()) * (Double) seconds.getValue() / 60))));
+        seconds.addChangeListener(e -> estimate.run());
+        from.addChangeListener(e -> estimate.run());
+        estimate.run();
+        JPanel since = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        since.add(new JLabel(t("annotate.from")));
+        since.add(from);
+        JPanel time = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        time.add(new JLabel(t("annotate.seconds")));
+        time.add(seconds);
+        JPanel which = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 6, 0));
+        which.add(new JLabel(t("annotate.engine")));
+        which.add(engine);
+        JPanel p = new JPanel();
+        p.setLayout(new javax.swing.BoxLayout(p, javax.swing.BoxLayout.Y_AXIS));
+        for (javax.swing.JComponent c : new javax.swing.JComponent[] {which, time, since, takes, white, black, write, symbols, words, scores,
+                variations, clear}) {
+            c.setAlignmentX(Component.LEFT_ALIGNMENT);
+            p.add(c);
+            p.add(javax.swing.Box.createVerticalStrut(6));
+        }
+        if (JOptionPane.showConfirmDialog(window, p, t("action.annotate"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                != JOptionPane.OK_OPTION || !(white.isSelected() || black.isSelected())) {
+            return null;
+        }
+        typed(seconds, from);
+        EngineConfig config = (EngineConfig) engine.getSelectedItem();
+        double perMove = (Double) seconds.getValue();
+        Annotator.Show show = new Annotator.Show(symbols.isSelected(), words.isSelected(), scores.isSelected(),
+                Annotator.Lines.values()[lines.getSelectedIndex()]);
+        try {
+            prefs.putDouble("annotate.seconds", perMove);
+            prefs.putBoolean("annotate.symbols", show.symbols());
+            prefs.putBoolean("annotate.words", show.words());
+            prefs.putBoolean("annotate.scores", show.scores());
+            prefs.putInt("annotate.lines", show.lines().ordinal());
+        } catch (RuntimeException e) {
+            // asked again next time
+        }
+        return new Annotation(config, perMove, white.isSelected(), black.isSelected(), show, clear.isSelected(), (Integer) from.getValue());
     }
 
     static double annotationSeconds() {
@@ -1476,6 +1971,9 @@ final class GamePane extends JPanel {
     }
 
     void setGame(GameTree newTree, int id, DatabaseTab from) {
+        if (!autoStep) {
+            stopAutoplay();
+        }
         loaded++;
         tablebaseWanted = false; // that was about the game that is left
         gameTab = from;

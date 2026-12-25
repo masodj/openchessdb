@@ -156,18 +156,38 @@ public final class Annotator {
      * @return for each position the engine's lines; none for a position in which the game is over
      */
     public static List<List<EngineLine>> evaluate(Line line, Evaluator evaluator, Progress progress) throws IOException, InterruptedException {
+        return evaluate(line, evaluator, progress, 0);
+    }
+
+    /** The first half-move of the line that belongs to the move of this number or a later one; the length of the line if there is none. */
+    public static int fromPly(Line line, int moveNumber) {
+        for (int ply = 0; ply < line.moves().size(); ply++) {
+            if (line.boards().get(ply).fullmove() >= moveNumber) {
+                return ply;
+            }
+        }
+        return line.moves().size();
+    }
+
+    /**
+     * As above, from a half-move of the line on: the positions before it are not looked at, and so
+     * the moves before it get no notes.
+     */
+    public static List<List<EngineLine>> evaluate(Line line, Evaluator evaluator, Progress progress, int fromPly)
+            throws IOException, InterruptedException {
         int n = line.boards().size();
         List<List<EngineLine>> lines = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             lines.add(List.of());
         }
-        for (int i = n - 1; i >= 0; i--) {
+        int first = Math.max(0, Math.min(fromPly, n));
+        for (int i = n - 1; i >= first; i--) {
             Board board = line.boards().get(i);
             if (board.legalMoves(new int[Board.MAX_MOVES]) > 0) {
                 lines.set(i, evaluator.evaluate(board, 2));
             }
             if (progress != null) {
-                progress.evaluated(n - i, n);
+                progress.evaluated(n - i, n - first);
             }
         }
         return lines;

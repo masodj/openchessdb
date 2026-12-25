@@ -2524,6 +2524,184 @@ class MainViewTest {
     }
 
     @Test
+    void anEngineCommentsTheSelectedGamesFromAMoveOn() throws Exception {
+        assertEquals(2, view.pasteGames("[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n"
+                + "[White \"C\"]\n[Black \"D\"]\n[Result \"*\"]\n\n1. d4 d5 *\n").imported());
+        DatabaseTab tab = view.activeTab();
+        int count = tab.db.gameCount();
+        int[] ids = {count - 2, count - 1};
+        java.util.List<Integer> asked = new java.util.ArrayList<>();
+        cz.openchessdb.analysis.Annotator.Evaluator engine = (board, lines) -> {
+            asked.add(board.fullmove());
+            int[] legal = new int[cz.openchessdb.db.chess.Board.MAX_MOVES];
+            board.legalMoves(legal);
+            return List.of(new cz.openchessdb.engine.EngineLine(1, 20, 0, null, List.of(cz.openchessdb.db.chess.Move.uci(legal[0])), 1000, 1000));
+        };
+        GamePane.Annotation how = new GamePane.Annotation(null, 1.0, true, true, cz.openchessdb.analysis.Annotator.Show.USUAL, false, 3);
+        java.util.List<String> heard = new java.util.ArrayList<>();
+        int[] done = MainView.annotateGames(tab, ids, engine, "Testfish", how,
+                (game, of, position, positions) -> heard.add(game + "/" + of + " " + position + "/" + positions));
+        assertArrayEquals(new int[] {1, 1}, done, "the game that ends before move 3 is left as it is");
+        assertTrue(asked.stream().allMatch(move -> move >= 3), "nothing before move 3 is looked at: " + asked);
+        assertEquals(3, asked.size(), "the positions before 3. Bb5, before 3... a6 and after it");
+        assertTrue(heard.contains("0/2 3/3"), heard.toString());
+        String pgn = tab.db.game(ids[0]).pgn();
+        assertTrue(pgn.contains("Analysis: Testfish"), pgn);
+        assertFalse(tab.db.game(ids[1]).pgn().contains("Testfish"));
+
+        javax.swing.JPopupMenu menu = view.games().menu();
+        assertTrue(java.util.Arrays.stream(menu.getComponents()).anyMatch(c -> c instanceof javax.swing.JMenuItem item
+                && "Auto-comment\u2026".equals(item.getText())), "the menu of the list offers it");
+    }
+
+    @Test
+    void aNumberTypedIntoAFieldCountsAlsoWithoutEnterAndBeyondItsRange() {
+        javax.swing.JSpinner depth = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(20, 1, 245, 1));
+        javax.swing.JFormattedTextField text = ((javax.swing.JSpinner.DefaultEditor) depth.getEditor()).getTextField();
+        text.setText("100");
+        GamePane.typed(depth);
+        assertEquals(100, depth.getValue());
+        text.setText("900");
+        GamePane.typed(depth);
+        assertEquals(245, depth.getValue(), "the deepest the field takes");
+        text.setText("deep");
+        GamePane.typed(depth);
+        assertEquals(245, depth.getValue(), "what is no number changes nothing");
+    }
+
+    @Test
+    void theGameInTheEditorIsCleanedFromTheMenuOfTheNotation() throws Exception {
+        view.pasteGames("[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 {[%clk 0:03:00] fine} e5 (1... c5) 2. Nf3 *\n");
+        view.openGame(view.activeTab().db.gameCount() - 1);
+        GamePane pane = view.game();
+        javax.swing.JPopupMenu menu = pane.moveMenu(pane.tree.root().next());
+        assertTrue(java.util.Arrays.stream(menu.getComponents()).anyMatch(c -> c instanceof javax.swing.JMenuItem item
+                && "Clean the game\u2026".equals(item.getText())));
+        pane.select(pane.tree.root().next().children().get(1)); // in the variation that goes
+        pane.cleaned(new cz.openchessdb.model.GameTree.Cleaning(true, false, false, true, false, false));
+        assertTrue(pane.dirty);
+        assertTrue(pane.tree.isMainLine(pane.current), "the board is on a move that is there still");
+        String pgn = pane.tree.toPgn();
+        assertTrue(pgn.contains("{fine}") && !pgn.contains("%clk") && !pgn.contains("c5"), pgn);
+        pane.undo();
+        assertTrue(pane.tree.toPgn().contains("%clk"), "taken back like any change");
+        pane.redo();
+        pane.cleaned(new cz.openchessdb.model.GameTree.Cleaning(true, false, false, true, false, false));
+        assertFalse(pane.tree.toPgn().contains("%clk"));
+    }
+
+    @Test
+    void theMovesOfEnginesThatPlayThePositionOutGoIntoTheGame() throws Exception {
+        view.startGame(cz.openchessdb.model.GameTree.newGame());
+        GamePane pane = view.game();
+        MoveNode from = pane.current;
+        int[] legal = new int[cz.openchessdb.db.chess.Board.MAX_MOVES];
+        for (int i = 0; i < 3; i++) {
+            pane.current.board().legalMoves(legal);
+            pane.enginePlayed(legal[0]);
+        }
+        assertSame(from, pane.current.parent().parent().parent(), "three moves on from where it began");
+        pane.enginesDone(from, cz.openchessdb.analysis.EngineGame.End.STOPPED, "Alpha", "Beta", "1 s per move");
+        assertTrue(pane.dirty);
+        assertEquals("Alpha \u2013 Beta, 1 s per move: stopped.", pane.current.commentText());
+        pane.undo();
+        assertNull(pane.tree.root().next(), "one step takes all of it back");
+
+        // not a move played: the game is as it was
+        MoveNode root = pane.current;
+        pane.enginesDone(root, cz.openchessdb.analysis.EngineGame.End.STOPPED, "Alpha", "Beta", "depth 20");
+        assertNull(root.commentText());
+    }
+
+    @Test
+    void inAMultiboardTheBoardBesideItPlaysOn() throws Exception {
+        addSecondGame();
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        boolean goesOn = GamePane.autoplayGoesOn();
+        try {
+            prefs.putBoolean("autoplay.next", true);
+            MultiBoard several = view.openMultiboard(new int[] {0, 1});
+            GamePane first = several.members().get(0), second = several.members().get(1);
+            first.goToEnd();
+            second.goToEnd();
+            first.toggleAutoplay();
+            while (first.current.next() != null) {
+                first.autoplayStep();
+            }
+            first.autoplayStep();
+            assertFalse(first.autoplaying(), "the first board has played its game");
+            assertTrue(second.autoplaying() && second.current.isRoot(), "the board beside it plays on, from its first move");
+            assertEquals(1, second.gameId, "its own game, not another one of the list");
+            while (second.current.next() != null) {
+                second.autoplayStep();
+            }
+            second.autoplayStep();
+            assertFalse(second.autoplaying(), "after the last board it is over");
+        } finally {
+            prefs.putBoolean("autoplay.next", goesOn);
+            view.gameTabs().getComponents();
+        }
+    }
+
+    @Test
+    void aGamePlaysByItselfUntilTheUserStepsIn() throws Exception {
+        view.openGame(0);
+        GamePane pane = view.game();
+        int moves = 0;
+        for (MoveNode n = pane.tree.root().next(); n != null; n = n.next()) {
+            moves++;
+        }
+        assertTrue(moves > 2);
+        pane.toggleAutoplay();
+        assertTrue(pane.autoplaying());
+        pane.autoplayStep();
+        pane.autoplayStep();
+        assertSame(pane.tree.root().next().next(), pane.current, "a move with every step");
+        assertTrue(pane.autoplaying(), "its own steps do not stop it");
+        pane.goBack();
+        assertFalse(pane.autoplaying(), "a step of the user does");
+
+        // at the end of the game it stops; started there, it begins anew
+        pane.goToEnd();
+        pane.toggleAutoplay();
+        assertTrue(pane.current.isRoot() && pane.autoplaying());
+        for (int i = 0; i < moves; i++) {
+            pane.autoplayStep();
+        }
+        assertTrue(pane.current.next() == null && pane.autoplaying());
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        boolean goesOn = GamePane.autoplayGoesOn();
+        try {
+            prefs.putBoolean("autoplay.next", false);
+            pane.autoplayStep();
+            assertFalse(pane.autoplaying(), "the end of the game is the end of the playing");
+
+            // unless the next game of the list is to follow
+            prefs.putBoolean("autoplay.next", true);
+            view.pasteGames("[White \"Next\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. c4 c5 *\n");
+            view.openGame(0);
+            pane = view.game();
+            pane.goToEnd();
+            pane.toggleAutoplay();
+            pane.select(pane.tree.root());
+            assertFalse(pane.autoplaying());
+            pane.goToEnd();
+            int before = pane.gameId;
+            pane.toggleAutoplay();
+            for (MoveNode n = pane.tree.root().next(); n != null; n = n.next()) {
+                pane.autoplayStep();
+            }
+            pane.autoplayStep();
+            assertTrue(view.game().gameId != before && view.game().autoplaying(), "the next game, and it plays on");
+            assertTrue(view.game().current.isRoot());
+            view.game().stopAutoplay();
+        } finally {
+            prefs.putBoolean("autoplay.next", goesOn);
+        }
+        assertEquals(GamePane.SPEEDS.length + 2, pane.autoplayMenu().getComponentCount());
+    }
+
+    @Test
     void anEngineCommentsTheGame() throws Exception {
         view.openGame(0);
         cz.openchessdb.analysis.Annotator.Line line = cz.openchessdb.analysis.Annotator.mainLine(view.tree());
@@ -2695,9 +2873,9 @@ class MainViewTest {
 
         // the list's right-click menu offers the export, after copy and paste
         javax.swing.JPopupMenu menu = view.games().menu();
-        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 6)).getText());
-        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 5)).getText());
-        assertEquals("Player profile…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 4)).getText());
+        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 8)).getText());
+        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 7)).getText());
+        assertEquals("Player profile…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 6)).getText());
 
         // the file choosers of import and export show PGN files, in any case of the extension
         assertTrue(MainView.PGN_FILES.accept(all.toFile()));
@@ -2820,6 +2998,44 @@ class MainViewTest {
         javax.swing.JMenuItem next = java.util.Arrays.stream(menu.getComponents()).filter(c -> c instanceof javax.swing.JMenuItem)
                 .map(c -> (javax.swing.JMenuItem) c).filter(i -> "Next game".equals(i.getText())).findFirst().orElseThrow();
         assertEquals(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_F10, 0), next.getAccelerator());
+    }
+
+    @Test
+    void gamesAreCleanedOfWhatOtherProgramsPutIntoThem() throws Exception {
+        String loaded = "[Event \"Rated blitz\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[WhiteElo \"2000\"]\n[TimeControl \"180+2\"]\n"
+                + "[Link \"https://example.org/1\"]\n\n1. e4 {[%clk 0:03:00] [%eval 0.3] best by test} e5 $1 {[%clk 0:02:58] [%cal Ge5e4]} "
+                + "(1... c5 {sharp}) 2. Nf3 {[%emt 0:00:03]} 1-0\n";
+        assertEquals(2, view.pasteGames(loaded + "\n[White \"C\"]\n[Black \"D\"]\n[Result \"*\"]\n\n1. d4 d5 *\n").imported());
+        DatabaseTab tab = view.activeTab();
+        int count = tab.db.gameCount();
+        int[] ids = {count - 2, count - 1};
+
+        // clock times and evaluations only: the words, the arrow, the variation and the symbol stay
+        int[] done = MainView.clean(tab, ids, new cz.openchessdb.model.GameTree.Cleaning(true, true, false, false, false, false), n -> true);
+        assertArrayEquals(new int[] {1, 0}, done, "a game with nothing of it is not written anew");
+        String pgn = tab.db.game(ids[0]).pgn();
+        assertFalse(pgn.contains("%clk") || pgn.contains("%emt") || pgn.contains("%eval"), pgn);
+        assertTrue(pgn.contains("best by test") && pgn.contains("[%cal Ge5e4]") && pgn.contains("c5") && pgn.contains("e5!")
+                && pgn.contains("TimeControl"), pgn);
+
+        // all of it: the bare moves under the usual tags
+        done = MainView.clean(tab, ids, new cz.openchessdb.model.GameTree.Cleaning(true, true, true, true, true, true), n -> true);
+        assertArrayEquals(new int[] {1, 0}, done);
+        pgn = tab.db.game(ids[0]).pgn();
+        assertFalse(pgn.contains("{") || pgn.contains("(") || pgn.contains("!") || pgn.contains("TimeControl") || pgn.contains("Link"), pgn);
+        assertTrue(pgn.contains("1. e4 e5 2. Nf3 1-0") && pgn.contains("[WhiteElo \"2000\"]") && pgn.contains("[Event \"Rated blitz\"]"), pgn);
+        assertArrayEquals(new int[] {0, 0}, MainView.clean(tab, ids, new cz.openchessdb.model.GameTree.Cleaning(true, true, true, true, true, true), n -> true));
+
+        // comments go and the clock times stay, if that is what is asked for
+        int id = count;
+        assertEquals(1, view.pasteGames("[White \"E\"]\n[Black \"F\"]\n[Result \"*\"]\n\n1. e4 {[%clk 0:03:00] fine} *\n").imported());
+        MainView.clean(tab, new int[] {id}, new cz.openchessdb.model.GameTree.Cleaning(false, false, true, false, false, false), n -> true);
+        pgn = tab.db.game(id).pgn();
+        assertTrue(pgn.contains("{[%clk 0:03:00]}") && !pgn.contains("fine"), pgn);
+
+        javax.swing.JPopupMenu menu = view.games().menu();
+        assertTrue(java.util.Arrays.stream(menu.getComponents()).anyMatch(c -> c instanceof javax.swing.JMenuItem item
+                && "Clean games\u2026".equals(item.getText())), "the menu of the list offers it");
     }
 
     @Test

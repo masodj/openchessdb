@@ -334,6 +334,80 @@ public final class GameTree {
         }
     }
 
+    /** What a cleaning takes out of a game: see {@link #clean(Cleaning)}. */
+    public record Cleaning(boolean clocks, boolean evals, boolean comments, boolean variations, boolean symbols, boolean tags) {
+        public boolean nothing() {
+            return !(clocks || evals || comments || variations || symbols || tags);
+        }
+    }
+
+    /** The tags a cleaning keeps: those every game has, those the list of games shows, and those the moves cannot be read without. */
+    private static final java.util.Set<String> KEPT_TAGS = java.util.Set.of("Event", "Site", "Date", "Round", "White", "Black", "Result",
+            "WhiteElo", "BlackElo", "ECO", "FEN", "SetUp", "Variant");
+    private static final java.util.regex.Pattern CLOCK = java.util.regex.Pattern.compile("\\[%(clk|emt|egt|eet|egd|eed|ts)\\b[^\\]]*\\]");
+    private static final java.util.regex.Pattern EVAL = java.util.regex.Pattern.compile("\\[%eval\\b[^\\]]*\\]");
+    private static final java.util.regex.Pattern COMMAND = java.util.regex.Pattern.compile("\\[%\\w+[^\\]]*\\]");
+
+    /**
+     * Takes out of the game what other programs and sites put into it: the clock times after the
+     * moves, the evaluations of an engine, the comments with the arrows and coloured squares, the
+     * variations, the symbols like !? and the tags beyond the usual ones. The moves of the main
+     * line stay as they are, and so do the diagrams asked for.
+     *
+     * @return whether the game is another one now
+     */
+    public boolean clean(Cleaning what) {
+        String before = toPgn();
+        if (what.variations()) {
+            removeVariations();
+        }
+        if (what.tags()) {
+            tags.keySet().removeIf(tag -> !KEPT_TAGS.contains(tag));
+        }
+        clean(root, what);
+        return !toPgn().equals(before);
+    }
+
+    private static void clean(MoveNode node, Cleaning what) {
+        boolean diagram = node.diagram();
+        List<MoveNode.Mark> marks = what.comments() ? List.of() : node.marks();
+        if (what.symbols()) {
+            node.nags.clear();
+        }
+        String after = cleaned(node.commentText(), what);
+        node.commentBefore = cleaned(node.commentBefore, what);
+        node.comment = after;
+        compose(node, diagram, marks);
+        for (MoveNode child : node.children) {
+            clean(child, what);
+        }
+    }
+
+    private static String cleaned(String comment, Cleaning what) {
+        if (comment == null) {
+            return null;
+        }
+        String text = comment;
+        if (what.clocks()) {
+            text = CLOCK.matcher(text).replaceAll(" ");
+        }
+        if (what.evals()) {
+            text = EVAL.matcher(text).replaceAll(" ");
+        }
+        if (what.comments()) {
+            // the words go; what a program wrote for itself - a clock time, say - goes only when asked for
+            StringBuilder commands = new StringBuilder();
+            java.util.regex.Matcher m = COMMAND.matcher(text);
+            while (m.find()) {
+                if (!m.group().startsWith("[%cal") && !m.group().startsWith("[%csl")) {
+                    commands.append(m.group()).append(' ');
+                }
+            }
+            text = commands.toString();
+        }
+        return clean(text);
+    }
+
     private static String clean(String text) {
         if (text == null) {
             return null;

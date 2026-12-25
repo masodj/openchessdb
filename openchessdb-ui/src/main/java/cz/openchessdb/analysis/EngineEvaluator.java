@@ -77,6 +77,27 @@ public final class EngineEvaluator implements Annotator.Evaluator, AutoCloseable
 
     @Override
     public synchronized List<EngineLine> evaluate(Board position, int lines) throws IOException, InterruptedException {
+        return evaluate(position, lines, 0, millis);
+    }
+
+    /** Whether the engine can be asked about positions of Chess960. */
+    public boolean knowsChess960() {
+        return engine.knowsChess960();
+    }
+
+    /** Has the engine rest: it looks at no position until it is asked about the next one. */
+    public void pause() {
+        engine.analyse(null);
+    }
+
+    /**
+     * Evaluates a position to a depth rather than for a time: until the best line is that deep, or
+     * a mate is seen - but for no longer than the time given.
+     *
+     * @param depth  the depth in half-moves; 0 to look for the time and no depth
+     * @param millis the time at most, or with no depth the time
+     */
+    public synchronized List<EngineLine> evaluate(Board position, int lines, int depth, long millis) throws IOException, InterruptedException {
         String asked = position.toFen();
         if (UciEngine.isChess960(asked) && !engine.knowsChess960()) {
             throw new IOException(t("kib.noChess960"));
@@ -88,6 +109,9 @@ public final class EngineEvaluator implements Annotator.Evaluator, AutoCloseable
         long start = System.currentTimeMillis();
         for (long now = start; died == null && (now - start < millis || (latest[0] == null && now - start < millis + PATIENCE));
                 now = System.currentTimeMillis()) {
+            if (depth > 0 && latest[0] != null && (latest[0].depth() >= depth || latest[0].mate() != null)) {
+                break; // deep enough
+            }
             // the time asked for, and past it only until the first line is there
             wait(now - start < millis ? millis - (now - start) : 50);
         }

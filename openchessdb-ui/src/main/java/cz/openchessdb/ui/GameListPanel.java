@@ -94,6 +94,8 @@ public final class GameListPanel extends JPanel {
     private Runnable onCopy = () -> {};
     private Runnable onPaste = () -> {};
     private Runnable onExport = () -> {};
+    private Runnable onClean = () -> {};
+    private Runnable onAnnotate = () -> {};
     private Runnable onPrint = () -> {};
     private Runnable onProfile = () -> {};
     private Runnable onDelete = () -> {};
@@ -186,6 +188,8 @@ public final class GameListPanel extends JPanel {
         menu.add(t("list.export")).addActionListener(e -> onExport.run());
         menu.add(t("list.print")).addActionListener(e -> onPrint.run());
         menu.add(t("list.profile")).addActionListener(e -> onProfile.run());
+        menu.add(t("list.annotate")).addActionListener(e -> onAnnotate.run());
+        menu.add(t("list.clean")).addActionListener(e -> onClean.run());
         menu.addSeparator();
         menu.add(t("list.delete")).addActionListener(e -> onDelete.run());
         restore.addActionListener(e -> onRestore.run());
@@ -496,6 +500,16 @@ public final class GameListPanel extends JPanel {
     }
 
     /** Called when the user asks to export the selected games to a PGN file (the list's menu). */
+    /** What has an engine comment the selected games and saves them with its notes. */
+    public void onAnnotate(Runnable handler) {
+        this.onAnnotate = handler;
+    }
+
+    /** What cleans the selected games: takes clock times, comments and the like out of them. */
+    public void onClean(Runnable handler) {
+        this.onClean = handler;
+    }
+
     public void onExport(Runnable handler) {
         this.onExport = handler;
     }

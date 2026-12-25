@@ -37,7 +37,7 @@ import javax.swing.UIManager;
 final class Ribbon extends JTabbedPane {
     /** The pictures the buttons can carry; drawn as line art so that no image files are needed. */
     enum Glyph {
-        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, FIGURINES, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT, BROADCAST, SOUND
+        DATABASE_NEW, DATABASE_OPEN, IMPORT, GAME_NEW, SAVE, GAME_DATA, DELETE, SEARCH, COMMENT, PROMOTE, CUT, ENGINE, FLIP, LANGUAGE, FIGURINES, DATABASE_CLOSE, COPY, PASTE, START_STOP, ENGINES, ABOUT, THEME, FONT, ANNOTATE, UNCOMMENT, PROFILE, EXPORT, LOG, FILTER, PRINT, DIAGRAM, SOURCES, UPDATE, DUPLICATES, RESTORE, COMPACT, BROADCAST, SOUND, CLEAN, PLAY, MATCH
     }
 
     Ribbon() {
@@ -283,6 +283,16 @@ final class Ribbon extends JTabbedPane {
                         g.draw(new Line2D.Double(17, k, 20.5, k));
                     }
                 }
+                case PLAY -> { // the triangle of a player, and the bar of its pause
+                    g.setColor(ACCENT);
+                    g.draw(path(5, 5, 14, 12, 5, 19, 5, 5));
+                    g.draw(new Line2D.Double(18.5, 6, 18.5, 18));
+                }
+                case MATCH -> { // two that face each other
+                    g.draw(path(3, 6, 10, 12, 3, 18, 3, 6));
+                    g.setColor(ACCENT);
+                    g.draw(path(21, 6, 14, 12, 21, 18, 21, 6));
+                }
                 case FLIP -> { // one arrow up, one down: the board turned around
                     g.draw(new Line2D.Double(8, 19, 8, 5));
                     g.draw(path(4.5, 8.5, 8, 5, 11.5, 8.5));
@@ -304,6 +314,14 @@ final class Ribbon extends JTabbedPane {
                     g.draw(new java.awt.geom.Arc2D.Double(7, 3, 10, 10, -55, 110, java.awt.geom.Arc2D.OPEN));
                     g.draw(new java.awt.geom.Arc2D.Double(3, -1, 18, 18, 135, 90, java.awt.geom.Arc2D.OPEN));
                     g.draw(new java.awt.geom.Arc2D.Double(3, -1, 18, 18, -45, 90, java.awt.geom.Arc2D.OPEN));
+                }
+                case CLEAN -> { // a broom
+                    g.draw(new Line2D.Double(19, 3, 11.5, 10.5));
+                    g.draw(path(8.5, 9.5, 14.5, 15.5, 12.5, 17.5, 6.5, 11.5, 8.5, 9.5));
+                    g.setColor(ACCENT);
+                    g.draw(new Line2D.Double(6.5, 13.5, 3.5, 17));
+                    g.draw(new Line2D.Double(8.5, 15.5, 5.5, 19.5));
+                    g.draw(new Line2D.Double(10.5, 17.5, 8, 21));
                 }
                 case COMPACT -> { // two arrows pressing a bar together
                     g.draw(new RoundRectangle2D.Double(4, 10, 16, 4, 2, 2));
