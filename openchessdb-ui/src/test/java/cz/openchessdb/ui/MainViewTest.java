@@ -3161,12 +3161,21 @@ class MainViewTest {
             view.paint(dark.createGraphics());
             // the window's background, the notation and the game list are dark now; the board keeps its colours
             Point notation = javax.swing.SwingUtilities.convertPoint(view.notation(), view.notation().getWidth() - 20, view.notation().getHeight() - 20, view);
-            Point list = javax.swing.SwingUtilities.convertPoint(view.games().table(), 300, view.games().table().getHeight() - 10, view);
+            // in the empty part of the list, below its rows: where the list is so low that its rows fill it - large
+            // fonts, a small window - there is no such place, and a row may be the selected one, which is no background
+            javax.swing.JTable rows = view.games().table();
+            int below = rows.getRowCount() * rows.getRowHeight(), free = rows.getHeight() - below;
+            Point list = free < 12 ? null : javax.swing.SwingUtilities.convertPoint(rows, 300, below + free / 2, view);
             // in the empty margin left of the board: nothing is drawn there whatever the fonts of the system
             Point margin = new Point(3, javax.swing.SwingUtilities.convertPoint(board, 0, board.getHeight() / 2, view).y);
             for (Point p : new Point[] {margin, notation, list}) {
-                assertTrue(brightness(light.getRGB(p.x, p.y)) > 200, "light at " + p);
-                assertTrue(brightness(dark.getRGB(p.x, p.y)) < 90, "dark at " + p);
+                if (p == null || p.x >= light.getWidth() || p.y >= light.getHeight()) {
+                    continue; // not in the picture
+                }
+                String where = p + (p == list ? " of the list, " + rows.getHeight() + " high with rows of " + rows.getRowHeight()
+                        : p == notation ? " of the notation" : " of the margin") + ", window " + view.getSize();
+                assertTrue(brightness(light.getRGB(p.x, p.y)) > 200, "light at " + where + ": " + Integer.toHexString(light.getRGB(p.x, p.y)));
+                assertTrue(brightness(dark.getRGB(p.x, p.y)) < 90, "dark at " + where + ": " + Integer.toHexString(dark.getRGB(p.x, p.y)));
             }
             int sq = Math.min(board.getWidth(), board.getHeight()) / 8;
             Point h1 = javax.swing.SwingUtilities.convertPoint(board, center("h1"), view);
