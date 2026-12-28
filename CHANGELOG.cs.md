@@ -4,6 +4,9 @@ Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELO
 
 ## 1.9.7 – 2026-12-28
 
+- Vlastní šachový font se načte do paměti: jeho soubor už nezůstává otevřený, takže ho na
+  Windows jde za běhu programu přesunout nebo smazat.
+
 - Vlastní šachový font se kontroluje důkladněji: font, který místa pro figury má, ale nic na
   nich nekreslí (nebo všude stejný znak), se odmítne, a starší šachový font s figurami na
   písmenech se pozná a program poradí hledat jeho verzi Unicode.

@@ -4,6 +4,9 @@ All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANG
 
 ## 1.9.7 – 2026-12-28
 
+- A chess font of your own is read into memory: its file is no longer kept open, so on Windows
+  it can be moved or deleted while the application runs.
+
 - A chess font of your own is checked more closely: one that has the places of the pieces but
   draws nothing there (or one sign for all) is refused, and an older chess font with its pieces
   on letters is told apart, with a hint to look for its Unicode version.

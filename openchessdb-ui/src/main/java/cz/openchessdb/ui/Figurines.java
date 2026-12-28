@@ -79,7 +79,9 @@ final class Figurines {
     private static Font read(java.nio.file.Path file) throws java.io.IOException {
         Font f;
         try {
-            f = Font.createFont(Font.TRUETYPE_FONT, file.toFile());
+            // from its bytes, not from the file: a font made from a file keeps the file open, and on Windows
+            // the user could then neither delete nor move it while the application runs
+            f = Font.createFont(Font.TRUETYPE_FONT, new java.io.ByteArrayInputStream(java.nio.file.Files.readAllBytes(file)));
         } catch (java.awt.FontFormatException e) {
             throw new java.io.IOException(cz.openchessdb.Texts.t("chessFont.noFont", file.getFileName()), e);
         }
