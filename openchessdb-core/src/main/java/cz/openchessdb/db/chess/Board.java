@@ -468,6 +468,11 @@ public final class Board {
                 | (bishopAttacks(s, occ) & (bb[BISHOP] | bb[QUEEN]));
     }
 
+    /** The half-moves since the last capture or pawn move, as the fifty-move rule counts them. */
+    public int halfmoveClock() {
+        return halfmove;
+    }
+
     /**
      * Writes all legal moves into {@code out} (length at least {@link #MAX_MOVES}) and returns their count.
      *

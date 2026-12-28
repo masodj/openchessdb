@@ -2,6 +2,70 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 1.9.7 – 2026-12-28
+
+- A chess font of your own is checked more closely: one that has the places of the pieces but
+  draws nothing there (or one sign for all) is refused, and an older chess font with its pieces
+  on letters is told apart, with a hint to look for its Unicode version.
+
+- Main database: what it has for a position is kept while the application runs, for all games
+  on show, so a position seen before comes at once; and a position one move after one that was
+  just looked at is worked out from it instead of from scratch, which makes stepping through a
+  game much faster on a large database. Anything that changes the database empties what is kept.
+
+- A game that plays by itself can say its moves: "Say the moves" in the menu of the speeds.
+  The button Sounds now opens a window with the sounds of the board and the voice for the moves.
+  The voice is the one of the system (macOS `say`, the speech of Windows, speech-dispatcher or
+  espeak on Linux), in the language of the application if the system has a voice for it, in
+  English otherwise; the window lets you choose among the voices of the system and
+  try them. The next move waits until the last one has been said.
+
+- A right click on the tab of a database has "Delete the database from the disk…" too; it
+  asks first, as the button of the ribbon does. The main database cannot be deleted.
+
+- After a click into the number of lines of a kibitzer the arrow keys no longer went through
+  the game. The number is set with its arrows now and never takes the keyboard, and a click
+  into the notation brings the keyboard back to the game.
+
+- Going through a game: where it branches, the right arrow (and the button) asks
+  which line to go on with; a game that plays by itself keeps to the main line. The main line is picked out; Up and Down or
+  the mouse pick another, Enter or the right arrow goes on, Escape gives up.
+
+- Engines play it out: "Write the engine's evaluation to every move" puts a comment like
+  `+0.35/20` (evaluation as White sees it, and the depth) to each move the engines play.
+
+- With a chess font of your own, the moves in the opening tree, the books, the main
+  database and the lines of the engines were set in that font as a whole, so its letters and
+  digits came out small (or not at all). Only the figurines are taken from it now; the rest
+  stays in the usual font.
+
+- Import of the oldest ChessBase format (`.cbf`): about one game in twenty-five of a large
+  database was refused ("the position has no move number", "illegal move", "a move that is
+  none"). The moves were counted wrongly when a pawn stood on a5 (a4 for Black) right after
+  another pawn went two squares. Such games are read now.
+
+- Main database: a right click on the tab of a database makes it the main one, and its tab
+  gets a colour of its own. The tab "Main database" beside the opening tree, which is always
+  there and lets you choose the database while none is chosen, then shows
+  what its games played in the position on the board: every move with how often it was played,
+  how it did, the average rating of the twenty strongest who played it and the names of the strongest. A double
+  click plays the move. The database is remembered and is the main one again when it is opened. The
+  arrow to the right plays the move picked out there, as in the opening tree, and the import
+  window has "Import into the main database".
+
+- Merge games: right click on the games selected in the list → Merge games makes one game of
+  them, as a repertoire is kept. Where the games go the same way they are one line, where they
+  part each goes on as a variation, the move most of them played being the main one. Their
+  comments, symbols and variations come along, and the last move of each says which game it was.
+  The result is a new game that is not saved yet; the games themselves stay as they are.
+
+- One dialog for all that is about letters: Settings → Font has the size of the letters, the
+  figurines in the moves and the chess font; the separate buttons are gone.
+- A chess font of your own: Settings → Font takes a font file (.ttf, .otf) that has the
+  chess pieces where Unicode has them, for the figurines of the notation and – if wanted – for
+  the pieces on the board. Several fonts can be kept in the list and switched between. No font is
+  added to the application; "The usual" in the list returns to what comes with it.
+
 ## 1.9.6 – 2026-12-25
 
 - The ribbon has one Search button: its dialog asks for a position as well, so the separate

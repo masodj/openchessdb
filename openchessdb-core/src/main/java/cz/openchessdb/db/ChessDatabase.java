@@ -120,6 +120,19 @@ public final class ChessDatabase implements AutoCloseable {
     }
 
     /** Number of games in the database, not counting deleted ones. */
+    /** Counts what changes the games: see {@link #changes()}. */
+    private volatile long changes;
+
+    /**
+     * A number that is another one after anything changed the games of the database - an import,
+     * a game added, replaced, deleted or brought back. What was worked out from the games, and is
+     * kept, is good for as long as this number stays the same. Answers at once, also while an
+     * import is going on: it is asked from the thread of the window.
+     */
+    public long changes() {
+        return changes;
+    }
+
     public synchronized int gameCount() {
         return liveGames;
     }
@@ -154,6 +167,7 @@ public final class ChessDatabase implements AutoCloseable {
      */
     public synchronized ImportResult importPgn(Reader reader, ImportListener listener) throws IOException {
         checkOpen();
+        changes++;
         PgnImporter.Stats s;
         int before = store.count();
         boolean finished = false;
@@ -188,6 +202,7 @@ public final class ChessDatabase implements AutoCloseable {
      */
     public synchronized ImportResult importCbv(Path cbvFile, Charset codePage, ImportListener listener) throws IOException {
         checkOpen();
+        changes++;
         Path directory = Files.createTempDirectory("openchessdb-cbv");
         try {
             return importCbh(cz.openchessdb.db.cbh.CbvArchive.unpackDatabase(cbvFile, directory), codePage, listener);
@@ -218,6 +233,7 @@ public final class ChessDatabase implements AutoCloseable {
      */
     public synchronized ImportResult importCbh(Path cbhFile, Charset codePage, ImportListener listener) throws IOException {
         checkOpen();
+        changes++;
         try (cz.openchessdb.db.cbh.CbhDatabase source = cz.openchessdb.db.cbh.CbhDatabase.open(cbhFile, codePage)) {
             cz.openchessdb.db.cbh.CbhDatabase.Progress progress = new cz.openchessdb.db.cbh.CbhDatabase.Progress();
             ImportResult r;
@@ -245,6 +261,7 @@ public final class ChessDatabase implements AutoCloseable {
      */
     public synchronized int addGame(String pgn) throws IOException, InvalidGameException {
         checkOpen();
+        changes++;
         PgnGame g = new PgnReader(new StringReader(pgn)).next();
         if (g == null) {
             throw new InvalidGameException("No game in the text");
@@ -271,6 +288,7 @@ public final class ChessDatabase implements AutoCloseable {
      */
     public synchronized int replaceGame(int id, String pgn) throws IOException, InvalidGameException {
         checkOpen();
+        changes++;
         GameHeader old = store.headers().get(checkId(id));
         if (old.deleted()) {
             throw new IllegalArgumentException("Game " + id + " is deleted");
@@ -307,6 +325,7 @@ public final class ChessDatabase implements AutoCloseable {
     /** Deletes a game. Its id is never given to another game. Deleting a deleted game does nothing. */
     public synchronized void deleteGame(int id) throws IOException {
         checkOpen();
+        changes++;
         if (!store.headers().deleted(checkId(id))) {
             store.delete(id);
             store.commit();
@@ -317,6 +336,7 @@ public final class ChessDatabase implements AutoCloseable {
     /** Deletes several games at once, see {@link #deleteGame}; ids of deleted games are passed over. */
     public synchronized void deleteGames(int[] ids) throws IOException {
         checkOpen();
+        changes++;
         for (int id : ids) {
             checkId(id);
         }
@@ -375,6 +395,7 @@ public final class ChessDatabase implements AutoCloseable {
      */
     public synchronized void restoreGames(int[] ids) throws IOException {
         checkOpen();
+        changes++;
         for (int id : ids) {
             checkId(id);
         }
@@ -953,6 +974,7 @@ public final class ChessDatabase implements AutoCloseable {
     /** Builds the position index again from the games. Never needed in normal use; repairs a damaged index. */
     public synchronized void rebuildPositionIndex() throws IOException {
         checkOpen();
+        changes++;
         if (index == null) {
             index = PositionIndex.rebuilt(store);
         } else {

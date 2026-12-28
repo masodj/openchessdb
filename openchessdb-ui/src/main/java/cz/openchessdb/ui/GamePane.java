@@ -74,6 +74,15 @@ final class GamePane extends JPanel {
         /** The game, its data or its state of being saved changed: titles are to say so. */
         void gameChanged(GamePane game);
 
+        /** The database kept for comparing, whose moves for the position a tab beside the opening tree shows; null if there is none. */
+        cz.openchessdb.db.ChessDatabase referenceDatabase();
+
+        /** What that database is called. */
+        String referenceName();
+
+        /** Lets the user pick the database for comparing, in a menu shown below the given component. */
+        void chooseReference(java.awt.Component below);
+
         /** Opens in the place of the game the one listed below it, for a game that plays by itself; false if there is none or the user stays. */
         boolean nextGame(GamePane game);
 
@@ -91,7 +100,7 @@ final class GamePane extends JPanel {
     final BoardPanel board = new BoardPanel();
     final NotationPane notation = new NotationPane();
     /** The notation and, on a second tab, the opening tree of the position on the board. */
-    private final JTabbedPane gameTabs = new JTabbedPane();
+    final JTabbedPane gameTabs = new JTabbedPane();
     final OpeningTreePanel openingTree;
     /** The tab of the endgame tablebase; it is among the tabs only while the tables know the position on the board. */
     final OpeningTreePanel tablebase;
@@ -172,7 +181,7 @@ final class GamePane extends JPanel {
             }
         });
         navigation.add(button("<", t("nav.back.tip"), this::goBack));
-        navigation.add(button(">", t("nav.forward.tip"), this::goForward));
+        navigation.add(button(">", t("nav.forward.tip"), this::goForwardAsking));
         navigation.add(button(">|", t("nav.end.tip"), this::goToEnd));
         playButton = button(PLAY, t("nav.play.tip"), this::toggleAutoplay);
         navigation.add(playButton);
@@ -271,6 +280,16 @@ final class GamePane extends JPanel {
         });
         Books.shared().listen(booksChanged);
         showBooks();
+        reference.onMove(this::playTreeMove);
+        // a click into the notation brings the keyboard back to the game, wherever it was: the notation itself takes no focus
+        notation.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                focusBoard();
+            }
+        });
+        reference.onChoose(() -> host.chooseReference(reference.chooser()));
+        showReference(host.referenceDatabase(), host.referenceName());
         gameArea.add(headerPanel, BorderLayout.NORTH);
         gameArea.setPreferredSize(new Dimension(560, 520));
         if (multiboard != null) {
@@ -551,6 +570,7 @@ final class GamePane extends JPanel {
     /** Ends the engines of the game. */
     void shutdown() {
         stopAutoplay();
+        reference.setActive(false);
         paused = List.of();
         if (multiboard == null) {
             kibitzers.shutdown(); // those of a multiboard end with their tab
@@ -636,6 +656,7 @@ final class GamePane extends JPanel {
         openingTree.setPosition(current.board(), next);
         tablebase.setPosition(current.board());
         bookTabs.values().forEach(book -> book.setPosition(current.board(), next));
+        reference.setPosition(current.board(), next);
         offerTablebase(cz.openchessdb.source.Tablebase.covers(current.board().toFen()));
         host.positionShown(GamePane.this);
     }
@@ -695,6 +716,37 @@ final class GamePane extends JPanel {
         openingTree.setActive(on && selected == openingTree);
         tablebase.setActive(on && selected == tablebase);
         bookTabs.forEach((file, book) -> book.setActive(on && selected == book));
+        reference.setActive(on && selected == reference);
+    }
+
+    /** The tab of the database kept for comparing: what its games played in the position on the board. */
+    final ReferencePanel reference = new ReferencePanel();
+
+    /**
+     * Shows the tab of the database kept for comparing, after the opening tree and the books, or
+     * takes it away: null when no database is kept for that any more.
+     */
+    void showReference(cz.openchessdb.db.ChessDatabase db, String name) {
+        arrangingTabs = true;
+        try {
+            int at = gameTabs.indexOfComponent(reference);
+            // the tab is always there: without a database it offers to choose one
+            String title = db == null ? t("tab.reference.unset") : t("tab.reference", name);
+            String tip = db == null ? t("tab.reference.unset.tip") : t("tab.reference.tip", name);
+            if (at < 0) {
+                gameTabs.insertTab(title, null, reference, tip, gameTabs.indexOfComponent(openingTree) + 1 + bookTabs.size());
+            } else {
+                gameTabs.setTitleAt(at, title);
+                gameTabs.setToolTipTextAt(at, tip);
+            }
+        } finally {
+            arrangingTabs = false;
+        }
+        reference.setDatabase(db);
+        if (current != null) {
+            reference.setPosition(current.board(), current.next() == null ? null : current.next().san());
+        }
+        activateTrees(showing);
     }
 
     /** Makes the tabs of the opening books those of the list: after the opening tree, in the order they were added. */
@@ -979,7 +1031,7 @@ final class GamePane extends JPanel {
     /** True while the game itself makes a step: any other step is the user's and stops the playing. */
     private boolean autoStep;
 
-    private static java.util.prefs.Preferences autoplayPrefs() {
+    static java.util.prefs.Preferences autoplayPrefs() {
         return java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
     }
 
@@ -1025,7 +1077,16 @@ final class GamePane extends JPanel {
         playButton.setToolTipText(t("nav.pause.tip"));
     }
 
+    /** The move that is being said, if moves are said; and whether the next step came due meanwhile. */
+    private java.util.concurrent.CompletableFuture<Void> said;
+    private boolean stepDue;
+
     void stopAutoplay() {
+        stepDue = false;
+        if (said != null && !said.isDone()) {
+            Speech.stop();
+        }
+        said = null;
         if (autoplay.isRunning()) {
             autoplay.stop();
             playButton.setText(PLAY);
@@ -1035,10 +1096,29 @@ final class GamePane extends JPanel {
 
     /** One step of a game that plays by itself: the next move, or at the end the next game of the list, or the stop. */
     void autoplayStep() {
+        if (said != null && !said.isDone()) {
+            stepDue = true; // the last move is still being said: this one comes when it has been
+            return;
+        }
         autoStep = true;
         try {
             if (current.next() != null) {
-                goForward();
+                goForward(); // always the main line: a game that plays by itself asks nothing
+                if (Speech.on()) {
+                    java.util.concurrent.CompletableFuture<Void> saying = Speech.say(current.san(),
+                            current.next() == null ? tree.tags().get("Result") : null);
+                    said = saying;
+                    saying.thenRun(() -> SwingUtilities.invokeLater(() -> {
+                        if (Speech.tellNoVoice()) {
+                            host.status(t("speech.noVoice"));
+                        }
+                        if (said == saying && stepDue && autoplay.isRunning()) {
+                            stepDue = false;
+                            autoplay.restart();
+                            autoplayStep();
+                        }
+                    }));
+                }
             } else if (!autoplayGoesOn() || !host.nextGame(this) || tree.root().next() == null) {
                 autoStep = false;
                 stopAutoplay();
@@ -1077,6 +1157,11 @@ final class GamePane extends JPanel {
             }
         });
         menu.add(next);
+        // whether the moves are said; with which voice is a matter of the window of the sounds
+        javax.swing.JCheckBoxMenuItem speak = new javax.swing.JCheckBoxMenuItem(t("nav.speak"), Speech.on());
+        speak.setToolTipText(t("nav.speak.tip"));
+        speak.addActionListener(e -> Speech.setOn(speak.isSelected()));
+        menu.add(speak);
         return menu;
     }
 
@@ -1248,7 +1333,8 @@ final class GamePane extends JPanel {
     }
 
     /** How two engines play a position out: who has which side, and for how long, or how deep, each move is thought about. */
-    record EngineMatch(EngineConfig white, EngineConfig black, double seconds, int depth, double advantage) {
+    /** @param evaluations whether the evaluation of the engine is written to each of its moves */
+    record EngineMatch(EngineConfig white, EngineConfig black, double seconds, int depth, double advantage, boolean evaluations) {
         /** In words: "1 s per move", or "depth 20". */
         String pace() {
             return depth > 0 ? t("playout.pace.depth", depth) : t("playout.pace.seconds", seconds);
@@ -1309,6 +1395,14 @@ final class GamePane extends JPanel {
         } catch (RuntimeException e) {
             // as usual then
         }
+        boolean lastEvaluations = false;
+        try {
+            lastEvaluations = prefs.getBoolean("playout.evaluations", false);
+        } catch (RuntimeException e) {
+            // as usual then
+        }
+        javax.swing.JCheckBox evaluations = new javax.swing.JCheckBox(t("playout.evaluations"), lastEvaluations);
+        evaluations.setToolTipText(t("playout.evaluations.tip"));
         javax.swing.JCheckBox decided = new javax.swing.JCheckBox(t("playout.advantage"), toAdvantage);
         decided.setToolTipText(t("playout.advantage.tip"));
         javax.swing.JSpinner advantage = new javax.swing.JSpinner(new javax.swing.SpinnerNumberModel(lastAdvantage, 0.5, 99.0, 0.5));
@@ -1337,6 +1431,8 @@ final class GamePane extends JPanel {
         c.gridy = rows.length;
         c.gridx = 0;
         c.gridwidth = 2;
+        p.add(evaluations, c);
+        c.gridy++;
         p.add(new JLabel(t("playout.hint")), c);
         Object[] options = {t("playout.start"), t("playout.cancel")};
         if (JOptionPane.showOptionDialog(window(), p, t("action.playout"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE,
@@ -1346,7 +1442,7 @@ final class GamePane extends JPanel {
         typed(seconds, depth, advantage); // a number typed and not confirmed with Enter counts too
         EngineMatch match = new EngineMatch((EngineConfig) white.getSelectedItem(), (EngineConfig) black.getSelectedItem(),
                 (Double) seconds.getValue(), deep.isSelected() ? (Integer) depth.getValue() : 0,
-                decided.isSelected() ? (Double) advantage.getValue() : 0);
+                decided.isSelected() ? (Double) advantage.getValue() : 0, evaluations.isSelected());
         try {
             prefs.put("playout.white", match.white().name());
             prefs.put("playout.black", match.black().name());
@@ -1355,6 +1451,7 @@ final class GamePane extends JPanel {
             prefs.putBoolean("playout.byDepth", match.depth() > 0);
             prefs.putDouble("playout.advantage", (Double) advantage.getValue());
             prefs.putBoolean("playout.toAdvantage", match.advantage() > 0);
+            prefs.putBoolean("playout.evaluations", match.evaluations());
         } catch (RuntimeException e) {
             // asked again next time
         }
@@ -1423,6 +1520,9 @@ final class GamePane extends JPanel {
                     try {
                         SwingUtilities.invokeAndWait(() -> {
                             enginePlayed(move);
+                            if (match.evaluations()) {
+                                engineEvaluated(score(line, current.white()), line.depth());
+                            }
                             state.setText(t("playout.move", current.moveNumber() + (current.white() ? ". " : "... ")
                                     + Texts.sanInLetters(current.san()), line.depth(), score(line, current.white())));
                         });
@@ -1493,6 +1593,16 @@ final class GamePane extends JPanel {
         dirty = true;
         Sounds.play(Sounds.of(current.san()));
         showGame();
+    }
+
+    /** Writes to the move an engine just played what it thought of it: the evaluation as White sees it, and the depth, like "+0.35/20". */
+    void engineEvaluated(String score, int depth) {
+        if (!score.isEmpty()) {
+            // a move that was in the game already keeps what was written to it
+            String note = score + "/" + depth, had = current.commentText();
+            tree.setComments(current, current.commentBefore(), had == null || had.isBlank() ? note : had + " " + note);
+            showGame();
+        }
     }
 
     /**
@@ -1591,6 +1701,125 @@ final class GamePane extends JPanel {
         }
     }
 
+    /** Whether the game goes on from here in more than one way: a main move and alternatives to it. */
+    boolean branches() {
+        return current.children().size() > 1;
+    }
+
+    /**
+     * A move on as the user asks for it with the key or the button: where the game branches, a
+     * window asks which line to go on with, the main one picked out; elsewhere as {@link #goForwardOrPlay}.
+     */
+    void goForwardAsking() {
+        if (!branches()) {
+            goForwardOrPlay();
+            return;
+        }
+        stopAutoplay(); // the user steps in: a game that plays by itself does not go on behind the question
+        MoveNode way = variationChooser.apply(current.children());
+        if (way != null) {
+            select(way);
+            Sounds.play(Sounds.of(current.san()));
+        }
+    }
+
+    /** What asks which of the lines to go on with; null if the user gave up. The window, unless a test puts something in its place. */
+    java.util.function.Function<List<MoveNode>, MoveNode> variationChooser = this::chooseVariation;
+
+    /** How many half-moves of a line the window that asks for one shows. */
+    private static final int LINE_SHOWN = 6;
+
+    /** A line as the window that asks for one names it: its first moves, numbered, like "12. Nf3 d5 13. c4". */
+    static String lineLabel(MoveNode first) {
+        StringBuilder text = new StringBuilder();
+        MoveNode move = first;
+        for (int i = 0; i < LINE_SHOWN && move != null; i++, move = move.next()) {
+            if (move.white()) {
+                text.append(move.moveNumber()).append(". ");
+            } else if (i == 0) {
+                text.append(move.moveNumber()).append("... ");
+            }
+            text.append(Texts.san(move.san())).append(' ');
+        }
+        return text.toString().trim() + (move != null ? " \u2026" : "");
+    }
+
+    /**
+     * Asks which of the lines to go on with: a list, the main line picked out. Up and Down pick,
+     * Enter, the arrow to the right or a click take, Escape or the arrow to the left give up.
+     */
+    private MoveNode chooseVariation(List<MoveNode> lines) {
+        if (java.awt.GraphicsEnvironment.isHeadless()) {
+            return lines.get(0);
+        }
+        javax.swing.JDialog dialog = new javax.swing.JDialog(window(), t("variation.choose"), java.awt.Dialog.ModalityType.APPLICATION_MODAL);
+        javax.swing.DefaultListModel<String> model = new javax.swing.DefaultListModel<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lineLabel(lines.get(i));
+            model.addElement(Figurines.cell(i == 0 ? t("variation.main", line) : line));
+        }
+        javax.swing.JList<String> list = new javax.swing.JList<>(model);
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        list.setSelectedIndex(0);
+        list.setVisibleRowCount(Math.min(12, lines.size()));
+        list.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
+        MoveNode[] chosen = new MoveNode[1];
+        Runnable take = () -> {
+            if (list.getSelectedIndex() >= 0) {
+                chosen[0] = lines.get(list.getSelectedIndex());
+            }
+            dialog.dispose();
+        };
+        javax.swing.InputMap keys = list.getInputMap(javax.swing.JComponent.WHEN_FOCUSED);
+        keys.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ENTER, 0), "take");
+        keys.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_RIGHT, 0), "take");
+        keys.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_ESCAPE, 0), "leave");
+        keys.put(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_LEFT, 0), "leave");
+        list.getActionMap().put("take", new javax.swing.AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                take.run();
+            }
+        });
+        list.getActionMap().put("leave", new javax.swing.AbstractAction() {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                dialog.dispose();
+            }
+        });
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                int row = list.locationToIndex(e.getPoint());
+                if (SwingUtilities.isLeftMouseButton(e) && row >= 0 && list.getCellBounds(row, row).contains(e.getPoint())) {
+                    list.setSelectedIndex(row);
+                    take.run();
+                }
+            }
+        });
+        JPanel content = new JPanel(new BorderLayout(0, 6));
+        content.setBorder(BorderFactory.createEmptyBorder(10, 12, 10, 12));
+        content.add(new JLabel(t("variation.hint")), BorderLayout.NORTH);
+        content.add(new JScrollPane(list), BorderLayout.CENTER);
+        dialog.setContentPane(content);
+        dialog.pack();
+        dialog.setSize(Math.max(dialog.getWidth(), 360), dialog.getHeight());
+        // beside the board rather than over it: the position is what the lines are chosen by
+        try {
+            java.awt.Point at = gameTabs.getLocationOnScreen();
+            dialog.setLocation(at.x + 24, at.y + 60);
+        } catch (java.awt.IllegalComponentStateException e) {
+            dialog.setLocationRelativeTo(window());
+        }
+        list.requestFocusInWindow();
+        dialog.setVisible(true);
+        return chosen[0];
+    }
+
     /**
      * A move on, as the arrow to the right asks for it: the next move of the game - or, at the end
      * of its line, while the opening tree or an opening book is showing, the move picked out there
@@ -1601,6 +1830,8 @@ final class GamePane extends JPanel {
             goForward();
         } else if (gameTabs.getSelectedComponent() instanceof OpeningTreePanel tree && tree.pickedMove() != null) {
             playTreeMove(tree.pickedMove());
+        } else if (gameTabs.getSelectedComponent() == reference && reference.pickedMove() != null) {
+            playTreeMove(reference.pickedMove()); // the main database is a tree of its own
         }
     }
 

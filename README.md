@@ -40,7 +40,12 @@ If OpenChessDB is useful to you, you can support its development on
   its game list becomes a window of its own. Copy games between them
   with Ctrl+C / Ctrl+V – as plain PGN, so it also works with other chess programs.
 - **Full game editing.** Enter moves on the board, add variations, comments and move symbols
-  (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it.
+  (`!`, `?`, `!?` …), promote or delete lines, edit the game data. Click a comment to change it. Several games
+  selected in the list merge into one, with their lines as variations; *Clean games* takes clock
+  times, engine evaluations, comments or variations out of a game or of a whole database.
+- **A game that plays by itself.** The ▶ button (or `P`) replays a game at the speed you choose,
+  the next game of the list after it if you like, and says the moves aloud with the voice of
+  your system. With the arrow keys, where a game branches a small window asks which line to follow.
 - **PGN in and out.** Import PGN files of any size; export a whole database, a search result or
   just the selected games.
 - **ChessBase databases.** *Import* also reads a ChessBase database, in the classic format and in
@@ -70,6 +75,10 @@ If OpenChessDB is useful to you, you can support its development on
   board, how those games ended and the best-known of them, from the opening explorer of Lichess.
   An opening book of yours, in the format of Polyglot (`.bin`) or of ChessBase (`.ctg`), is a tab
   of its own beside it, read without the internet.
+- **Main database.** A right click on the tab of a database makes it the main one. A tab beside
+  the opening tree then shows what its games played in the position on the board: how often
+  each move, how it scored, the average rating of the twenty strongest who played it and the
+  names of the strongest.
 - **Endgame tablebase.** With seven men or fewer on the board, a *Tablebase* tab appears and shows
   every move and who wins after it with perfect play, from the Syzygy tablebase of Lichess. With
   eight men it appears when a white and a black pawn block each other on a file, which is what
@@ -94,7 +103,8 @@ If OpenChessDB is useful to you, you can support its development on
   database from the disk.
 - **Automatic comments.** Let an engine comment a game: it marks the mistakes, says in words what
   they lose and adds the better moves as variations - in English or in Czech. You choose what is
-  written: marks, words, the evaluation in numbers, and where the engine's lines go in.
+  written: marks, words, the evaluation in numbers, and where the engine's lines go in - for the
+  whole game or from a move on, for one game or all those selected in the list.
 - **Several games at once.** Every game has a tab of its own with its board, notation and
   engines; drag a tab out and the game gets a window of its own. Engines think only about the
   games you can see. Several selected games open in a tab each, or as a multiboard: side by side
@@ -107,11 +117,14 @@ If OpenChessDB is useful to you, you can support its development on
 - **Kibitzers.** Run Stockfish or any other UCI engine on the current position – several at once
   if you like, each with its own thread and hash settings, its Syzygy tablebases on your disk (with or
   without the fifty-move rule) and any further options of its own. A double click on a line adds it to the game.
+  *Engines play it out* lets two engines play the position on the board against each other, by
+  time or depth, to the end or to a decisive advantage, with their evaluations written to the moves.
 - **Open source.** MIT licensed, the database library included.
 - **Small and self-contained.** Two small libraries (look and feel, logging), no database server, no
   installation of Java needed for the packaged application. English and Czech user interface, light and dark mode, five font sizes. In Czech the moves are
   written in Czech notation (Jf3, Dxd8+). *Settings → Figurines* writes the pieces as figurines
-  (♘f3, ♕xd8+) in either language.
+  (♘f3, ♕xd8+) in either language, with a chess font of your own if you add one under
+  *Settings → Font*; *Settings → Sounds* has the sounds of the board and the voice for the moves.
 
 ## Speed
 

@@ -138,6 +138,11 @@ class CbfDatabaseTest {
         try (CbhDatabase db = CbhDatabase.open(database("count", game))) {
             assertTrue(db.pgn(1).replaceAll("\\s+", " ").contains("1. a4 h6 2. a5 h5 3. h3 1/2-1/2"));
         }
+        // and so it did when another pawn has just gone two squares: 1. a4 h6 2. a5 g5 3. h3
+        byte[] afterTwoSquares = game(1990, 1, "A-B", "", new int[] {1, 20, 3, 14, 23}, new byte[0], 0, 0, 0, 0, 0, 3, null);
+        try (CbhDatabase db = CbhDatabase.open(database("count2", afterTwoSquares))) {
+            assertTrue(db.pgn(1).replaceAll("\\s+", " ").contains("1. a4 h6 2. a5 g5 3. h3 1/2-1/2"), db.pgn(1));
+        }
     }
 
     @Test

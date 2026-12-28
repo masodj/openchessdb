@@ -136,7 +136,7 @@ final class OpeningTreePanel extends JPanel {
         DefaultTableCellRenderer move = new DefaultTableCellRenderer() {
             @Override
             public java.awt.Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
-                java.awt.Component c = super.getTableCellRendererComponent(table, value, selected, focus, row, column);
+                java.awt.Component c = super.getTableCellRendererComponent(table, Figurines.cell(String.valueOf(value)), selected, focus, row, column);
                 c.setFont(Figurines.forMoves(table.getFont()));
                 return c;
             }
@@ -235,7 +235,7 @@ final class OpeningTreePanel extends JPanel {
 
                 @Override
                 public Component getTableCellRendererComponent(JTable table, Object value, boolean selected, boolean focus, int row, int column) {
-                    Component c = super.getTableCellRendererComponent(table, value, selected, focus, row, column);
+                    Component c = super.getTableCellRendererComponent(table, Figurines.cell(String.valueOf(value)), selected, focus, row, column);
                     c.setFont(Figurines.forMoves(table.getFont()));
                     BookMove.Mark mark = moves.mark(row);
                     if (!selected) {

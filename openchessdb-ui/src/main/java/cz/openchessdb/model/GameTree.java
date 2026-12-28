@@ -334,6 +334,84 @@ public final class GameTree {
         }
     }
 
+    /** Several games as one: the tree, and how many of the games had another start position and were left out. */
+    public record Merged(GameTree tree, int leftOut) {}
+
+    /**
+     * Merges games into one, as a repertoire is kept: where the games go the same way they are one
+     * line, where they part each goes on as a variation. At every parting the move most of the
+     * games played is the main one. The comments, symbols and variations of the games come along,
+     * and the last move of each game says which game it was.
+     *
+     * @param labels what to write after the last move of each game: who played it, where and how it ended
+     * @param title  the name of the merged game, in place of an event
+     */
+    public static Merged merge(List<GameTree> games, List<String> labels, String title) {
+        GameTree first = games.get(0);
+        GameTree merged = newGame(first.root.board(), first.isChess960());
+        merged.tags.put("Event", title);
+        Map<MoveNode, Integer> played = new java.util.IdentityHashMap<>();
+        int leftOut = 0;
+        for (int i = 0; i < games.size(); i++) {
+            GameTree game = games.get(i);
+            if (!game.root.board().toFen().equals(first.root.board().toFen()) || game.isChess960() != first.isChess960()) {
+                leftOut++; // from another position: no moves in common
+                continue;
+            }
+            merged.take(game.root, merged.root);
+            MoveNode at = merged.root;
+            for (MoveNode n = game.root.next(); n != null; n = n.next()) {
+                MoveNode there = merged.childPlaying(at, n.move());
+                if (there == null) {
+                    break; // a move that could not be taken over
+                }
+                at = there;
+                played.merge(at, 1, Integer::sum);
+            }
+            if (at != merged.root && labels.get(i) != null && !labels.get(i).isBlank()) {
+                String text = at.commentText();
+                merged.setComments(at, at.commentBefore, text == null ? labels.get(i) : text + " " + labels.get(i));
+            }
+        }
+        merged.order(merged.root, played);
+        return new Merged(merged, leftOut);
+    }
+
+    /** Takes the moves after a node of another game over, with what is said about them; what is there already is added to. */
+    private void take(MoveNode from, MoveNode to) {
+        for (MoveNode move : from.children) {
+            MoveNode there;
+            try {
+                there = play(to, move.move());
+            } catch (IllegalArgumentException e) {
+                continue; // not a move of this position: left out, with what follows it
+            }
+            for (int nag : move.nags) {
+                if (!there.nags.contains(nag)) {
+                    there.nags.add(nag);
+                }
+            }
+            if (there.commentBefore == null) {
+                there.commentBefore = move.commentBefore;
+            }
+            if (there.comment == null) {
+                there.comment = move.comment;
+            } else if (move.commentText() != null && (there.commentText() == null || !there.commentText().contains(move.commentText()))) {
+                setComments(there, there.commentBefore, there.commentText() == null ? move.commentText()
+                        : there.commentText() + " " + move.commentText());
+            }
+            take(move, there);
+        }
+    }
+
+    /** Puts first, wherever lines part, the move most games played; moves of variations only come after, as they were. */
+    private void order(MoveNode node, Map<MoveNode, Integer> played) {
+        node.children.sort(java.util.Comparator.comparingInt((MoveNode n) -> -played.getOrDefault(n, 0))); // stable: equals keep their order
+        for (MoveNode child : node.children) {
+            order(child, played);
+        }
+    }
+
     /** What a cleaning takes out of a game: see {@link #clean(Cleaning)}. */
     public record Cleaning(boolean clocks, boolean evals, boolean comments, boolean variations, boolean symbols, boolean tags) {
         public boolean nothing() {

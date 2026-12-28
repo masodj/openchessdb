@@ -110,6 +110,39 @@ public final class MainView extends JPanel {
         }
 
         @Override
+        public ChessDatabase referenceDatabase() {
+            return reference == null ? null : reference.db;
+        }
+
+        @Override
+        public void chooseReference(java.awt.Component below) {
+            javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+            for (DatabaseTab tab : open) {
+                menu.add(new javax.swing.JMenuItem(tab.name())).addActionListener(e -> setReference(tab, true));
+            }
+            if (!open.isEmpty()) {
+                menu.addSeparator();
+            }
+            // one that is not open yet: opened, and the main one if it is the one that came
+            menu.add(new javax.swing.JMenuItem(t("reference.choose.open"))).addActionListener(e -> {
+                // the one that came, or the one that was open already and is in front now
+                DatabaseTab was = activeTab();
+                List<DatabaseTab> before = List.copyOf(open);
+                openDatabase();
+                DatabaseTab now = activeTab();
+                if (now != null && (now != was || !before.contains(now))) {
+                    setReference(now, true);
+                }
+            });
+            menu.show(below, 0, below.getHeight());
+        }
+
+        @Override
+        public String referenceName() {
+            return reference == null ? null : reference.name();
+        }
+
+        @Override
         public boolean nextGame(GamePane pane) {
             if (pane.multiboard != null) {
                 // in a multiboard the game beside it is the next one: that board takes the playing over, from its first move
@@ -1931,9 +1964,19 @@ public final class MainView extends JPanel {
                 javax.swing.JMenuItem own = new javax.swing.JMenuItem(t("action.db.window"));
                 own.addActionListener(a -> detach(tab, null));
                 menu.add(own);
+                javax.swing.JCheckBoxMenuItem compare = new javax.swing.JCheckBoxMenuItem(t("action.db.reference"), tab == reference);
+                compare.setToolTipText(t("action.db.reference.tip"));
+                compare.addActionListener(a -> setReference(tab == reference ? null : tab, true));
+                menu.add(compare);
                 javax.swing.JMenuItem close = new javax.swing.JMenuItem(t("action.db.close.tip"));
                 close.addActionListener(a -> closeDatabase(tab));
                 menu.add(close);
+                menu.addSeparator();
+                javax.swing.JMenuItem delete = new javax.swing.JMenuItem(t("action.db.delete.disk"));
+                delete.setToolTipText(mayBeDeleted(tab) ? t("action.db.delete.tip") : t("dbdelete.main", tab.name()));
+                delete.setEnabled(mayBeDeleted(tab));
+                delete.addActionListener(a -> askAndDeleteDatabase(tab)); // asks before anything goes
+                menu.add(delete);
                 menu.show(databases, e.getX(), e.getY());
                 pressed = null;
                 return true;
@@ -2043,7 +2086,9 @@ public final class MainView extends JPanel {
         boolean list = target instanceof JTable || target instanceof JList || target instanceof JComboBox;
         Runnable action = switch (e.getKeyCode()) {
             case KeyEvent.VK_LEFT -> () -> game().goBack();
-            case KeyEvent.VK_RIGHT -> repeated ? () -> game().goForward() : () -> game().goForwardOrPlay();
+            // where the game branches a window asks which way: not for a key that is held down, which stops there
+            case KeyEvent.VK_RIGHT -> game().branches() ? repeated ? () -> {} : () -> SwingUtilities.invokeLater(() -> game().goForwardAsking())
+                    : repeated ? () -> game().goForward() : () -> game().goForwardOrPlay();
             case KeyEvent.VK_P -> list ? null : () -> game().toggleAutoplay();
             case KeyEvent.VK_HOME -> () -> game().goToStart();
             case KeyEvent.VK_END -> () -> game().goToEnd();
@@ -2263,9 +2308,8 @@ public final class MainView extends JPanel {
         settings.group(t("group.appearance"))
                 .button(t("action.language"), Ribbon.Glyph.LANGUAGE, t("action.language.tip"), this::chooseLanguage)
                 .button(t("action.theme"), Ribbon.Glyph.THEME, t("action.theme.tip"), this::toggleTheme)
-                .button(t("action.font"), Ribbon.Glyph.FONT, t("action.font.tip"), this::chooseFontSize)
-                .button(t("action.figurines"), Ribbon.Glyph.FIGURINES, t("action.figurines.tip"), this::toggleFigurines)
-                .button(t("action.sounds"), Ribbon.Glyph.SOUND, t("action.sounds.tip"), this::toggleSounds);
+                .button(t("action.font"), Ribbon.Glyph.FONT, t("action.font.tip"), this::chooseFont)
+                .button(t("action.sounds"), Ribbon.Glyph.SOUND, t("action.sounds.tip"), this::soundSettings);
         settings.group(t("group.application"))
                 .button(t("action.lichessToken"), Ribbon.Glyph.BROADCAST, t("action.lichessToken.tip"), this::askLichessToken)
                 .button(t("action.update"), Ribbon.Glyph.UPDATE, t("action.update.tip"), () -> checkForUpdate(true))
@@ -2660,6 +2704,7 @@ public final class MainView extends JPanel {
             }
         }
         databases.insertTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString(), at);
+        markReference();
         front = null; // the list that came back is the one to work with, until another window comes to the front
         databases.setSelectedIndex(at);
         showListArea();
@@ -2993,9 +3038,18 @@ public final class MainView extends JPanel {
 
     /** Deletes the database in front from the disk - its folder with all that is in it - after a warning that this cannot be taken back. */
     private void deleteDatabase() {
-        DatabaseTab tab = active();
+        askAndDeleteDatabase(active());
+    }
+
+    /** The same for a database that was pointed at, like the one whose tab was clicked with the right button. */
+    private void askAndDeleteDatabase(DatabaseTab tab) {
         if (tab == null) {
             JOptionPane.showMessageDialog(window(), t("needDatabase"), t("dbdelete.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        if (!mayBeDeleted(tab)) {
+            // the main database is not one to lose by a slip: it has to stop being the main one first
+            JOptionPane.showMessageDialog(window(), t("dbdelete.main", tab.name()), t("dbdelete.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
         }
         GameSource source = SourceList.ofDatabase(tab.path());
@@ -3020,8 +3074,16 @@ public final class MainView extends JPanel {
         }
     }
 
+    /** Whether a database may be deleted from the disk at all: the main database may not. */
+    boolean mayBeDeleted(DatabaseTab tab) {
+        return tab != reference;
+    }
+
     /** Closes the database and deletes its folder. */
     void deleteDatabase(DatabaseTab tab) throws IOException {
+        if (!mayBeDeleted(tab)) {
+            throw new IOException("The main database is not deleted: " + tab.path());
+        }
         Path dir = tab.path();
         if (!ChessDatabase.isDatabase(dir)) {
             throw new IOException("Not a database: " + dir); // never a folder of something else
@@ -3437,6 +3499,119 @@ public final class MainView extends JPanel {
             }
         }
         return new int[] {done, skipped};
+    }
+
+    // --- the database kept for comparing ---
+
+    /** The database kept for comparing: a tab beside the opening tree shows what its games played in the position on the board. */
+    private DatabaseTab reference;
+    /** The colour of the tab of that database. */
+    private static final java.awt.Color REFERENCE = new java.awt.Color(0xC2571A);
+
+    private static String rememberedReference() {
+        try {
+            return java.util.prefs.Preferences.userRoot().node("cz/openchessdb").get("reference.db", "");
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    DatabaseTab reference() {
+        return reference;
+    }
+
+    /**
+     * Makes a database the one kept for comparing, in place of any other, or none with null.
+     *
+     * @param remember whether that is what the user asked for, to be so at the next start too
+     */
+    void setReference(DatabaseTab tab, boolean remember) {
+        reference = tab;
+        if (remember) {
+            try {
+                java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+                if (tab == null) {
+                    prefs.remove("reference.db");
+                } else {
+                    prefs.put("reference.db", tab.path().toAbsolutePath().toString());
+                }
+            } catch (RuntimeException e) {
+                // for this session only
+            }
+            status.setText(tab == null ? t("reference.off") : t("reference.on", tab.name()));
+        }
+        markReference();
+        for (GamePane pane : games) {
+            pane.showReference(tab == null ? null : tab.db, tab == null ? null : tab.name());
+        }
+    }
+
+    /** The tab of the database kept for comparing in a colour of its own, the others as usual. */
+    private void markReference() {
+        for (int i = 0; i < databases.getTabCount(); i++) {
+            boolean marked = reference != null && databases.getComponentAt(i) == reference.games;
+            databases.setForegroundAt(i, marked ? REFERENCE : null);
+            databases.setBackgroundAt(i, marked ? new java.awt.Color(REFERENCE.getRed(), REFERENCE.getGreen(), REFERENCE.getBlue(), 40) : null);
+        }
+    }
+
+    /** More games than this are merged into one only after the user said so: they make a game that is hard to read. */
+    static final int MERGED_AT_MOST = 200;
+
+    /**
+     * Merges the games selected in the list of the database in front into one game, as a
+     * repertoire is kept, and opens it as a new game that is not saved yet. The games themselves
+     * stay as they are.
+     */
+    private void mergeGames() {
+        DatabaseTab tab = active();
+        int[] ids = tab == null ? new int[0] : tab.games.selectedLiveGames();
+        if (ids.length < 2) {
+            JOptionPane.showMessageDialog(window(), t("merge.few"), t("merge.title"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        // any number goes, but many make a game that is hard to read: that many are merged only when the user says so
+        if (ids.length > MERGED_AT_MOST && JOptionPane.showConfirmDialog(window(), t("merge.many", ids.length), t("merge.title"),
+                JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            GameTree.Merged merged = merged(tab, ids);
+            GamePane pane = startGame(merged.tree());
+            pane.dirty = true; // a game that is nowhere yet: closing it asks
+            host.gameChanged(pane);
+            status.setText(merged.leftOut() > 0 ? t("merge.doneLeftOut", ids.length - merged.leftOut(), merged.leftOut())
+                    : t("merge.done", ids.length));
+        } catch (IOException | RuntimeException e) {
+            error(t("merge.failed"), e);
+        }
+    }
+
+    /** The games of a database as one game; see {@link GameTree#merge}. */
+    static GameTree.Merged merged(DatabaseTab tab, int[] ids) throws IOException {
+        List<GameTree> games = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (int id : ids) {
+            GameTree game = GameTree.of(tab.db.game(id));
+            games.add(game);
+            Map<String, String> tags = game.tags();
+            StringBuilder label = new StringBuilder(known(tags.get("White"), "?")).append(" \u2013 ").append(known(tags.get("Black"), "?"));
+            String event = known(tags.get("Event"), ""), date = known(tags.get("Date"), "");
+            String year = date.length() >= 4 && date.substring(0, 4).matches("\\d{4}") ? date.substring(0, 4) : "";
+            if (!(event + year).isEmpty()) {
+                label.append(", ").append((event + " " + year).trim());
+            }
+            String result = known(tags.get("Result"), "");
+            if (!result.isEmpty() && !result.equals("*")) {
+                label.append(", ").append(result);
+            }
+            labels.add(label.toString());
+        }
+        return GameTree.merge(games, labels, t("merge.event", ids.length));
+    }
+
+    private static String known(String value, String otherwise) {
+        return value == null || value.isBlank() || value.equals("?") ? otherwise : value;
     }
 
     /** Has an engine comment the games selected in the list of the database in front, and saves them with its notes. */
@@ -4159,6 +4334,7 @@ public final class MainView extends JPanel {
         tab.games.onExport(this::exportPgn);
         tab.games.onClean(() -> cleanGames(true));
         tab.games.onAnnotate(this::annotateGames);
+        tab.games.onMerge(this::mergeGames);
         tab.games.onPrint(() -> print(true));
         tab.games.onProfile(this::playerProfile);
         tab.games.onDelete(this::deleteGame);
@@ -4172,6 +4348,9 @@ public final class MainView extends JPanel {
         open.add(tab);
         LOG.info("Opened database {} with {} games", tab.path(), tab.db.gameCount());
         databases.addTab(tab.name(), null, tab.games, tab.path().toAbsolutePath().toString());
+        if (reference == null && tab.path().toAbsolutePath().toString().equals(rememberedReference())) {
+            setReference(tab, false); // the one that was kept for comparing the last time
+        }
         front = null;
         databases.setSelectedComponent(tab.games);
         showListArea();
@@ -4233,6 +4412,9 @@ public final class MainView extends JPanel {
             running.download().cancel(); // it finds the database closed and ends
         }
         LOG.info("Closing database {}", tab.path());
+        if (tab == reference) {
+            setReference(null, false); // remembered all the same: opened again, it is the one for comparing again
+        }
         if (tab.detached) {
             leaveWindow(tab);
         } else {
@@ -4430,16 +4612,255 @@ public final class MainView extends JPanel {
         repaint();
     }
 
-    /** The sounds of the board on or off; turned on, one is heard at once. */
-    void toggleSounds() {
-        Sounds.save(!Sounds.on());
-        Sounds.play(Sounds.Kind.MOVE);
-        status.setText(Sounds.on() ? t("sounds.on") : t("sounds.off"));
+    /**
+     * The sounds, in one window: those of the board, and which of the voices of the system says the
+     * moves of a game that plays by itself - whether it does is set in the menu of its speeds. What is chosen
+     * can be heard at once; giving up leaves everything as it was.
+     */
+    void soundSettings() {
+        String language = Texts.language().getLanguage();
+        boolean boardBefore = Sounds.on();
+        String voiceBefore = Speech.chosenVoice(language);
+
+        javax.swing.JCheckBox board = new javax.swing.JCheckBox(t("sounds.board"), boardBefore);
+        JButton knock = new JButton(t("sounds.try"));
+        board.addActionListener(e -> {
+            Sounds.save(board.isSelected());
+            Sounds.play(Sounds.Kind.MOVE); // turned on, one is heard at once
+        });
+        knock.addActionListener(e -> {
+            if (!Sounds.on()) {
+                board.doClick();
+            } else {
+                Sounds.play(Sounds.Kind.CAPTURE);
+            }
+        });
+        JLabel speak = new JLabel(t("sounds.voice"));
+        speak.setToolTipText(t("sounds.voice.tip"));
+        JComboBox<String> voices = new JComboBox<>(new String[] {t("voice.loading")});
+        // as wide from the start as its longest text will be: the window keeps its size when the voices have come
+        String widest = t("voice.loading");
+        for (String text : new String[] {t("voice.auto"), t("voice.none")}) {
+            widest = text.length() > widest.length() ? text : widest;
+        }
+        voices.setPrototypeDisplayValue(widest + "  ");
+        voices.setEnabled(false);
+        JButton hear = new JButton(t("sounds.try"));
+        hear.setEnabled(false);
+        boolean[] loaded = {false};
+        voices.addActionListener(e -> {
+            if (loaded[0]) {
+                Speech.setVoice(language, voices.getSelectedIndex() <= 0 ? null : (String) voices.getSelectedItem());
+            }
+        });
+        hear.addActionListener(e -> Speech.say("Nf3", null));
+        new SwingWorker<List<String>, Void>() {
+            @Override
+            protected List<String> doInBackground() {
+                return Speech.voices(language); // asks the system: not in the thread of the window
+            }
+
+            @Override
+            protected void done() {
+                List<String> names;
+                try {
+                    names = get();
+                } catch (Exception e) {
+                    names = List.of();
+                }
+                voices.removeAllItems();
+                voices.addItem(names.isEmpty() ? t("voice.none") : t("voice.auto"));
+                names.forEach(voices::addItem);
+                voices.setSelectedItem(voiceBefore != null && names.contains(voiceBefore) ? voiceBefore : voices.getItemAt(0));
+                voices.setEnabled(!names.isEmpty());
+                hear.setEnabled(true);
+                loaded[0] = true;
+            }
+        }.execute();
+
+        JPanel p = new JPanel(new java.awt.GridBagLayout());
+        java.awt.GridBagConstraints c = new java.awt.GridBagConstraints();
+        c.anchor = java.awt.GridBagConstraints.WEST;
+        c.insets = new java.awt.Insets(4, 0, 4, 8);
+        c.gridy = 0;
+        c.gridx = 0;
+        c.gridwidth = 2;
+        p.add(board, c);
+        c.gridwidth = 1;
+        c.gridx = 2;
+        p.add(knock, c);
+        c.gridy = 1;
+        c.gridx = 0;
+        c.gridwidth = 3;
+        c.insets = new java.awt.Insets(14, 0, 4, 8);
+        p.add(speak, c);
+        c.insets = new java.awt.Insets(4, 22, 4, 8);
+        c.gridy = 2;
+        c.gridwidth = 1;
+        p.add(new JLabel(t("voice.label")), c);
+        c.insets = new java.awt.Insets(4, 0, 4, 8);
+        c.gridx = 1;
+        p.add(voices, c);
+        c.gridx = 2;
+        p.add(hear, c);
+        if (JOptionPane.showConfirmDialog(window(), p, t("sounds.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
+                != JOptionPane.OK_OPTION) {
+            Sounds.save(boardBefore); // as it was
+            Speech.setVoice(language, voiceBefore);
+        }
     }
 
     /** Figurines in place of the letters of the pieces, or back: in the notation, the opening tree, the kibitzers' lines and on paper. */
+    /**
+     * Asks for a chess font of the user's own - a font file with the pieces where Unicode has them -
+     * for the figurines of the notation and, if wanted, for the pieces on the board; or goes back
+     * to what comes with the application.
+     */
+    private void chooseFont() {
+        javax.swing.DefaultListModel<Object> model = new javax.swing.DefaultListModel<>();
+        JList<Object> list = new JList<>(model);
+        list.setSelectionMode(javax.swing.ListSelectionModel.SINGLE_SELECTION);
+        list.setVisibleRowCount(6);
+        String usual = t("chessFont.usual");
+        list.setCellRenderer(new javax.swing.DefaultListCellRenderer() {
+            @Override
+            public Component getListCellRendererComponent(JList<?> l, Object value, int index, boolean selected, boolean focus) {
+                super.getListCellRendererComponent(l, value, index, selected, focus);
+                if (value instanceof Path file) { // the name of the file; where it is, in the tooltip
+                    setText(file.getFileName().toString());
+                    setToolTipText(file.toString());
+                } else {
+                    setToolTipText(null);
+                }
+                return this;
+            }
+        });
+        Runnable fill = () -> {
+            model.clear();
+            model.addElement(usual);
+            Figurines.userFonts().forEach(model::addElement);
+            Path used = Figurines.userFile();
+            list.setSelectedValue(used == null ? usual : used, true);
+        };
+        fill.run();
+        javax.swing.JCheckBox board = new javax.swing.JCheckBox(t("chessFont.board"), Figurines.userFile() == null || Figurines.userFontOnBoard());
+        JButton add = new JButton(t("chessFont.add")), remove = new JButton(t("chessFont.remove"));
+        remove.setEnabled(list.getSelectedValue() instanceof Path);
+        list.addListSelectionListener(e -> remove.setEnabled(list.getSelectedValue() instanceof Path));
+        add.addActionListener(e -> {
+            Path last = Figurines.userFile();
+            JFileChooser chooser = new JFileChooser(last == null ? null : last.getParent().toFile());
+            chooser.setMultiSelectionEnabled(true);
+            chooser.setFileFilter(new javax.swing.filechooser.FileNameExtensionFilter(t("chessFont.files"), "ttf", "otf", "ttc"));
+            if (chooser.showOpenDialog(list) != JFileChooser.APPROVE_OPTION) {
+                return;
+            }
+            Path added = null;
+            for (java.io.File file : chooser.getSelectedFiles()) {
+                try {
+                    Figurines.addUserFont(file.toPath());
+                    added = file.toPath().toAbsolutePath();
+                } catch (IOException | RuntimeException failed) {
+                    // why exactly: no font, no pieces, pieces on letters, or places that draw nothing
+                    String why = failed instanceof IOException && failed.getMessage() != null ? failed.getMessage() : file.getName();
+                    javax.swing.JTextArea text = new javax.swing.JTextArea(t("chessFont.failed") + ": " + why + "\n\n" + t("chessFont.hint"), 0, 44);
+                    text.setEditable(false);
+                    text.setOpaque(false);
+                    text.setLineWrap(true);
+                    text.setWrapStyleWord(true);
+                    text.setFont(javax.swing.UIManager.getFont("Label.font"));
+                    JOptionPane.showMessageDialog(list, text, t("action.font"), JOptionPane.WARNING_MESSAGE);
+                }
+            }
+            fill.run();
+            if (added != null) {
+                list.setSelectedValue(added, true); // the one just added is the one wanted
+            }
+        });
+        remove.addActionListener(e -> {
+            if (list.getSelectedValue() instanceof Path file) {
+                try {
+                    Figurines.removeUserFont(file);
+                    showFigurinesAnew(); // it may have been the one in use
+                } catch (IOException | RuntimeException failed) {
+                    error(t("chessFont.failed"), failed);
+                }
+                fill.run();
+            }
+        });
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        buttons.add(add);
+        buttons.add(remove);
+        // all that is about letters in one place: their size, the figurines of the moves, and the chess font
+        cz.openchessdb.FontSize[] sizes = cz.openchessdb.FontSize.values();
+        JComboBox<String> size = new JComboBox<>(java.util.Arrays.stream(sizes).map(MainView::nameOf).toArray(String[]::new));
+        size.setSelectedIndex(cz.openchessdb.FontSize.current().ordinal());
+        javax.swing.JCheckBox figurines = new javax.swing.JCheckBox(t("font.figurines"), Texts.figurines());
+        JPanel sizeRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        sizeRow.add(new JLabel(t("font.choose")));
+        sizeRow.add(size);
+        JPanel top = new JPanel();
+        top.setLayout(new javax.swing.BoxLayout(top, javax.swing.BoxLayout.Y_AXIS));
+        for (javax.swing.JComponent c : new javax.swing.JComponent[] {sizeRow, figurines, new JLabel(" "), new JLabel(t("font.chess")),
+                new JLabel(t("chessFont.hint"))}) {
+            c.setAlignmentX(Component.LEFT_ALIGNMENT);
+            top.add(c);
+            top.add(javax.swing.Box.createVerticalStrut(4));
+        }
+        JPanel p = new JPanel(new BorderLayout(0, 8));
+        p.add(top, BorderLayout.NORTH);
+        p.add(new JScrollPane(list), BorderLayout.CENTER);
+        JPanel south = new JPanel(new BorderLayout(0, 6));
+        south.add(buttons, BorderLayout.NORTH);
+        south.add(board, BorderLayout.SOUTH);
+        p.add(south, BorderLayout.SOUTH);
+        Object[] options = {t("chessFont.use"), t("chessFont.cancel")};
+        if (JOptionPane.showOptionDialog(window(), p, t("action.font"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE,
+                null, options, options[0]) != 0) {
+            return;
+        }
+        Path file = list.getSelectedValue() instanceof Path chosen ? chosen : null;
+        try {
+            boolean onBoard = file != null && board.isSelected();
+            if (onBoard && !Figurines.hasBoardPieces(file)) {
+                onBoard = false;
+                JOptionPane.showMessageDialog(window(), t("chessFont.notAll"), t("action.font"), JOptionPane.INFORMATION_MESSAGE);
+            }
+            if (figurines.isSelected() != Texts.figurines()) {
+                Texts.saveFigurines(figurines.isSelected());
+            }
+            if (!java.util.Objects.equals(file, Figurines.userFile()) || onBoard != Figurines.userFontOnBoard()) {
+                setChessFont(file, onBoard);
+            } else {
+                showFigurinesAnew();
+            }
+        } catch (IOException | RuntimeException e) {
+            error(t("chessFont.failed"), e);
+        }
+        // last: existing components keep the fonts and sizes they worked out, so the window is rebuilt - and the game reloaded
+        cz.openchessdb.FontSize picked = sizes[size.getSelectedIndex()];
+        if (picked != cz.openchessdb.FontSize.current() && confirmLeavingGame()) {
+            cz.openchessdb.FontSize.save(picked);
+            cz.openchessdb.FontSize.apply(picked);
+            Theme.apply(Theme.current());
+            languageListener.run();
+        }
+    }
+
+    /** Takes a font file for the figurines and, on request, the pieces of the board; null for those of the application. */
+    void setChessFont(Path file, boolean board) throws IOException {
+        Figurines.setUserFont(file, board);
+        LOG.info("Chess font: {}{}", file == null ? "the one of the application" : file, board ? ", on the board too" : "");
+        showFigurinesAnew();
+        status.setText(file == null ? t("chessFont.usualNow") : t("chessFont.done", file.getFileName().toString()));
+    }
+
     void toggleFigurines() {
         Texts.saveFigurines(!Texts.figurines());
+        showFigurinesAnew();
+    }
+
+    private void showFigurinesAnew() {
         for (GamePane pane : games) {
             pane.notation.showGame(pane.tree, pane.current);
             pane.kibitzers.rewrite();
@@ -4471,24 +4892,6 @@ public final class MainView extends JPanel {
             case LARGER -> t("font.larger");
             case LARGEST -> t("font.largest");
         };
-    }
-
-    private void chooseFontSize() {
-        cz.openchessdb.FontSize[] sizes = cz.openchessdb.FontSize.values();
-        String[] names = java.util.Arrays.stream(sizes).map(MainView::nameOf).toArray(String[]::new);
-        Object chosen = JOptionPane.showInputDialog(window(), t("font.choose"), t("action.font"),
-                JOptionPane.PLAIN_MESSAGE, null, names, nameOf(cz.openchessdb.FontSize.current()));
-        if (chosen == null) {
-            return;
-        }
-        cz.openchessdb.FontSize picked = sizes[java.util.Arrays.asList(names).indexOf(chosen)];
-        // Existing components keep the fonts and sizes they worked out, so the window is rebuilt - and the game reloaded.
-        if (picked != cz.openchessdb.FontSize.current() && confirmLeavingGame()) {
-            cz.openchessdb.FontSize.save(picked);
-            cz.openchessdb.FontSize.apply(picked);
-            Theme.apply(Theme.current());
-            languageListener.run();
-        }
     }
 
     /** Asks for a position (starting from the one on the main board) and lists the games that reach it. */
@@ -4642,6 +5045,12 @@ public final class MainView extends JPanel {
 
     /** @param keep true to keep the order and the selection of the list, for a reload the user did not ask for */
     private void reloadList(DatabaseTab tab, boolean keep) {
+        if (tab == reference) {
+            // its games may be others now: the tabs that show what it has for a position look anew
+            for (GamePane pane : games) {
+                pane.reference.refresh();
+            }
+        }
         tab.games.setPositionSearchActive(tab.searchedPosition != null);
         tab.games.setFilterActive(tab.search.hasConditions() || tab.within != null);
         try {
@@ -5013,8 +5422,8 @@ public final class MainView extends JPanel {
     }
 
     private void importPgn() {
-        DatabaseTab target = active();
-        if (target == null) {
+        DatabaseTab shown = active();
+        if (shown == null) {
             JOptionPane.showMessageDialog(window(), t("needDatabase"),
                     t("import.title"), JOptionPane.INFORMATION_MESSAGE);
             return;
@@ -5023,13 +5432,24 @@ public final class MainView extends JPanel {
         chooser.setDialogTitle(t("import.title"));
         chooser.setFileFilter(IMPORT_FILES); // "All files" stays on offer for PGN under another name
         JComboBox<String> encoding = new JComboBox<>(new String[] {"UTF-8", "windows-1250", "ISO-8859-1"});
-        JPanel accessory = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        accessory.add(new JLabel(t("import.encoding")));
-        accessory.add(encoding);
+        JPanel coding = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        coding.add(new JLabel(t("import.encoding")));
+        coding.add(encoding);
+        // into the main database instead of the one showing: only on request, and only while there is a main one
+        javax.swing.JCheckBox intoMain = new javax.swing.JCheckBox(t("import.intoMain"));
+        intoMain.setEnabled(reference != null && reference != shown);
+        intoMain.setToolTipText(reference == null ? t("import.intoMain.none")
+                : reference == shown ? t("import.intoMain.same", reference.name()) : t("import.intoMain.tip", reference.name(), shown.name()));
+        JPanel accessory = new JPanel(new BorderLayout());
+        JPanel rows = new JPanel(new java.awt.GridLayout(0, 1));
+        rows.add(coding);
+        rows.add(intoMain);
+        accessory.add(rows, BorderLayout.NORTH);
         chooser.setAccessory(accessory);
         if (chooser.showOpenDialog(window()) != JFileChooser.APPROVE_OPTION) {
             return;
         }
+        DatabaseTab target = importTarget(shown, intoMain.isSelected());
         Path file = chooser.getSelectedFile().toPath();
         Charset charset = Charset.forName((String) encoding.getSelectedItem());
 
@@ -5106,6 +5526,11 @@ public final class MainView extends JPanel {
         };
         worker.execute();
         progress.setVisible(true);
+    }
+
+    /** Where an import goes: into the main database if that was asked for and there still is one, else into the one showing. */
+    DatabaseTab importTarget(DatabaseTab shown, boolean intoMain) {
+        return intoMain && reference != null && open.contains(reference) ? reference : shown;
     }
 
     /** So many of the games with a line cut short, and of those not imported, are named in the window; the report has more. */

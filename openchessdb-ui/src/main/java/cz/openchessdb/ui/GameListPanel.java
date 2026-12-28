@@ -96,6 +96,7 @@ public final class GameListPanel extends JPanel {
     private Runnable onExport = () -> {};
     private Runnable onClean = () -> {};
     private Runnable onAnnotate = () -> {};
+    private Runnable onMerge = () -> {};
     private Runnable onPrint = () -> {};
     private Runnable onProfile = () -> {};
     private Runnable onDelete = () -> {};
@@ -190,6 +191,7 @@ public final class GameListPanel extends JPanel {
         menu.add(t("list.profile")).addActionListener(e -> onProfile.run());
         menu.add(t("list.annotate")).addActionListener(e -> onAnnotate.run());
         menu.add(t("list.clean")).addActionListener(e -> onClean.run());
+        menu.add(t("list.merge")).addActionListener(e -> onMerge.run());
         menu.addSeparator();
         menu.add(t("list.delete")).addActionListener(e -> onDelete.run());
         restore.addActionListener(e -> onRestore.run());
@@ -503,6 +505,11 @@ public final class GameListPanel extends JPanel {
     /** What has an engine comment the selected games and saves them with its notes. */
     public void onAnnotate(Runnable handler) {
         this.onAnnotate = handler;
+    }
+
+    /** What merges the selected games into one, a repertoire game, and opens it. */
+    public void onMerge(Runnable handler) {
+        this.onMerge = handler;
     }
 
     /** What cleans the selected games: takes clock times, comments and the like out of them. */

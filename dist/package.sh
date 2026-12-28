@@ -104,7 +104,9 @@ Linux)
             "${JAVA_BIN}jpackage" --type deb "${COMMON[@]}" "${LINUX[@]}" "${INSTALLER[@]}"
             # The sound library goes into the finished package: made without it, the package does not
             # depend on ALSA, and it only recommends it, under both names. Where ALSA is, the sounds are
-            # heard; where it is not, the program is silent.
+            # heard; where it is not, the program is silent. Saying the moves of a game that plays by itself
+            # needs a program that speaks - spd-say of speech-dispatcher, or espeak-ng -: recommended as well,
+            # never required, since without one the game only plays on in silence.
             for DEB in "$OUT"/*.deb; do
                 rm -rf "$WORK/deb"
                 dpkg-deb -R "$DEB" "$WORK/deb"
@@ -113,12 +115,12 @@ Linux)
                 cp "$WORK/libjsound.so" "$(dirname "$JAVA_LIB")/libjsound.so"
                 chmod 644 "$(dirname "$JAVA_LIB")/libjsound.so"
                 if grep -q '^Recommends:' "$WORK/deb/DEBIAN/control"; then
-                    sed -i 's/^Recommends: \(.*\)$/Recommends: \1, libasound2 | libasound2t64/' "$WORK/deb/DEBIAN/control"
+                    sed -i 's/^Recommends: \(.*\)$/Recommends: \1, libasound2 | libasound2t64, speech-dispatcher | espeak-ng/' "$WORK/deb/DEBIAN/control"
                 else
-                    sed -i 's/^\(Depends:.*\)$/\1\nRecommends: libasound2 | libasound2t64/' "$WORK/deb/DEBIAN/control"
+                    sed -i 's/^\(Depends:.*\)$/\1\nRecommends: libasound2 | libasound2t64, speech-dispatcher | espeak-ng/' "$WORK/deb/DEBIAN/control"
                 fi
                 grep -q '^Recommends:.*libasound2' "$WORK/deb/DEBIAN/control" \
-                    || echo "Recommends: libasound2 | libasound2t64" >> "$WORK/deb/DEBIAN/control"
+                    || echo "Recommends: libasound2 | libasound2t64, speech-dispatcher | espeak-ng" >> "$WORK/deb/DEBIAN/control"
                 if grep -q '^Depends:.*libasound' "$WORK/deb/DEBIAN/control"; then
                     echo "the package depends on ALSA, which it must not" >&2; exit 1
                 fi

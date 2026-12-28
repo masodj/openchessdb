@@ -546,8 +546,10 @@ final class CbfDatabase implements CbhDatabase.Format {
                             if (file == passing - 1 && --left == 0) {
                                 return new int[]{square, square + 8 + forward, 0, PASSING};
                             }
-                        } else if (file == 0 && --left == 0) {
-                            return new int[]{square, square, 0, NOTHING}; // counted by ChessBase, though it is no move
+                        }
+                        // counted by ChessBase for the pawn of the a-file, though it is no move: whenever it cannot take the pawn of the b-file in passing
+                        if (file == 0 && passing != 1 && --left == 0) {
+                            return new int[]{square, square, 0, NOTHING};
                         }
                     }
                     continue;

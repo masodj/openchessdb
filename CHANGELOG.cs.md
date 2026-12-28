@@ -1,6 +1,66 @@
-# Přehled změn
+uz # Přehled změn
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
+
+## 1.9.7 – 2026-12-28
+
+- Vlastní šachový font se kontroluje důkladněji: font, který místa pro figury má, ale nic na
+  nich nekreslí (nebo všude stejný znak), se odmítne, a starší šachový font s figurami na
+  písmenech se pozná a program poradí hledat jeho verzi Unicode.
+
+- Hlavní databáze: co má pro pozici, se pamatuje po celý běh programu a pro všechny otevřené
+  partie, takže pozice, která už byla vidět, přijde hned; a pozice o tah dál se dopočítá z té
+  předchozí místo od začátku, což u velké databáze výrazně zrychlí krokování partií. Jakákoli
+  změna databáze zapamatované výsledky vysype.
+
+- Partie, která se přehrává sama, umí tahy říkat: „Říkat tahy“ v nabídce rychlostí. Tlačítko
+  Zvuky teď otevírá okno se zvuky šachovnice a s hlasem pro tahy. Mluví
+  hlas systému (macOS `say`, řeč Windows, na Linuxu speech-dispatcher nebo espeak) v jazyce
+  programu, pokud pro něj systém hlas má, jinak anglicky; v okně se dá vybrat z hlasů
+  systému a vyzkoušet je. Další tah počká, až hlas domluví.
+
+- Pravé tlačítko na záložce databáze má i „Smazat databázi z disku…“; nejdřív se zeptá,
+  stejně jako tlačítko v pásu. Hlavní databázi smazat nejde.
+
+- Po kliknutí do počtu variant kibice přestaly šipky procházet partii. Počet se teď nastavuje
+  jen jeho šipkami a klávesnici si nikdy nevezme, a kliknutí do notace vrátí klávesnici partii.
+
+- Přehrávání partie: kde se partie větví, šipka doprava (i tlačítko) se zeptá, kterou
+  variantou pokračovat; automatické přehrávání jde vždy hlavní variantou. Předvybraná je hlavní varianta; šipky nahoru a dolů
+  nebo myš vyberou jinou, Enter nebo šipka doprava pokračuje, Escape to vzdá.
+
+- Dohrání motory: volba „Zapisovat hodnocení motoru po každém tahu“ dá ke každému tahu motorů
+  komentář jako `+0.35/20` (hodnocení z pohledu bílého a hloubka).
+
+- S vlastním šachovým fontem se tahy ve stromu zahájení, v knihách, v hlavní databázi
+  a v liniích motorů sázely celé tím fontem, takže písmena a číslice vyšly malé (nebo vůbec).
+  Teď se z něj berou jen figurky; ostatní zůstává v běžném písmu.
+
+- Import nejstaršího formátu ChessBase (`.cbf`): u velké databáze byla odmítnuta zhruba každá
+  pětadvacátá partie („the position has no move number“, „illegal move“, „a move that is
+  none“). Tahy se počítaly špatně, když stál pěšec na a5 (u černého na a4) hned po dvojkroku
+  jiného pěšce. Takové partie se teď načtou.
+
+- Hlavní databáze: pravým tlačítkem na záložku databáze se z ní udělá hlavní a její záložka
+  dostane vlastní barvu. Záložka „Hlavní databáze“ vedle stromu zahájení, která je tam vždy
+  a dokud hlavní databáze není vybraná, nabízí ji nastavit, pak ukazuje, co její partie
+  hrály v pozici na šachovnici: každý tah s četností, úspěšností, průměrným Elem dvaceti
+  nejsilnějších, kdo ho hráli, a jmény nejsilnějších. Poklepání tah zahraje. Databáze se pamatuje a po otevření je
+  hlavní znovu. Šipka doprava zahraje tah tam vybraný jako ve stromu zahájení a okno importu
+  má volbu „Importovat do hlavní databáze“.
+
+- Sloučit partie: pravé tlačítko na partie označené v seznamu → Sloučit partie z nich udělá
+  jednu, jak se vede repertoár. Kde partie jdou stejně, jsou jedna linie, kde se rozejdou,
+  pokračuje každá jako varianta a hlavní je tah, který hrálo nejvíc z nich. Jejich komentáře,
+  symboly a varianty se přenesou a poslední tah každé říká, která partie to byla. Výsledek je
+  nová, zatím neuložená partie; samotné partie zůstanou, jak jsou.
+
+- Jeden dialog pro všechno kolem písma: Nastavení → Písmo má velikost písma, figurky v tazích
+  i šachový font; samostatná tlačítka zmizela.
+- Vlastní šachový font: Nastavení → Písmo vezme soubor fontu (.ttf, .otf), který má
+  šachové figury tam, kde je má Unicode, pro figurky v notaci a – na přání – pro figury na
+  šachovnici. V seznamu jich může být víc a dá se mezi nimi přepínat. Žádný font se do aplikace
+  nepřidává; „Výchozí“ v seznamu vrátí to, co je její součástí.
 
 ## 1.9.6 – 2026-12-25
 

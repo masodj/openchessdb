@@ -25,7 +25,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSpinner;
-import javax.swing.JTextArea;
+import javax.swing.JTextPane;
 import javax.swing.JToggleButton;
 import javax.swing.SpinnerNumberModel;
 import javax.swing.SwingUtilities;
@@ -50,7 +50,7 @@ public final class KibitzerPanel extends JPanel {
     /** How many lines of what the engine said at its start are kept. */
     private static final int SAID_SHOWN = 12;
     private final List<String> said = new ArrayList<>();
-    private final JTextArea output = new JTextArea();
+    private final JTextPane output = new JTextPane();
     /** The font of the lines while moves are written with letters; with figurines it is the font that has them. */
     private final Font lettersFont;
     private final Timer refresh = new Timer(120, e -> render());
@@ -81,6 +81,12 @@ public final class KibitzerPanel extends JPanel {
         run.setFocusable(false);
         run.addActionListener(e -> setRunning(run.isSelected()));
         lineCount.setToolTipText(t("kib.lines.tip"));
+        // set with its arrows only: a field that took the keyboard would keep it, and the arrow keys would no longer go through the game
+        if (lineCount.getEditor() instanceof JSpinner.DefaultEditor editor) {
+            editor.getTextField().setEditable(false);
+            editor.getTextField().setFocusable(false);
+        }
+        lineCount.setFocusable(false);
         lineCount.addChangeListener(e -> {
             if (engine != null) {
                 clearLines();
@@ -109,8 +115,6 @@ public final class KibitzerPanel extends JPanel {
         bar.add(close, BorderLayout.EAST);
         output.setEditable(false);
         output.setFocusable(false);
-        output.setLineWrap(true);
-        output.setWrapStyleWord(true);
         output.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         lettersFont = output.getFont().deriveFont(Font.PLAIN);
         output.setFont(lettersFont);
@@ -356,6 +360,7 @@ public final class KibitzerPanel extends JPanel {
             output.setFont(font);
         }
         output.setText(sb.toString());
+        Figurines.mark(output.getStyledDocument()); // a chess font of the user is for the figurines alone
         output.setCaretPosition(0);
         if (best != null) {
             info.setText(t("kib.info", best.depth(), best.nps() / 1000));

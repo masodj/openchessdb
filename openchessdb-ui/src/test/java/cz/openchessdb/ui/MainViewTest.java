@@ -225,8 +225,16 @@ class MainViewTest {
     }
 
     private boolean press(java.awt.Component focused, int keyCode, int modifiers) {
-        return view.replayKey(new java.awt.event.KeyEvent(focused, java.awt.event.KeyEvent.KEY_PRESSED, 0, modifiers,
+        boolean taken = view.replayKey(new java.awt.event.KeyEvent(focused, java.awt.event.KeyEvent.KEY_PRESSED, 0, modifiers,
                 keyCode, java.awt.event.KeyEvent.CHAR_UNDEFINED));
+        if (!javax.swing.SwingUtilities.isEventDispatchThread()) {
+            try {
+                javax.swing.SwingUtilities.invokeAndWait(() -> {}); // what the key put off until after itself has happened
+            } catch (InterruptedException | java.lang.reflect.InvocationTargetException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        return taken;
     }
 
     @Test
@@ -1988,9 +1996,9 @@ class MainViewTest {
         Path book = tmp.resolve("mine.bin"), missing = tmp.resolve("gone.bin");
         Files.write(book, bytes.array());
         try {
-            assertEquals(List.of("*Notation", "Opening tree"), tabs());
+            assertEquals(List.of("*Notation", "Opening tree", "Main database"), tabs());
             javax.swing.SwingUtilities.invokeAndWait(() -> view.game().addBook(book));
-            assertEquals(List.of("Notation", "Opening tree", "*mine.bin"), tabs(), "the book is a tab of its own, and it is showing");
+            assertEquals(List.of("Notation", "Opening tree", "*mine.bin", "Main database"), tabs(), "the book is a tab of its own, and it is showing");
             OpeningTreePanel tree = view.bookTree(book);
             awaitTree(tree);
             assertEquals("Moves in the book: 3", tree.titleText());
@@ -2056,7 +2064,7 @@ class MainViewTest {
             // the books are remembered, each a tab again, after the opening tree; one whose file is gone says so
             assertEquals(book + "\n" + missing + "\n", roundTrip(book + "\n" + missing + "\n"));
             javax.swing.SwingUtilities.invokeAndWait(() -> {});
-            assertEquals(List.of("*Notation", "Opening tree", "mine.bin", "gone.bin"), tabs().stream().map(t -> t.replace("*", "")).map(
+            assertEquals(List.of("*Notation", "Opening tree", "mine.bin", "gone.bin", "Main database"), tabs().stream().map(t -> t.replace("*", "")).map(
                     t -> t.equals("Notation") ? "*Notation" : t).toList());
             javax.swing.SwingUtilities.invokeAndWait(() -> view.game().addBook(missing));
             OpeningTreePanel gone = view.bookTree(missing);
@@ -2069,7 +2077,7 @@ class MainViewTest {
                 Books.shared().remove(book);
             });
             javax.swing.SwingUtilities.invokeAndWait(() -> {});
-            assertEquals(List.of("Notation", "*Opening tree"), tabs());
+            assertEquals(List.of("Notation", "*Opening tree", "Main database"), tabs());
             assertNull(view.bookTree(book));
             Files.delete(book);
         } finally {
@@ -2192,7 +2200,8 @@ class MainViewTest {
         assertTrue(press(board, down, 0), "1.e4 has no alternative: the key is taken but nothing moves");
         assertEquals("e4", view.current().san());
 
-        press(board, right, 0);
+        press(board, right, 0); // the game branches here: the question which way comes after the key, and without a screen answers itself
+        javax.swing.SwingUtilities.invokeAndWait(() -> {});
         assertEquals("e5", view.current().san());
         press(board, down, 0);
         assertEquals("c5", view.current().san(), "first alternative to 1...e5");
@@ -2570,6 +2579,337 @@ class MainViewTest {
     }
 
     @Test
+    void aChessFontOfTheUserDrawsTheFigurinesAndThePiecesOfTheBoard() throws Exception {
+        Path font = tmp.resolve("own.ttf");
+        try (java.io.InputStream in = Figurines.class.getResourceAsStream("DejaVuSans.ttf")) {
+            java.nio.file.Files.copy(in, font);
+        }
+        Path noFont = tmp.resolve("no.ttf");
+        java.nio.file.Files.writeString(noFont, "not a font");
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> view.setChessFont(noFont, true));
+            // a font is one to use only if it really draws its pieces, each a drawing of its own
+            java.awt.Font plain = new javax.swing.JLabel().getFont();
+            assertTrue(Figurines.drawn(plain, "KQ"), "two signs with outlines of their own");
+            assertFalse(Figurines.drawn(plain, "  "), "nothing is drawn for a space");
+            assertFalse(Figurines.drawn(plain, "KK"), "one and the same drawing for all");
+            assertNull(Figurines.userFile(), "nothing changed");
+            assertNull(Figurines.boardFont());
+            assertTrue(Figurines.hasBoardPieces(font));
+
+            java.awt.image.BufferedImage usual = new java.awt.image.BufferedImage(90, 90, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            java.awt.image.BufferedImage own = new java.awt.image.BufferedImage(90, 90, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            int knight = 2 | cz.openchessdb.db.chess.Board.BLACK;
+            new PieceRenderer().paint(usual.createGraphics(), knight, 0, 0, 90);
+            view.setChessFont(font, true);
+            assertEquals(font.toAbsolutePath(), Figurines.userFile());
+            assertNotNull(Figurines.boardFont());
+            new PieceRenderer().paint(own.createGraphics(), knight, 0, 0, 90);
+            int painted = 0, different = 0;
+            for (int x = 0; x < 90; x++) {
+                for (int y = 0; y < 90; y++) {
+                    painted += own.getRGB(x, y) >>> 24 > 128 ? 1 : 0;
+                    different += own.getRGB(x, y) != usual.getRGB(x, y) ? 1 : 0;
+                }
+            }
+            assertTrue(painted > 800 && painted < 7000, "a piece that fills a good part of its square: " + painted);
+            assertTrue(different > 300, "and is another drawing than the one of the application");
+
+            view.setChessFont(font, false);
+            assertNull(Figurines.boardFont(), "for the notation only");
+            assertEquals(font.toAbsolutePath(), Figurines.userFile());
+            // moves in tables and lines of engines: the figurines alone come from the font of the user, the letters stay as they are
+            boolean figurines = cz.openchessdb.Texts.figurines();
+            cz.openchessdb.Texts.setFigurines(true);
+            try {
+                java.awt.Font usualFont = new javax.swing.JTable().getFont();
+                assertSame(usualFont, Figurines.forMoves(usualFont));
+                String cell = Figurines.cell("\u2658f3+");
+                assertTrue(cell.startsWith("<html>") && cell.contains(">\u2658</font>f3+"), cell);
+                assertEquals("e4", Figurines.cell("e4"), "no figurine, nothing to set apart");
+            } finally {
+                cz.openchessdb.Texts.setFigurines(figurines);
+            }
+
+            // several fonts are kept to choose from; the one in use is among them
+            Path second = tmp.resolve("second.ttf");
+            java.nio.file.Files.copy(font, second);
+            assertTrue(Figurines.userFonts().contains(font.toAbsolutePath()));
+            Figurines.addUserFont(second);
+            Figurines.addUserFont(second);
+            assertEquals(1, Figurines.userFonts().stream().filter(second.toAbsolutePath()::equals).count(), "added once");
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> Figurines.addUserFont(noFont));
+            view.setChessFont(null, false);
+            assertTrue(Figurines.userFonts().contains(font.toAbsolutePath()), "going back to the usual keeps the list");
+            view.setChessFont(second, true);
+            Figurines.removeUserFont(second);
+            assertNull(Figurines.userFile(), "the one in use, removed: the font of the application again");
+            assertFalse(Figurines.userFonts().contains(second.toAbsolutePath()));
+        } finally {
+            view.setChessFont(null, false);
+            for (Path file : Figurines.userFonts()) {
+                Figurines.removeUserFont(file);
+            }
+        }
+        assertNull(Figurines.userFile());
+        assertNotNull(Figurines.family(), "the font of the application again");
+    }
+
+    @Test
+    void theNumberOfLinesOfAKibitzerNeverTakesTheKeyboard() {
+        KibitzerPanel kibitzer = new KibitzerPanel(new cz.openchessdb.engine.EngineConfig("E", "no-such-engine-program-xyz", 1, 16), () -> {}, (position, line) -> {});
+        javax.swing.JSpinner spinner = find(kibitzer, javax.swing.JSpinner.class);
+        assertNotNull(spinner);
+        assertFalse(((javax.swing.JSpinner.DefaultEditor) spinner.getEditor()).getTextField().isFocusable(),
+                "a field with the focus would keep the arrow keys from the game");
+    }
+
+    private static <T> T find(java.awt.Container in, Class<T> kind) {
+        for (java.awt.Component c : in.getComponents()) {
+            if (kind.isInstance(c)) {
+                return kind.cast(c);
+            }
+            T deeper = c instanceof java.awt.Container inner ? find(inner, kind) : null;
+            if (deeper != null) {
+                return deeper;
+            }
+        }
+        return null;
+    }
+
+    @Test
+    void aGameThatPlaysByItselfSaysItsMoves() throws Exception {
+        assertEquals("knight f 3", Speech.words("Nf3", true));
+        assertEquals("e takes d 5", Speech.words("exd5", true));
+        assertEquals("queen takes d 8, check", Speech.words("Qxd8+", true));
+        assertEquals("castles kingside", Speech.words("O-O", true));
+        assertEquals("castles queenside, check", Speech.words("O-O-O+", true));
+        assertEquals("e 8, queen, checkmate", Speech.words("e8=Q#", true));
+        assertEquals("rook a d 1", Speech.words("Rad1", true));
+        assertEquals("knight 1 takes f 3", Speech.words("N1xf3", true));
+        assertEquals("", Speech.words("--", true), "a move that is none is not said");
+        assertEquals("knight f 3", Speech.words("Nf3", false), "the application is in English here");
+        assertEquals("draw", Speech.resultWords("1/2-1/2", false));
+        assertEquals("", Speech.resultWords("*", true));
+        assertTrue(Speech.windowsScript("cs").contains("-eq 'cs'") && Speech.windowsScript("x'; evil").contains("-eq 'en'"));
+        // a voice the user chose: remembered for the language, and only what a name of a voice can be
+        String voice = Speech.chosenVoice("cs");
+        try {
+            Speech.setVoice("cs", "Zuzana (Enhanced)");
+            assertEquals("Zuzana (Enhanced)", Speech.chosenVoice("cs"));
+            assertNull(Speech.chosenVoice("en"), "of another language");
+            assertTrue(Speech.windowsScript("cs", "Microsoft Jakub").contains("SelectVoice('Microsoft Jakub')"));
+            assertFalse(Speech.windowsScript("cs", "x'); evil").contains("evil"));
+            Speech.setVoice("cs", "x'; evil");
+            assertNull(Speech.chosenVoice("cs"));
+        } finally {
+            Speech.setVoice("cs", voice);
+        }
+
+        boolean was = Speech.on();
+        var speaker = Speech.speaker;
+        List<String> heard = new ArrayList<>();
+        java.util.concurrent.CompletableFuture<Void> first = new java.util.concurrent.CompletableFuture<>();
+        Speech.speaker = (san, result) -> {
+            heard.add(san + (result == null ? "" : " " + result));
+            return heard.size() == 1 ? first : java.util.concurrent.CompletableFuture.completedFuture(null);
+        };
+        try {
+            Speech.setOn(true);
+            assertEquals(1, view.pasteGames("[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 e5 2. Nf3 1-0\n").imported());
+            view.startGame(cz.openchessdb.model.GameTree.of(view.activeTab().db.game(view.activeTab().db.gameCount() - 1)));
+            GamePane pane = view.game();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                pane.toggleAutoplay();
+                pane.autoplayStep();
+                pane.autoplayStep(); // the first move is still being said: the game waits
+            });
+            assertEquals(List.of("e4"), heard);
+            assertEquals("e4", pane.current.san());
+            first.complete(null);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {});
+            javax.swing.SwingUtilities.invokeAndWait(() -> {});
+            assertEquals("e5", pane.current.san(), "said: the move that was due comes");
+            javax.swing.SwingUtilities.invokeAndWait(pane::autoplayStep);
+            assertEquals(List.of("e4", "e5", "Nf3 1-0"), heard, "the last move with the result of the game");
+            javax.swing.SwingUtilities.invokeAndWait(pane::stopAutoplay);
+        } finally {
+            Speech.speaker = speaker;
+            Speech.setOn(was);
+        }
+    }
+
+    @Test
+    void whereTheGameBranchesTheUserIsAskedWhichLineToGoOnWith() throws Exception {
+        boolean figurines = cz.openchessdb.Texts.figurines();
+        cz.openchessdb.Texts.setFigurines(false);
+        try {
+            assertEquals(1, view.pasteGames("[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n"
+                    + "1. e4 e5 (1... c5 2. Nf3 d6 3. d4) (1... e6) 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 *\n").imported());
+            view.startGame(cz.openchessdb.model.GameTree.of(view.activeTab().db.game(view.activeTab().db.gameCount() - 1)));
+            GamePane pane = view.game();
+            pane.goForwardAsking();
+            assertEquals("e4", pane.current.san(), "no branch, no question");
+            assertTrue(pane.branches());
+            List<String> offered = new ArrayList<>();
+            pane.variationChooser = lines -> {
+                lines.forEach(line -> offered.add(GamePane.lineLabel(line)));
+                return lines.get(1);
+            };
+            pane.goForwardAsking();
+            assertEquals(List.of("1... e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 \u2026", "1... c5 2. Nf3 d6 3. d4", "1... e6"), offered, "the main line first");
+            assertEquals("c5", pane.current.san(), "the line that was picked");
+            pane.goBack();
+            pane.variationChooser = lines -> null;
+            pane.goForwardAsking();
+            assertEquals("e4", pane.current.san(), "given up: the game stays where it is");
+            pane.toggleAutoplay();
+            pane.goForwardAsking();
+            assertFalse(pane.autoplaying(), "asked which way, a game that plays by itself stops");
+            // a game that plays by itself asks nothing: it goes on with the main line
+            pane.variationChooser = lines -> lines.get(2);
+            pane.toggleAutoplay();
+            pane.autoplayStep();
+            assertEquals("e5", pane.current.san());
+            assertTrue(pane.autoplaying(), "and plays on");
+            pane.stopAutoplay();
+        } finally {
+            cz.openchessdb.Texts.setFigurines(figurines);
+        }
+    }
+
+    @Test
+    void aDatabaseKeptForComparingShowsItsMovesBesideTheOpeningTree() throws Exception {
+        assertEquals(4, view.pasteGames(
+                "[White \"Strong, A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n[WhiteElo \"2700\"]\n\n1. c4 e5 1-0\n\n"
+                + "[White \"Weaker, C\"]\n[Black \"D\"]\n[Result \"1/2-1/2\"]\n[WhiteElo \"2500\"]\n\n1. c4 c5 1/2-1/2\n\n"
+                + "[White \"Strong, A\"]\n[Black \"E\"]\n[Result \"0-1\"]\n[WhiteElo \"2690\"]\n\n1. c4 Nf6 0-1\n\n"
+                + "[White \"F\"]\n[Black \"G\"]\n[Result \"*\"]\n\n1. b3 e5 *\n").imported());
+        DatabaseTab tab = view.activeTab();
+        cz.openchessdb.analysis.ReferenceMoves.Answer answer = cz.openchessdb.analysis.ReferenceMoves.of(tab.db,
+                cz.openchessdb.db.chess.Board.start(), 1000, () -> false);
+        cz.openchessdb.analysis.ReferenceMoves.MoveStat c4 = answer.moves().stream().filter(m -> m.san().equals("c4")).findFirst().orElseThrow();
+        assertEquals(3, c4.games());
+        assertEquals(0.5, c4.score(), "a win, a draw and a loss of White");
+        assertEquals(Math.round((2700 + 2500) / 2.0), c4.elo(), "of the strongest players, each at their best");
+        assertEquals(List.of("Strong, A (2700)", "Weaker, C (2500)"), c4.best(), "every player once, at their best");
+        cz.openchessdb.analysis.ReferenceMoves.MoveStat b3 = answer.moves().stream().filter(m -> m.san().equals("b3")).findFirst().orElseThrow();
+        assertEquals(-1, b3.score(), "no result, no score");
+        assertEquals(0, b3.elo());
+        assertTrue(answer.moves().indexOf(c4) < answer.moves().indexOf(b3), "the move played most first");
+        assertEquals(answer.found(), answer.games());
+        assertEquals(2, cz.openchessdb.analysis.ReferenceMoves.of(tab.db, cz.openchessdb.db.chess.Board.start(), 2, () -> false).games(),
+                "no more games than asked for");
+        assertNull(cz.openchessdb.analysis.ReferenceMoves.of(tab.db, cz.openchessdb.db.chess.Board.start(), 1000, () -> true), "given up");
+        // a position one move on is worked out from the one before, and comes out the same as when its games are played through
+        cz.openchessdb.db.chess.Board afterC4 = cz.openchessdb.db.chess.Board.fromFen("rnbqkbnr/pppppppp/8/8/2P5/8/PP1PPPPP/RNBQKBNR b KQkq - 0 1");
+        cz.openchessdb.analysis.ReferenceMoves.Hint hint = cz.openchessdb.analysis.ReferenceMoves.hint(
+                cz.openchessdb.db.chess.Board.start(), answer.reached(), afterC4);
+        assertNotNull(hint);
+        assertNull(cz.openchessdb.analysis.ReferenceMoves.hint(cz.openchessdb.db.chess.Board.start(), answer.reached(),
+                cz.openchessdb.db.chess.Board.start()), "not one move away: no hint");
+        assertEquals(cz.openchessdb.analysis.ReferenceMoves.of(tab.db, afterC4, 1000, () -> false).moves(),
+                cz.openchessdb.analysis.ReferenceMoves.of(tab.db, afterC4, 1000, () -> false, hint).moves());
+        assertEquals(3, cz.openchessdb.analysis.ReferenceMoves.of(tab.db, afterC4, 1000, () -> false, hint).reached().length);
+        // a game counts where it is at a position for the first time, from wherever the position is come to: this one
+        // is after 1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 at the position after 1. Nf3 once more, and went on with 1... Nf6 the first time
+        assertEquals(1, view.pasteGames("[White \"R\"]\n[Black \"S\"]\n[Result \"*\"]\n\n1. Nf3 Nf6 2. Ng1 Ng8 3. Nf3 d5 *\n").imported());
+        cz.openchessdb.db.chess.Board start = cz.openchessdb.db.chess.Board.start();
+        cz.openchessdb.db.chess.Board afterNf3 = cz.openchessdb.db.chess.Board.fromFen("rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1");
+        var again = cz.openchessdb.analysis.ReferenceMoves.of(tab.db, start, 1000, () -> false);
+        var fromThere = cz.openchessdb.analysis.ReferenceMoves.of(tab.db, afterNf3, 1000, () -> false,
+                cz.openchessdb.analysis.ReferenceMoves.hint(start, again.reached(), afterNf3));
+        assertEquals(cz.openchessdb.analysis.ReferenceMoves.of(tab.db, afterNf3, 1000, () -> false).moves(), fromThere.moves());
+        assertEquals(List.of("Nf6"), fromThere.moves().stream().map(cz.openchessdb.analysis.ReferenceMoves.MoveStat::san).toList());
+        // and this one is at the position after 1. e4 e5 2. Nf3 before it is, for the first time, at the one after 1. e4 e5:
+        // coming from there it is played through, and counts with its first move there, 2... Nc6, not with the later 4... d6
+        assertEquals(1, view.pasteGames("[White \"T\"]\n[Black \"U\"]\n[Result \"*\"]\n\n1. Nf3 e5 2. e4 Nc6 3. Ng1 Nb8 4. Nf3 d6 *\n").imported());
+        cz.openchessdb.db.chess.Board open = cz.openchessdb.db.chess.Board.fromFen("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 3 4");
+        cz.openchessdb.db.chess.Board openNf3 = cz.openchessdb.db.chess.Board.fromFen("rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 4 4");
+        var atOpen = cz.openchessdb.analysis.ReferenceMoves.of(tab.db, open, 1000, () -> false);
+        assertEquals(1, atOpen.reached().length);
+        var hinted = cz.openchessdb.analysis.ReferenceMoves.of(tab.db, openNf3, 1000, () -> false,
+                cz.openchessdb.analysis.ReferenceMoves.hint(open, atOpen.reached(), openNf3));
+        assertEquals(List.of("Nc6"), hinted.moves().stream().map(cz.openchessdb.analysis.ReferenceMoves.MoveStat::san).toList());
+
+        GamePane pane = view.game();
+        assertEquals("Main database", pane.gameTabs.getTitleAt(pane.gameTabs.indexOfComponent(pane.reference)), "the tab is there without a database too");
+        assertTrue(pane.reference.chooser().isShowing() || !pane.reference.titleText().startsWith("Games"), "and offers to choose one");
+        try {
+            view.setReference(tab, true);
+            assertSame(tab, view.reference());
+            assertFalse(view.mayBeDeleted(tab), "the main database is not deleted from the disk");
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class, () -> view.deleteDatabase(tab));
+            assertTrue(java.nio.file.Files.isDirectory(tab.path()) && view.activeTab() == tab, "it is still there, and open");
+            assertSame(tab, view.importTarget(null, true), "an import goes into the main database when asked for");
+            assertNull(view.importTarget(null, false), "and into the one showing otherwise");
+            int at = pane.gameTabs.indexOfComponent(pane.reference);
+            assertEquals(pane.gameTabs.indexOfComponent(pane.openingTree) + 1, at, "beside the opening tree");
+            assertTrue(pane.gameTabs.getTitleAt(at).startsWith("Main: "), pane.gameTabs.getTitleAt(at));
+            assertNotNull(view.databaseTabs().getForegroundAt(view.databaseTabs().indexOfComponent(tab.games)));
+            // after 1. c4: what Black answered
+            view.startGame(cz.openchessdb.model.GameTree.newGame());
+            pane = view.game();
+            assertTrue(pane.gameTabs.indexOfComponent(pane.reference) >= 0, "a new game has the tab too");
+            pane.playTreeMove("c4");
+            pane.gameTabs.setSelectedComponent(pane.reference);
+            pane.reference.lookNow();
+            assertEquals(3, pane.reference.table().getRowCount());
+            assertEquals("Games with this position: 3", pane.reference.titleText());
+            String first = String.valueOf(pane.reference.table().getValueAt(0, 0));
+            // the arrow to the right plays the move picked out, the first one where the game has none; another can be picked
+            assertEquals(first, cz.openchessdb.Texts.san(pane.reference.pickedMove()));
+            pane.reference.table().setRowSelectionInterval(1, 1);
+            String second = pane.reference.pickedMove();
+            pane.goForwardOrPlay();
+            assertEquals(second, pane.current.san());
+            assertNull(pane.reference.pickedMove(), "the moves on show are those of the position that was left");
+            // what was found is kept while the application runs - until the database changes
+            assertTrue(ReferencePanel.kept() >= 1);
+            long changes = tab.db.changes();
+            assertEquals(1, view.pasteGames("[White \"H\"]\n[Black \"I\"]\n[Result \"1-0\"]\n\n1. c4 g6 1-0\n").imported());
+            assertTrue(tab.db.changes() != changes, "the database says that it has changed");
+            pane.goBack();
+            pane.reference.lookNow();
+            assertEquals("Games with this position: 4", pane.reference.titleText(), "asked anew, with the game that came");
+            assertEquals(1, ReferencePanel.kept(), "and what was kept of the database as it was is gone");
+        } finally {
+            view.setReference(null, true);
+        }
+        assertEquals("Main database", view.game().gameTabs.getTitleAt(view.game().gameTabs.indexOfComponent(view.game().reference)),
+                "the tab stays, to choose another");
+        assertEquals(0, view.game().reference.table().getRowCount());
+    }
+
+    @Test
+    void gamesAreMergedIntoOneWithTheMoveOfMostGamesAsTheMainLine() throws Exception {
+        assertEquals(4, view.pasteGames(
+                "[Event \"Open\"]\n[Date \"2019.05.01\"]\n[White \"A\"]\n[Black \"B\"]\n[Result \"1-0\"]\n\n1. e4 c5 2. Nf3 d6 {solid} 1-0\n\n"
+                + "[White \"C\"]\n[Black \"D\"]\n[Result \"0-1\"]\n\n1. e4 e5 2. Nf3 Nc6 (2... d6 {Philidor}) 3. Bb5 0-1\n\n"
+                + "[White \"E\"]\n[Black \"F\"]\n[Result \"*\"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 $1 *\n\n"
+                + "[White \"G\"]\n[Black \"H\"]\n[Result \"*\"]\n[FEN \"8/P7/8/8/8/8/k7/7K w - - 0 60\"]\n[SetUp \"1\"]\n\n60. a8=Q+ *\n").imported());
+        DatabaseTab tab = view.activeTab();
+        int count = tab.db.gameCount();
+        cz.openchessdb.model.GameTree.Merged merged = MainView.merged(tab, new int[] {count - 4, count - 3, count - 2, count - 1});
+        assertEquals(1, merged.leftOut(), "the game from another position");
+        cz.openchessdb.model.GameTree tree = merged.tree();
+        MoveNode e4 = tree.root().next();
+        assertEquals("e4", e4.san());
+        assertEquals(List.of("e5", "c5"), e4.children().stream().map(MoveNode::san).toList(), "two games of three played 1... e5: the main line");
+        MoveNode nc6 = e4.next().next().next();
+        assertEquals("Nc6", nc6.san());
+        assertEquals(List.of("Bb5", "Bc4"), nc6.children().stream().map(MoveNode::san).toList(), "one game each: as they came");
+        assertEquals(List.of("Nc6", "d6"), nc6.parent().children().stream().map(MoveNode::san).toList(), "a variation of a game comes after");
+        String pgn = tree.toPgn();
+        assertTrue(pgn.contains("{solid A \u2013 B, Open 2019, 1-0}") && pgn.contains("{C \u2013 D, 0-1}") && pgn.contains("{E \u2013 F}")
+                && pgn.contains("{Philidor}") && pgn.contains("Bc4!"), pgn);
+        assertTrue(pgn.contains("[Event \"Merged games (4)\"]"), pgn);
+        assertEquals(count, tab.db.gameCount(), "the games themselves are as they were");
+        assertTrue(java.util.Arrays.stream(view.games().menu().getComponents()).anyMatch(c -> c instanceof javax.swing.JMenuItem item
+                && "Merge games".equals(item.getText())));
+    }
+
+    @Test
     void theGameInTheEditorIsCleanedFromTheMenuOfTheNotation() throws Exception {
         view.pasteGames("[White \"A\"]\n[Black \"B\"]\n[Result \"*\"]\n\n1. e4 {[%clk 0:03:00] fine} e5 (1... c5) 2. Nf3 *\n");
         view.openGame(view.activeTab().db.gameCount() - 1);
@@ -2599,11 +2939,15 @@ class MainViewTest {
         for (int i = 0; i < 3; i++) {
             pane.current.board().legalMoves(legal);
             pane.enginePlayed(legal[0]);
+            pane.engineEvaluated("+0.35", 20);
+            assertEquals("+0.35/20", pane.current.commentText(), "what the engine thought of its move, when asked for");
+            pane.engineEvaluated("+0.40", 21);
+            assertEquals("+0.35/20 +0.40/21", pane.current.commentText(), "what was written to the move before stays");
         }
         assertSame(from, pane.current.parent().parent().parent(), "three moves on from where it began");
         pane.enginesDone(from, cz.openchessdb.analysis.EngineGame.End.STOPPED, "Alpha", "Beta", "1 s per move");
         assertTrue(pane.dirty);
-        assertEquals("Alpha \u2013 Beta, 1 s per move: stopped.", pane.current.commentText());
+        assertEquals("+0.35/20 +0.40/21 Alpha \u2013 Beta, 1 s per move: stopped.", pane.current.commentText());
         pane.undo();
         assertNull(pane.tree.root().next(), "one step takes all of it back");
 
@@ -2698,7 +3042,7 @@ class MainViewTest {
         } finally {
             prefs.putBoolean("autoplay.next", goesOn);
         }
-        assertEquals(GamePane.SPEEDS.length + 2, pane.autoplayMenu().getComponentCount());
+        assertEquals(GamePane.SPEEDS.length + 3, pane.autoplayMenu().getComponentCount());
     }
 
     @Test
@@ -2873,9 +3217,9 @@ class MainViewTest {
 
         // the list's right-click menu offers the export, after copy and paste
         javax.swing.JPopupMenu menu = view.games().menu();
-        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 8)).getText());
-        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 7)).getText());
-        assertEquals("Player profile…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 6)).getText());
+        assertEquals("Export to PGN\u2026", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 9)).getText());
+        assertEquals("Print…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 8)).getText());
+        assertEquals("Player profile…", ((javax.swing.JMenuItem) menu.getComponent(menu.getComponentCount() - 7)).getText());
 
         // the file choosers of import and export show PGN files, in any case of the extension
         assertTrue(MainView.PGN_FILES.accept(all.toFile()));
