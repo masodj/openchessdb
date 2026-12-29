@@ -2,7 +2,7 @@
 #
 # Builds OpenChessDB as one runnable jar with its libraries inside, for any system that has Java 25:
 #
-#   java -jar OpenChessDB-1.9.7.jar [database.tby]
+#   java -jar OpenChessDB-2.0.0.jar [database.tby]
 #
 #   dist/jar.sh
 #
@@ -23,7 +23,8 @@ command -v "${JAVA_BIN}jar" >/dev/null || { echo "jar not found: install a JDK 2
 
 if [ -z "${SKIP_BUILD:-}" ]; then
     # shellcheck disable=SC2086
-    mvn -q ${MVN_ARGS:-} package
+    # the service of the lessons (openchessdb-cloud) is no part of the application: it is not built here
+    mvn -q -DskipCloud ${MVN_ARGS:-} package
 fi
 
 POM_VERSION=$(sed -n 's:.*<version>\(.*\)</version>.*:\1:p' "$ROOT/pom.xml" | head -n 1)

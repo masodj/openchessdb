@@ -41,7 +41,7 @@ function Invoke-Sign([string]$file) {
 }
 
 if (-not $SkipBuild) {
-    $mvn = @("-q") + ($MvnArgs -split " " | Where-Object { $_ }) + @("package")
+    $mvn = @("-q", "-DskipCloud") + ($MvnArgs -split " " | Where-Object { $_ }) + @("package")
     Invoke-Checked "mvn" $mvn
 }
 

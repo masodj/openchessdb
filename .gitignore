@@ -4,6 +4,7 @@ dist/out/
 dist/work/
 dist/work-jar/
 tools/site/
+dist/deploy-cloud.sh
 
 # IDE
 .idea/

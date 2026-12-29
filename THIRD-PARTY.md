@@ -8,8 +8,9 @@ application's jars in the packaged application. The licenses of the Java runtime
 
 ## Chess pieces
 
-The drawings of the chess pieces (`tools/pieces/cburnett/*.svg`, and
-`openchessdb-ui/src/main/resources/cz/openchessdb/ui/pieces.txt` made from them) are by
+The drawings of the chess pieces (`tools/pieces/cburnett/*.svg`,
+`openchessdb-ui/src/main/resources/cz/openchessdb/ui/pieces.txt` made from them, and their copies
+for the page of a lesson in `openchessdb-cloud/src/main/resources/static/`) are by
 Colin M.L. Burnett, published on [Wikimedia Commons](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces)
 under several licenses of the user's choice. OpenChessDB uses them under the BSD 3-Clause License:
 
@@ -191,3 +192,27 @@ its publisher and stays under the publisher's terms: games from Lichess, Chess.c
 Chess, www.chess.cz, chess-results.com or an address the user gives, the answers of the opening explorer and the
 endgame tablebase of Lichess, and [Stockfish](https://stockfishchess.org/), which is under the
 GPL 3 and is fetched from its own releases.
+
+## chess.js
+
+The page of a lesson for browsers (`openchessdb-cloud/src/main/resources/static/`) knows the rules
+of chess from [chess.js](https://github.com/jhlywa/chess.js) 1.4.0 by Jeff Hlywa, which the service
+hands out unchanged as `chess.js`; it is used under the BSD 2-Clause License, whose text is beside
+it in `chess.js.LICENSE.txt`.
+
+## LiveKit
+
+Where the service of the lessons has video of its own, the page of a lesson talks to a
+[LiveKit](https://livekit.io) server with [livekit-client](https://github.com/livekit/client-sdk-js)
+2.26.3, which the service hands out unchanged as `livekit-client.umd.js`; it is used under the
+Apache License 2.0, whose text is beside it in `livekit-client.LICENSE.txt`. The LiveKit server
+itself (Apache License 2.0) is not part of OpenChessDB: `dist/deploy-cloud.sh` downloads it from
+its releases to the server it is to run on.
+
+## Spring Boot
+
+The service of the lessons (`openchessdb-cloud`) is a [Spring Boot](https://spring.io/projects/spring-boot)
+application; its jar holds Spring Boot, the Spring Framework, Apache Tomcat, Micrometer, Jackson,
+Hibernate Validator, Logback and SLF4J, each under its own license - the Apache License 2.0 for
+most, the Eclipse Public License 1.0 or LGPL 2.1 for Logback and MIT for SLF4J. None of them is
+part of the desktop application.

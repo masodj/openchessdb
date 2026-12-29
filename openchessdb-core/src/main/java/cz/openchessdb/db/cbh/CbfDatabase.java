@@ -65,6 +65,10 @@ final class CbfDatabase implements CbhDatabase.Format {
      */
     private static final int DOUBLE = 1, PASSING = 2, SHORT = 3, LONG = 4, NOTHING = 5;
     /**
+     * Whether the last game was read the way the earlier ChessBase counted moves.
+     */
+    private volatile boolean earlier;
+    /**
      * The symbols of a move and of a position as numbers of PGN; 0 where PGN has none.
      */
     private static final int[] OF_MOVE = {0, 1, 2, 5, 6, 3, 4};
@@ -225,8 +229,23 @@ final class CbfDatabase implements CbhDatabase.Format {
             moves[i] ^= (byte) key;
         }
         boolean setUp = (h[10] & 1) != 0;
-        cut = null;
-        CbhMoves.Tree tree = new Reader(setUp ? record : null, part[4], h, moves, record, part[3], part[4]).read();
+        // ChessBase counted the moves in two ways, an earlier and a later one; a database is written in one of them,
+        // so the way that read the last game is tried first, and the other where a game cannot be read with it
+        CbhMoves.Tree tree;
+        boolean way = earlier;
+        try {
+            cut = null;
+            tree = new Reader(setUp ? record : null, part[4], h, moves, record, part[3], part[4], way).read();
+        } catch (CbhException first) {
+            try {
+                cut = null;
+                tree = new Reader(setUp ? record : null, part[4], h, moves, record, part[3], part[4], !way).read();
+                earlier = !way;
+            } catch (CbhException second) {
+                cut = null;
+                throw first;
+            }
+        }
 
         String[] who = players(text(names, 0, players, false));
         String event = text(names, players, players + source, false);
@@ -320,8 +339,14 @@ final class CbfDatabase implements CbhDatabase.Format {
         private Board real;
         private final int[] legal = new int[Board.MAX_MOVES];
         private int played;
+        /**
+         * The earlier ChessBase kept the file of every pawn that went two squares; the later one only where a
+         * pawn of the other side stands beside it and may take it.
+         */
+        private final boolean always;
 
-        Reader(byte[] start, int startAt, int[] h, byte[] moves, byte[] comments, int commentsAt, int commentsEnd) throws CbhException {
+        Reader(byte[] start, int startAt, int[] h, byte[] moves, byte[] comments, int commentsAt, int commentsEnd, boolean always) throws CbhException {
+            this.always = always;
             this.moves = moves;
             this.comments = comments;
             this.commentAt = commentsAt;
@@ -500,7 +525,12 @@ final class CbfDatabase implements CbhDatabase.Format {
                 board[rookFrom] = 0;
             }
             // castling leaves the file of the pawn as it was: ChessBase did, and counted moves by it
-            passing = what == DOUBLE ? from >> 3 : what == SHORT || what == LONG ? passing : -1;
+            if (what == DOUBLE) {
+                int file = to >> 3, rank = to & 7, other = white ? -P : P;
+                passing = always || file > 0 && board[(file - 1) * 8 + rank] == other || file < 7 && board[(file + 1) * 8 + rank] == other ? file : -1;
+            } else if (what != SHORT && what != LONG) {
+                passing = -1;
+            }
             white = !white;
             return node;
         }
@@ -547,8 +577,8 @@ final class CbfDatabase implements CbhDatabase.Format {
                                 return new int[]{square, square + 8 + forward, 0, PASSING};
                             }
                         }
-                        // counted by ChessBase for the pawn of the a-file, though it is no move: whenever it cannot take the pawn of the b-file in passing
-                        if (file == 0 && passing != 1 && --left == 0) {
+                        // counted by ChessBase for the pawn of the a-file, though it is no move: whenever no pawn is kept as one to take in passing
+                        if (file == 0 && passing < 0 && --left == 0) {
                             return new int[]{square, square, 0, NOTHING};
                         }
                     }

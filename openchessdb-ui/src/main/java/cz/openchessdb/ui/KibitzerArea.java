@@ -72,7 +72,31 @@ public final class KibitzerArea extends JPanel {
 
     /** The height that shows every kibitzer comfortably. */
     public int wantedHeight() {
-        return kibitzers.isEmpty() ? EMPTY_HEIGHT : kibitzers.size() * KIBITZER_HEIGHT;
+        return kibitzers.isEmpty() ? EMPTY_HEIGHT : kibitzers.size() * (userHeight() > 0 ? userHeight() : KIBITZER_HEIGHT);
+    }
+
+    private static final String HEIGHT = "split.kibitzer";
+    private static final int LEAST_HEIGHT = 40;
+
+    /** The height the user gave to a kibitzer by moving the divider above them; 0 if they did not. */
+    static int userHeight() {
+        int kept = java.util.prefs.Preferences.userRoot().node("cz/openchessdb").getInt(HEIGHT, 0);
+        return kept <= 0 ? 0 : Math.max(LEAST_HEIGHT, kept);
+    }
+
+    /** The user moved the divider above the kibitzers, which have this height now: each is as high from now on, in every game. */
+    void userGave(int height) {
+        if (!kibitzers.isEmpty() && height > 0) {
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").putInt(HEIGHT, Math.max(LEAST_HEIGHT, height / kibitzers.size()));
+        }
+    }
+
+    /**
+     * How much of the height they share with the notation the kibitzers get: what they want, up to
+     * half of it - or, once the user chose a height, all but a strip of the notation.
+     */
+    int roomIn(int height) {
+        return Math.min(wantedHeight(), userHeight() > 0 && !kibitzers.isEmpty() ? Math.max(height / 2, height - 3 * LEAST_HEIGHT) : height / 2);
     }
 
     /** Writes the lines of all kibitzers again, after the way moves are written changed. */

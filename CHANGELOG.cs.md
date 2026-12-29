@@ -1,6 +1,53 @@
-uz # Přehled změn
+# Přehled změn
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
+
+## 2.0.0 – 2026-12-29
+
+- Předěly mezi partií a seznamem partií a mezi šachovnicí a notací zůstávají tam, kam je dáte:
+  při příštím spuštění programu i v každé nové partii – šachovnice už neskočí zpět na výchozí
+  velikost. Pamatuje se i předěl nad kibicem, jako výška jednoho kibice.
+
+- *Kopírovat → Kopírovat pozici jako FEN* a *Kopírovat šachovnici jako obrázek* dají pozici
+  na šachovnici do schránky, pro vložení do mailu nebo chatu; obrázek je šachovnice tak, jak
+  je vidět, se šipkami a z té strany, ze které se na ni díváte.
+
+- Lekce na sdílené šachovnici: *Lekce → Zahájit lekci* udělá z partie vpředu partii lekce a dá
+  kód a odkaz pro ostatní. Co trenér v partii dělá – tahy, varianty, komentáře, šipky, pohyb
+  v notaci – vidí každý, kdo se připojil: v OpenChessDB kódem (*Lekce → Připojit se k lekci*),
+  kde se partie otevře ve vlastní záložce, nebo v prohlížeči odkazem, bez instalace. Kdo
+  sleduje v OpenChessDB, může si partii projít sám a zkoušet tahy; tlačítko ho vrátí
+  k trenérovi. Kdo sleduje, může se přihlásit; trenér dá slovo kliknutím na jméno a tahy toho, kdo
+  ho má – v OpenChessDB nebo v prohlížeči, tažením figury či dvěma kliky – se hrají na trenérově šachovnici pro
+  všechny, dokud mu trenér slovo nevezme. Tlačítkem *Najdi tah* se trenér zeptá všech najednou:
+  každý odpoví tahem na své šachovnici a jen trenér vidí, kdo co zahrál. Trenér také může lekci
+  zamknout, aby se nikdo další nepřipojil, a někoho z ní vyřadit. Záložka vedle notace má účastníky lekce a jejich chat a tlačítko, které otevře
+  video lekce v prohlížeči: místnost Jitsi Meet, nebo – má-li služba lekcí LiveKit server –
+  vlastní video, které mají účastníci v prohlížeči přímo vedle šachovnice. Lekce běží přes vlastní malou službu (nový
+  modul `openchessdb-cloud`, aplikace ve Spring Bootu); co se jí posílá, je popsáno v README.
+  Trenér může mít v záložkách připraveno více partií a pokračovat jinou (*Ukázat tuto partii
+  v lekci*, v nabídce lekcí i na záložce); štítek dole v okně a značka na záložce partie říkají,
+  že lekce běží. Zvednutá ruka
+  a zprávy v chatu, které přišly, když se trenér dívá jinam, jsou vidět na záložce Lekce
+  a ve štítku. Žák, kterému vypadne spojení, se vrátí sám, i do lekce mezitím
+  zamčené; rychlé procházení partie už trenérovi lekci neukončí a příliš velká partie se
+  ohlásí, místo aby lekce uvázla.
+  Stránka lekce v prohlížeči ukazuje celou partii s variantami a komentáři; žák si ji může
+  proklikat, zkoušet na šachovnici vlastní tahy a tlačítkem *Zpět k lekci* se vrátit k tomu,
+  co ukazuje trenér. Nad notací je hlavička partie (kdo hraje, kde a kdy)
+  a *Stáhnout PGN* uloží partii tak, jak ji má trenér, s variantami a komentáři. V multiboardu jde lekce s trenérem ze šachovnice na
+  šachovnici: žáci vidí tu, na kterou trenér klikne.
+
+- Multiboard: tlačítko Hodnocení přidá ke každé šachovnici sloupec, který ukazuje, kdo stojí
+  lépe. Jeden váš motor obchází šachovnice a na každé zůstane krátkou chvíli (půl sekundy až
+  pět, podle volby pod ▾, kde se vybírá i motor); šachovnice, kde přišel tah, má přednost,
+  a dokud se nic nehýbe, hodnocení se prohlubují. Skóre a hloubka jsou v nápovědě sloupce.
+  Funguje pro živě sledované vysílání i pro jakékoli partie vedle sebe.
+
+- Import nejstaršího formátu ChessBase (`.cbf`): načtou se i partie, které byly dál odmítány.
+  ChessBase počítal tahy kolem pěšce, který právě postoupil o dvě pole, dvěma způsoby, starším
+  a novějším, a program teď zná oba: všech 12 839 partií jednoho čísla The Week in Chess vyjde
+  tah za tahem stejně jako v jeho PGN.
 
 ## 1.9.7 – 2026-12-28
 

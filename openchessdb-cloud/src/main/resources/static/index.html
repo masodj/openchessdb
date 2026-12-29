@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>OpenChessDB – lesson</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="lesson.css">
+</head>
+<body>
+<header>
+  <img src="icon.png" alt="" width="36" height="36">
+  <span class="brand">OpenChessDB</span>
+  <span id="head" role="status"></span>
+  <a id="video" class="button" target="_blank" rel="noopener noreferrer" hidden></a>
+</header>
+<main>
+  <section id="enter" class="card">
+    <img src="icon.png" alt="" width="84" height="84">
+    <h1 id="enter-title"></h1>
+    <p id="enter-about"></p>
+    <form id="enter-form">
+      <label><span id="label-code"></span><input id="code" maxlength="12" autocomplete="off" spellcheck="false"></label>
+      <label><span id="label-name"></span><input id="name" maxlength="40" autocomplete="nickname"></label>
+      <button id="enter-go" class="button" type="submit"></button>
+    </form>
+    <p id="enter-note" role="status"></p>
+  </section>
+  <section id="lesson" hidden>
+    <div id="left">
+      <div class="player"><span class="dot" id="top-dot"></span><span id="top-name"></span></div>
+      <div id="board-box">
+        <div id="board" role="img"></div>
+        <svg id="arrows" viewBox="0 0 8 8" aria-hidden="true"></svg>
+        <div id="promote" hidden></div>
+      </div>
+      <div class="player"><span class="dot" id="bottom-dot"></span><span id="bottom-name"></span></div>
+    </div>
+    <div id="right">
+      <div class="card" id="game">
+        <div id="game-head" hidden>
+          <div id="game-names">
+            <p id="game-title"></p>
+            <p id="game-info"></p>
+          </div>
+          <button id="download" class="button quiet" type="button"></button>
+        </div>
+        <p id="moves"></p>
+        <p id="own" hidden></p>
+        <p id="away" hidden><span id="away-note"></span> <button id="back" class="button" type="button"></button></p>
+        <p id="comment"></p>
+        <p id="answer" role="status"></p>
+      </div>
+      <div class="card" id="video-card" hidden><div id="video-box"></div></div>
+      <div class="card" id="room">
+        <div id="room-top"><ul id="people"></ul><button id="hand" class="button quiet" type="button" aria-pressed="false"></button></div>
+        <div id="talk" aria-live="polite"></div>
+        <form id="say-form"><input id="say" maxlength="2000" autocomplete="off"><button id="say-go" class="button" type="submit"></button></form>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="video.js"></script>
+<script src="lesson.js"></script>
+</body>
+</html>

@@ -81,6 +81,8 @@ public final class MainView extends JPanel {
     private final CardLayout listCards = new CardLayout();
     private final JPanel listArea = new JPanel(listCards);
     private final JLabel status = new JLabel(t("status.noDatabase"));
+    /** Says that a lesson is on, in the bar at the bottom. */
+    private final JLabel lessonBadge = new JLabel();
     /** At the right of the status bar while a newer version is known of: a click opens the page to get it from. */
     private final JLabel updateLink = new JLabel();
     /** The newer version found, if any; it outlives the view, which is built anew when the language changes. */
@@ -91,7 +93,201 @@ public final class MainView extends JPanel {
     private Runnable languageListener = () -> {};
 
     /** What the games ask of this window. */
+    /** The lesson that is on, as its trainer or as one who follows; null if there is none. */
+    private LessonSession lesson;
+
+    LessonSession lesson() {
+        return lesson;
+    }
+
+    private static java.util.prefs.Preferences lessonPrefs() {
+        return java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+    }
+
+    /** Where the service of the lessons is: what the settings say, the one of OpenChessDB otherwise. */
+    static String lessonService() {
+        String service = lessonPrefs().get("lesson.server", "").strip();
+        return service.isEmpty() ? cz.openchessdb.source.Lesson.SERVICE : service;
+    }
+
+    /** Sets where the service of the lessons is; an empty address, or one that is none, means the one of OpenChessDB. */
+    static void setLessonService(String address) {
+        String service = address == null ? "" : address.strip();
+        if (!service.matches("(?i)https?://[^\\s?#]+") || service.equals(cz.openchessdb.source.Lesson.SERVICE)) {
+            lessonPrefs().remove("lesson.server");
+        } else {
+            lessonPrefs().put("lesson.server", service.endsWith("/") ? service : service + "/");
+        }
+    }
+
+    private final LessonSession.Outside lessonOutside = new LessonSession.Outside() {
+        @Override
+        public void openPage(String address, String what, String title) {
+            MainView.this.openPage(address, what, title);
+        }
+
+        @Override
+        public void status(String message) {
+            status.setText(message);
+        }
+
+        @Override
+        public void changed() {
+            showLesson();
+        }
+
+        @Override
+        public void lessonOver(LessonSession which, String message) {
+            if (lesson == which) {
+                lesson = null;
+            }
+            showLesson();
+            nameGame(which.pane);
+            status.setText(message);
+            if (!java.awt.GraphicsEnvironment.isHeadless()) {
+                JOptionPane.showMessageDialog(window(), message, t("action.lesson"), JOptionPane.INFORMATION_MESSAGE);
+            }
+        }
+    };
+
+    /** What the button of the lessons offers: to begin one or join one, or - in one - its link, its video and its end. */
+    private JPopupMenu lessonMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        if (lesson == null) {
+            menu.add(item(t("lesson.start"), this::askAndStartLesson));
+            menu.add(item(t("lesson.join"), this::askAndJoinLesson));
+        } else {
+            if (canShowInLesson(game())) {
+                menu.add(item(t("lesson.here"), () -> showInLesson(game())));
+            }
+            menu.add(item(t("lesson.copy"), lesson::copyLink));
+            menu.add(item(t("lesson.video"), lesson::openVideo));
+            menu.addSeparator();
+            menu.add(item(lesson.trainer ? t("lesson.end") : t("lesson.leave"), this::endLesson));
+        }
+        return menu;
+    }
+
+    private void askAndStartLesson() {
+        javax.swing.JTextField name = new javax.swing.JTextField(lessonPrefs().get("lesson.name", ""), 20);
+        javax.swing.JTextField service = new javax.swing.JTextField(lessonService(), 28);
+        if (JOptionPane.showConfirmDialog(window(), new Object[] {t("lesson.start.about"), t("lesson.name"), name, t("lesson.service"), service},
+                t("lesson.start"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
+            lessonPrefs().put("lesson.name", name.getText().strip());
+            setLessonService(service.getText());
+            startLesson(name.getText());
+        }
+    }
+
+    private void askAndJoinLesson() {
+        javax.swing.JTextField code = new javax.swing.JTextField(10), name = new javax.swing.JTextField(lessonPrefs().get("lesson.name", ""), 20);
+        javax.swing.JTextField service = new javax.swing.JTextField(lessonService(), 28);
+        if (JOptionPane.showConfirmDialog(window(), new Object[] {t("lesson.code"), code, t("lesson.name"), name, t("lesson.service"), service},
+                t("lesson.join"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION && !code.getText().isBlank()) {
+            lessonPrefs().put("lesson.name", name.getText().strip());
+            // a link may have been pasted in place of the code: the code is what follows its question mark,
+            // and the service is what stands before it
+            String text = code.getText().strip();
+            if (text.matches("(?i)https?://.+\\?.+")) {
+                service.setText(text.substring(0, text.lastIndexOf('?')));
+            }
+            setLessonService(service.getText());
+            joinLesson(text.substring(text.lastIndexOf('?') + 1), name.getText());
+        }
+    }
+
+    /** Begins a lesson about the game in front, as its trainer. */
+    LessonSession startLesson(String name) {
+        if (lesson == null) {
+            lesson = LessonSession.lead(lessonOutside, game(), lessonService(), name);
+        }
+        return lesson;
+    }
+
+    /** Joins the lesson with the code: its game comes into a tab of its own. */
+    LessonSession joinLesson(String code, String name) {
+        if (lesson == null) {
+            lesson = LessonSession.join(lessonOutside, newGameTab(), lessonService(), code, name);
+        }
+        return lesson;
+    }
+
+    /**
+     * Shows that a lesson is on, wherever one is in the program: a badge in the bar at the bottom,
+     * which leads to the game of the lesson, and a mark on the tab of that game.
+     */
+    private void showLesson() {
+        boolean live = lesson != null && lesson.live();
+        lessonBadge.setVisible(live);
+        for (MultiBoard several : multiboards()) {
+            several.lessonAt(live && lesson.pane.multiboard == several ? lesson.pane : null);
+        }
+        if (live) {
+            // what waits for the one of the lesson: hands that are up, for the trainer, and what was said unseen
+            int hands = lesson.trainer ? lesson.hands() : 0, unread = lesson.unread();
+            lessonBadge.setText((lesson.trainer ? t("lesson.badge.trainer", lesson.code(), lesson.count())
+                    : t("lesson.badge", lesson.code(), lesson.count()))
+                    + (hands > 0 ? " \u00b7 " + t("lesson.badge.hands", hands) : "")
+                    + (unread > 0 ? " \u00b7 " + t("lesson.badge.unread", unread) : ""));
+            lessonBadge.setBackground(new java.awt.Color(hands > 0 || unread > 0 ? 0xB3261E : 0xC8571B));
+            nameGame(lesson.pane);
+        }
+    }
+
+    /** What the badge of the lesson says; empty when no lesson is on. */
+    String lessonBadge() {
+        return lessonBadge.isVisible() ? lessonBadge.getText() : "";
+    }
+
+    /** Whether the trainer of the lesson that is on could go on with the game: it is another than the lesson's. */
+    private boolean canShowInLesson(GamePane pane) {
+        return lesson != null && lesson.trainer && lesson.live() && pane != null && pane != lesson.pane;
+    }
+
+    /** The trainer goes on with another game, made ready in a tab of its own: the lesson is about it from now on. */
+    void showInLesson(GamePane pane) {
+        if (canShowInLesson(pane)) {
+            GamePane before = lesson.pane;
+            lesson.moveTo(pane);
+            nameGame(before);
+            showLesson();
+            status.setText(t("lesson.here.done", pane.title()));
+        }
+    }
+
+    /** A game went from one pane into another - into a multiboard, or out of one: a lesson about it stays with it. */
+    private void lessonGoesWith(GamePane from, GamePane to) {
+        if (lesson != null && lesson.pane == from) {
+            lesson.rehome(to);
+            SwingUtilities.invokeLater(this::showLesson); // when the game has its new place
+        }
+    }
+
+    /** Ends the lesson, for everybody if this is its trainer; one who follows leaves it. */
+    void endLesson() {
+        if (lesson != null) {
+            LessonSession ending = lesson;
+            lesson = null;
+            ending.end();
+            showLesson();
+            nameGame(ending.pane);
+            status.setText(ending.trainer ? t("lesson.ended") : t("lesson.left"));
+        }
+    }
+
+    /** Keeps the divider between the games and the list where the user put it. */
+    SplitMemory listSplit;
+
     private final GamePane.Host host = new GamePane.Host() {
+        @Override
+        public void boardSplitMoved(GamePane moved) {
+            for (GamePane other : games) {
+                if (other != moved && other.boardSplit != null) {
+                    other.boardSplit.place();
+                }
+            }
+        }
+
         @Override
         public Window windowOf(GamePane pane) {
             return pane.window != null ? pane.window : window();
@@ -185,6 +381,9 @@ public final class MainView extends JPanel {
 
         @Override
         public void positionShown(GamePane pane) {
+            if (lesson != null) {
+                lesson.changed(pane);
+            }
             if (pane.multiboard != null) {
                 pane.multiboard.refresh(pane); // a board of a broadcast that is not at the last move has a way back there
             }
@@ -200,6 +399,9 @@ public final class MainView extends JPanel {
 
         @Override
         public void gameChanged(GamePane pane) {
+            if (lesson != null) {
+                lesson.changed(pane);
+            }
             pane.updateSaveState();
             nameGame(pane);
             if (!pane.dirty && following.stream().anyMatch(live -> live.behind.contains(pane))) {
@@ -413,6 +615,9 @@ public final class MainView extends JPanel {
             if (back != null) {
                 menu.add(item(t("broadcast.back"), back)); // a game of a broadcast in a tab of its own, not at its last move
             }
+            if (canShowInLesson(pane)) {
+                menu.add(item(t("lesson.here"), () -> showInLesson(pane)));
+            }
             menu.add(item(t("game.tab.window"), () -> detachGame(pane, null)));
             // the game goes out of its tab to the boards of a multiboard that is open - but no game
             // to the boards of a broadcast, and a game of a broadcast, which has its board there, to none
@@ -444,6 +649,11 @@ public final class MainView extends JPanel {
             }
         }
         if (tab instanceof MultiBoard several) {
+            // the lesson goes on with the multiboard: with the game of it that has the focus
+            GamePane front = several.focused() != null ? several.focused() : several.members().isEmpty() ? null : several.members().get(0);
+            if (canShowInLesson(front) && lesson.pane.multiboard != several) {
+                menu.add(item(t("lesson.here"), () -> showInLesson(front)));
+            }
             menu.add(item(t("multiboard.rename"), () -> askMultiboardName(several)));
             Live live = roundOf(several);
             if (live != null && active() != null) {
@@ -495,7 +705,7 @@ public final class MainView extends JPanel {
         arrangingGames = true;
         try {
             boards.remove(tab);
-            boards.insertTab(tab instanceof MultiBoard several ? several.title() : ((GamePane) tab).title(), null, tab, null, to);
+            boards.insertTab(titleOf(tab), null, tab, null, to);
             boards.setIconAt(to, iconOf(tab));
             boards.setToolTipTextAt(to, tab instanceof MultiBoard several && several.live() ? t("broadcast.live.tip") : null);
             boards.setSelectedComponent(selected);
@@ -584,6 +794,7 @@ public final class MainView extends JPanel {
         } finally {
             member.loadingGame = false;
         }
+        lessonGoesWith(pane, member);
         pane.shutdown();
         games.set(games.indexOf(pane), member);
         several.add(member);
@@ -602,7 +813,7 @@ public final class MainView extends JPanel {
         several.rename(name);
         int index = boards.indexOfComponent(several);
         if (index >= 0) {
-            boards.setTitleAt(index, several.title());
+            boards.setTitleAt(index, titleOf(several));
         }
     }
 
@@ -661,6 +872,7 @@ public final class MainView extends JPanel {
         } finally {
             own.loadingGame = false;
         }
+        lessonGoesWith(pane, own);
         leaveMultiboard(pane, own);
         own.focusBoard();
         return own;
@@ -711,7 +923,7 @@ public final class MainView extends JPanel {
                 several.shutdown();
                 boards.remove(several);
             } else {
-                boards.setTitleAt(boards.indexOfComponent(several), several.title());
+                boards.setTitleAt(boards.indexOfComponent(several), titleOf(several));
             }
         } finally {
             arrangingGames = false;
@@ -750,10 +962,10 @@ public final class MainView extends JPanel {
         if (index < 0) {
             String shortcut = System.getProperty("os.name", "").toLowerCase().contains("mac") ? "\u2318" : "Ctrl+";
             several.putClientProperty("JTabbedPane.tabCloseToolTipText", t("multiboard.close", shortcut)); // all its games go
-            boards.insertTab(several.title(), null, several, null, at < 0 ? boards.getTabCount() : Math.min(at, boards.getTabCount()));
+            boards.insertTab(titleOf(several), null, several, null, at < 0 ? boards.getTabCount() : Math.min(at, boards.getTabCount()));
             index = boards.indexOfComponent(several);
         } else {
-            boards.setTitleAt(index, several.title());
+            boards.setTitleAt(index, titleOf(several));
         }
         boards.setIconAt(index, iconOf(several));
         boards.setToolTipTextAt(index, several.live() ? t("broadcast.live.tip") : null);
@@ -764,25 +976,35 @@ public final class MainView extends JPanel {
         games.add(pane);
         arrangingGames = true;
         try {
-            boards.addTab(pane.title(), pane);
+            boards.addTab(titleOf(pane), pane);
         } finally {
             arrangingGames = false;
         }
         return pane;
     }
 
+    /**
+     * What the tab of a game, or of several, or the window of a game says: its name, marked where
+     * the lesson that is on is about it - wherever the tab is moved to.
+     */
+    private String titleOf(Component tab) {
+        boolean inLesson = lesson != null && lesson.live()
+                && (tab == lesson.pane || tab instanceof MultiBoard && tab == lesson.pane.multiboard);
+        return (inLesson ? t("lesson.mark") + " " : "") + (tab instanceof MultiBoard several ? several.title() : ((GamePane) tab).title());
+    }
+
     /** Writes the name of the game on its tab or on its window. */
     private void nameGame(GamePane pane) {
         int index = boards.indexOfComponent(tabOf(pane));
         if (index >= 0) {
-            boards.setTitleAt(index, pane.multiboard != null ? pane.multiboard.title() : pane.title());
+            boards.setTitleAt(index, titleOf(tabOf(pane)));
             boards.setIconAt(index, iconOf(tabOf(pane)));
         }
         if (pane.multiboard != null) {
             pane.multiboard.refresh(pane);
         }
         if (pane.window != null) {
-            pane.window.setTitle(pane.title() + " \u2013 OpenChessDB");
+            pane.window.setTitle(titleOf(pane) + " \u2013 OpenChessDB");
         }
     }
 
@@ -798,6 +1020,11 @@ public final class MainView extends JPanel {
         }
         boolean other = chosen != pane;
         chosen = pane;
+        // a lesson about a game of a multiboard goes with the trainer from board to board of it;
+        // not while everybody is asked for a move, which is about the position of the question
+        if (other && canShowInLesson(pane) && pane.multiboard != null && pane.multiboard == lesson.pane.multiboard && !lesson.asking()) {
+            showInLesson(pane);
+        }
         if (pane.multiboard != null) {
             pane.multiboard.focus(pane); // of the games of a multiboard, the one that is chosen has the focus
         }
@@ -1429,6 +1656,9 @@ public final class MainView extends JPanel {
             closing = pane.multiboard.members(); // with a game of a broadcast that came while the user was asked
         }
         for (GamePane one : closing) {
+            if (lesson != null && lesson.pane == one) {
+                endLesson(); // a lesson is over with its game
+            }
             one.shutdown();
             if (one.detached) {
                 leaveWindow(one);
@@ -1570,7 +1800,7 @@ public final class MainView extends JPanel {
         }
         pane.detached = true;
         if (!java.awt.GraphicsEnvironment.isHeadless()) {
-            javax.swing.JFrame frame = new javax.swing.JFrame(pane.title() + " \u2013 OpenChessDB");
+            javax.swing.JFrame frame = new javax.swing.JFrame(titleOf(pane) + " \u2013 OpenChessDB");
             if (main != null) {
                 frame.setIconImages(main.getIconImages());
             }
@@ -1625,7 +1855,7 @@ public final class MainView extends JPanel {
         int at = Math.min(before.size(), boards.getTabCount());
         arrangingGames = true;
         try {
-            boards.insertTab(pane.title(), null, pane, null, at);
+            boards.insertTab(titleOf(pane), null, pane, null, at);
             boards.setIconAt(at, iconOf(pane));
         } finally {
             arrangingGames = false;
@@ -1985,11 +2215,34 @@ public final class MainView extends JPanel {
         JSplitPane split = new JSplitPane(JSplitPane.VERTICAL_SPLIT, boardArea, listArea);
         split.setResizeWeight(0.72);
         split.setBorder(null);
+        listSplit = SplitMemory.keep(split, "split.list", null); // as much of the list as the user made room for
         add(createRibbon(), BorderLayout.NORTH);
         add(split, BorderLayout.CENTER);
         status.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 8));
         JPanel statusBar = new JPanel(new BorderLayout());
         statusBar.add(status, BorderLayout.CENTER);
+        lessonBadge.setOpaque(true);
+        lessonBadge.setBackground(new java.awt.Color(0xC8571B));
+        lessonBadge.setForeground(java.awt.Color.WHITE);
+        lessonBadge.setFont(lessonBadge.getFont().deriveFont(java.awt.Font.BOLD));
+        lessonBadge.setBorder(BorderFactory.createEmptyBorder(3, 10, 3, 10));
+        lessonBadge.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        lessonBadge.setToolTipText(t("lesson.badge.tip"));
+        lessonBadge.setVisible(false);
+        lessonBadge.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mouseClicked(java.awt.event.MouseEvent e) {
+                if (lesson != null) {
+                    if (lesson.pane.window != null) {
+                        lesson.pane.window.toFront();
+                    } else if (boards.indexOfComponent(tabOf(lesson.pane)) >= 0) {
+                        boards.setSelectedComponent(tabOf(lesson.pane));
+                    }
+                    lesson.showTab();
+                }
+            }
+        });
+        statusBar.add(lessonBadge, BorderLayout.WEST);
         updateLink.setBorder(BorderFactory.createEmptyBorder(3, 8, 3, 10));
         updateLink.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
         updateLink.setToolTipText(t("update.available.tip"));
@@ -2250,7 +2503,13 @@ public final class MainView extends JPanel {
                 .button(t("action.save"), Ribbon.Glyph.SAVE, t("action.save.tip", key), on(pane, g -> saveGame(g)))
                 .button(t("action.gameData"), Ribbon.Glyph.GAME_DATA, t("action.gameData.tip", key), on(pane, GamePane::editGameData));
         game.group(t("group.clipboard"))
-                .button(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), on(pane, GamePane::copyBoardGame));
+                .menuButton(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), () -> {
+                    JPopupMenu menu = new JPopupMenu();
+                    menu.add(item(t("menu.copyGame"), pane::copyBoardGame));
+                    menu.add(item(t("menu.copyFen"), pane::copyFen));
+                    menu.add(item(t("menu.copyPicture"), pane::copyPicture));
+                    return menu;
+                });
         game.group(t("group.board"))
                 .button(t("action.flip"), Ribbon.Glyph.FLIP, t("action.flip.tip", key), on(pane, GamePane::flipBoard))
                 .button(t("action.play"), Ribbon.Glyph.PLAY, t("action.play.tip"), on(pane, GamePane::toggleAutoplay));
@@ -2274,6 +2533,7 @@ public final class MainView extends JPanel {
                 .button(t("action.export"), Ribbon.Glyph.EXPORT, t("action.export.tip"), this::exportPgn)
                 .button(t("action.sources"), Ribbon.Glyph.SOURCES, t("action.sources.tip"), this::manageSources)
                 .button(t("action.broadcast"), Ribbon.Glyph.BROADCAST, t("action.broadcast.tip"), this::openBroadcast)
+                .menuButton(t("action.lesson"), Ribbon.Glyph.LESSON, t("action.lesson.tip"), this::lessonMenu)
                 .button(t("action.print"), Ribbon.Glyph.PRINT, t("action.print.tip", key), () -> print(false));
         home.group(t("group.clipboard"))
                 .menuButton(t("action.copy"), Ribbon.Glyph.COPY, t("action.copy.tip", key), this::copyMenu)
@@ -3656,6 +3916,7 @@ public final class MainView extends JPanel {
                     });
                 });
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 result = null;
             } catch (Throwable e) { // whatever it is, the dialog has to close
                 result = cancelled[0] ? null : e;
@@ -4435,6 +4696,7 @@ public final class MainView extends JPanel {
     /** Stops what runs in the background (the engine); call when the application ends. */
     public void shutdown() {
         Books.shared().close();
+        endLesson();
         List.copyOf(following).forEach(this::stopFollowing);
         multiboards().forEach(MultiBoard::shutdown);
         for (GamePane pane : games) {
@@ -5110,6 +5372,8 @@ public final class MainView extends JPanel {
     private JPopupMenu copyMenu() {
         JPopupMenu menu = new JPopupMenu();
         menu.add(item(t("menu.copyGame"), this::copyBoardGame));
+        menu.add(item(t("menu.copyFen"), () -> game().copyFen()));
+        menu.add(item(t("menu.copyPicture"), () -> game().copyPicture()));
         DatabaseTab tab = active();
         int selected = tab == null ? 0 : tab.games.selectedLiveGames().length;
         JMenuItem listed = item(t("menu.copySelected", selected), this::copyGames);

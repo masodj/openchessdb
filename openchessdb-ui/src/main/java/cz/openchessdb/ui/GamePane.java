@@ -53,6 +53,10 @@ import javax.swing.SwingWorker;
 final class GamePane extends JPanel {
     /** What a game needs of the window around it and of the databases open there. */
     interface Host {
+        /** The user moved the divider between the board and the notation of the game: the other games take it over. */
+        default void boardSplitMoved(GamePane game) {
+        }
+
         /** The window that dialogs about the game belong to. */
         Window windowOf(GamePane game);
 
@@ -118,6 +122,8 @@ final class GamePane extends JPanel {
     final MultiBoard multiboard;
 
     private JSplitPane analysis;
+    /** Keeps the divider between the board and the notation where the user put it; null for a game of a multiboard. */
+    SplitMemory boardSplit;
     private final JLabel header = new JLabel(" ");
     private final JLabel details = new JLabel(" ");
     /** Says whether the game is saved: red while it has changes that are not in a database. */
@@ -301,12 +307,15 @@ final class GamePane extends JPanel {
         } else {
             analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, gameTabs, kibitzers);
             analysis.setResizeWeight(1.0); // extra height goes to the notation
+            SplitMemory.onUserMove(analysis, this::kibitzersResized);
             analysis.setBorder(null);
             gameArea.add(analysis, BorderLayout.CENTER);
             JSplitPane top = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, boardArea, gameArea);
             top.setResizeWeight(0.5);
             top.setBorder(null);
             add(top, BorderLayout.CENTER);
+            // the board is as big as the user made it, in every game
+            boardSplit = SplitMemory.keep(top, "split.board", () -> host.boardSplitMoved(this));
         }
         board.setListener(this::movePlayed);
         board.setMarkListener(marks -> {
@@ -374,6 +383,48 @@ final class GamePane extends JPanel {
     }
 
     /** Copies the game to the clipboard as PGN. */
+    /** Puts the position on the board on the clipboard as its FEN. */
+    void copyFen() {
+        try {
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(current.board().toFen()), null);
+            host.status(t("copy.done.fen"));
+        } catch (RuntimeException e) {
+            error(t("error.copy"), e);
+        }
+    }
+
+    /** Puts a picture of the board as it is shown on the clipboard. */
+    void copyPicture() {
+        try {
+            java.awt.image.BufferedImage picture = board.picture();
+            Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new PictureOnClipboard(picture), null);
+            host.status(t("copy.done.picture"));
+        } catch (RuntimeException e) {
+            error(t("error.copy"), e);
+        }
+    }
+
+    /** A picture as it goes on the clipboard. */
+    record PictureOnClipboard(java.awt.image.BufferedImage picture) implements java.awt.datatransfer.Transferable {
+        @Override
+        public java.awt.datatransfer.DataFlavor[] getTransferDataFlavors() {
+            return new java.awt.datatransfer.DataFlavor[] {java.awt.datatransfer.DataFlavor.imageFlavor};
+        }
+
+        @Override
+        public boolean isDataFlavorSupported(java.awt.datatransfer.DataFlavor flavor) {
+            return java.awt.datatransfer.DataFlavor.imageFlavor.equals(flavor);
+        }
+
+        @Override
+        public Object getTransferData(java.awt.datatransfer.DataFlavor flavor) throws java.awt.datatransfer.UnsupportedFlavorException {
+            if (!isDataFlavorSupported(flavor)) {
+                throw new java.awt.datatransfer.UnsupportedFlavorException(flavor);
+            }
+            return picture;
+        }
+    }
+
     void copyBoardGame() {
         try {
             Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(tree.toPgn()), null);
@@ -658,6 +709,9 @@ final class GamePane extends JPanel {
         bookTabs.values().forEach(book -> book.setPosition(current.board(), next));
         reference.setPosition(current.board(), next);
         offerTablebase(cz.openchessdb.source.Tablebase.covers(current.board().toFen()));
+        if (multiboard != null) {
+            multiboard.positionChanged();
+        }
         host.positionShown(GamePane.this);
     }
 
@@ -1527,6 +1581,9 @@ final class GamePane extends JPanel {
                                     + Texts.sanInLetters(current.san()), line.depth(), score(line, current.white())));
                         });
                     } catch (InterruptedException | java.lang.reflect.InvocationTargetException e) {
+                        if (e instanceof InterruptedException) {
+                            Thread.currentThread().interrupt();
+                        }
                         return false;
                     }
                     if (match.advantage() > 0) {
@@ -1544,6 +1601,7 @@ final class GamePane extends JPanel {
                             : cz.openchessdb.analysis.EngineGame.End.BLACK_WINNING;
                 }
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 result = cz.openchessdb.analysis.EngineGame.End.STOPPED;
             } catch (Throwable e) { // whatever it is, the dialog has to close
                 result = stopped[0] ? cz.openchessdb.analysis.EngineGame.End.STOPPED : e;
@@ -1666,15 +1724,20 @@ final class GamePane extends JPanel {
         }
     }
 
-    /** Gives the kibitzers the room they want, up to half of the height they share with the notation. */
+    /** The user moved the divider above the kibitzers: they are as high from now on, here and in the other games. */
+    void kibitzersResized() {
+        kibitzers.userGave(analysis.getHeight() - analysis.getDividerLocation() - analysis.getDividerSize());
+        kibitzers.setPreferredSize(new Dimension(560, kibitzers.wantedHeight()));
+    }
+
+    /** Gives the kibitzers the room they want - as high as the user made them, if they did - of the height they share with the notation. */
     void fitKibitzers() {
         if (analysis == null) {
             return; // the kibitzers of a multiboard have their room there
         }
         int height = analysis.getHeight();
         if (height > 0) {
-            int wanted = Math.min(kibitzers.wantedHeight(), height / 2);
-            analysis.setDividerLocation(height - wanted - analysis.getDividerSize());
+            analysis.setDividerLocation(height - kibitzers.roomIn(height) - analysis.getDividerSize());
         }
         kibitzers.setPreferredSize(new Dimension(560, kibitzers.wantedHeight()));
     }
@@ -1682,6 +1745,10 @@ final class GamePane extends JPanel {
     /** Turns the board around: Black's side at the bottom, or White's again. */
     void flipBoard() {
         board.setFlipped(!board.isFlipped());
+        if (multiboard != null) {
+            multiboard.positionChanged(); // the bar beside the board turns with it
+        }
+        host.positionShown(GamePane.this); // a lesson shows the board the way its trainer has it
     }
 
     void goToStart() {
@@ -1930,6 +1997,7 @@ final class GamePane extends JPanel {
                             state.setText(t("annotate.progress", done, of));
                         }));
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 result = null;
             } catch (Throwable e) { // whatever it is, the dialog has to close
                 result = cancelled[0] ? null : e; // an engine stopped while starting says so with an error

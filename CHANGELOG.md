@@ -2,6 +2,57 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 2.0.0 – 2026-12-29
+
+- The dividers between the game and the list of the games, and between the board and the
+  notation, stay where you put them: the next time the program runs, and in every new game -
+  the board no longer jumps back to its usual size. The divider above the kibitzers is kept
+  too, as the height of one kibitzer.
+
+- *Copy → Copy the position as FEN* and *Copy the board as a picture* put the position on the
+  board on the clipboard, to be pasted into a mail or a chat; the picture is the board as it is
+  shown, with its arrows and from the side it is seen from.
+
+- Lessons on a shared board: *Lesson → Begin a lesson* makes the game in front the game of a
+  lesson and gives a code and a link for the others. What the trainer does in the game - moves,
+  variations, comments, arrows, going through it - is seen by everybody who joined: in
+  OpenChessDB by the code (*Lesson → Join a lesson*), where the game comes into a tab of its own,
+  or in a browser by the link, with nothing to install. One who follows in OpenChessDB can go
+  through the game alone and try moves; a button leads back to the trainer.
+  One who follows can raise a hand; the trainer gives the word with a click on a name, and the
+  moves of the one who has it - made in OpenChessDB or in the browser, by dragging a piece or by two clicks - are played on
+  the trainer's board for everybody, until the trainer takes the word back. With *Ask for a move*
+  the trainer asks everybody at once: each answers with a move on their own board, and only the
+  trainer sees who answered what. The trainer can also lock the lesson, so that nobody else
+  joins, and send somebody away. A tab beside the
+  notation has the people of the lesson and their talk, and a button that opens the video of
+  the lesson in the browser: a room of Jitsi Meet, or - where the service of the lessons has a
+  LiveKit server - video of its own, which those in a browser have right beside the board. The lessons go through a small service of their own
+  (the new module `openchessdb-cloud`, a Spring Boot application); see the README for what is sent to it.
+  The trainer can have several games ready in tabs and go on with another one (*Show this game
+  in the lesson*, in the menu of the lessons and on the tab); a badge at the bottom of the window
+  and a mark on the tab of the game say that a lesson is on. A hand that
+  goes up and what is said while the trainer looks elsewhere show on the tab of the lesson and
+  in the badge. A student whose connection breaks comes back by themselves, also into a
+  lesson locked meanwhile; going through the game fast no longer ends the lesson for the
+  trainer, and a game too big for the service is said so instead of the lesson hanging.
+  In a browser the page of a lesson shows the whole game with its variations and comments; one
+  who follows can click through it, try moves of their own on the board, and come back to the
+  trainer's board with *Back to the lesson*. The page names the game above its moves - who plays, where and when - and
+  *Download PGN* saves it as the trainer has it, with its variations and comments. In a multiboard the lesson goes with the trainer from
+  board to board: the board that is clicked is the one the others see.
+
+- Multiboard: the button Evaluation puts a bar beside every board that shows who stands better.
+  One engine of yours goes from board to board, a short while on each (half a second to five,
+  as you choose under ▾, with the engine); a board where a move came goes first, and while
+  nothing moves the evaluations get deeper. The score and the depth are in the tip of the bar.
+  It works for a broadcast that is followed live and for any games side by side.
+
+- Import of the oldest ChessBase format (`.cbf`): the games that were still refused are read.
+  ChessBase counted the moves around a pawn that had just gone two squares in two ways, an
+  earlier and a later one, and both are known now: all 12,839 games of an issue of The Week in
+  Chess come out move for move as in its PGN.
+
 ## 1.9.7 – 2026-12-28
 
 - A chess font of your own is read into memory: its file is no longer kept open, so on Windows

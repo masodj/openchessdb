@@ -62,7 +62,7 @@ public final class ChessCz {
     /** @param seasons the years the seasons on offer started in, newest first */
     public record RegionPage(List<String> seasons, List<Competition> competitions) {}
 
-    private static final Pattern LINK = Pattern.compile("<a\\b[^>]*?href=\"([^\"]+)\"[^>]*>(.*?)</a>", Pattern.DOTALL);
+    private static final Pattern LINK = Pattern.compile("<a\\b[^>]*?href=\"([^\"]++)\"[^>]*+>(.*?)</a>", Pattern.DOTALL);
     private static final Pattern COMPETITION = Pattern.compile("/soutez/(\\d+)/?$");
     private static final Pattern REGION = Pattern.compile("/souteze/kraj-(\\d+)/rocnik-(\\d{4})/?$");
     private static final Pattern REGION_COMPETITION = Pattern.compile(

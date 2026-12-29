@@ -281,18 +281,41 @@ public final class BoardPanel extends JComponent {
         }
     }
 
+    /** The side of the picture of the board, in points: the same whatever the size of the board on the screen. */
+    static final int PICTURE_SIDE = 800;
+    /** The side the board is painted with while its picture is taken; 0 otherwise. */
+    private int pictureSide;
+
+    /**
+     * A picture of the board as it is shown - the pieces, the arrows and coloured squares, the side
+     * it is seen from - without what is around its squares, and always of the same size: a small
+     * board of a multiboard gives the picture a board of its own does.
+     */
+    java.awt.image.BufferedImage picture() {
+        java.awt.image.BufferedImage picture = new java.awt.image.BufferedImage(PICTURE_SIDE, PICTURE_SIDE, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D drawn = picture.createGraphics();
+        pictureSide = PICTURE_SIDE;
+        try {
+            paintComponent(drawn);
+        } finally {
+            pictureSide = 0;
+            drawn.dispose();
+        }
+        return picture;
+    }
+
     // --- geometry ---
 
     private int squareSize() {
-        return Math.max(1, Math.min(getWidth(), getHeight()) / 8);
+        return pictureSide > 0 ? pictureSide / 8 : Math.max(1, Math.min(getWidth(), getHeight()) / 8);
     }
 
     private int originX() {
-        return (getWidth() - squareSize() * 8) / 2;
+        return pictureSide > 0 ? 0 : (getWidth() - squareSize() * 8) / 2;
     }
 
     private int originY() {
-        return (getHeight() - squareSize() * 8) / 2;
+        return pictureSide > 0 ? 0 : (getHeight() - squareSize() * 8) / 2;
     }
 
     private int squareAt(Point p) {

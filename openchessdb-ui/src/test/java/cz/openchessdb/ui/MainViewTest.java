@@ -2958,6 +2958,408 @@ class MainViewTest {
     }
 
     @Test
+    void theKibitzersAreAsHighAsTheUserMadeThem() throws Exception {
+        try {
+            GamePane first = onEdt(view::game);
+            javax.swing.JSplitPane split = onEdt(() -> (javax.swing.JSplitPane) javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JSplitPane.class, first.kibitzers));
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                split.setSize(600, 800);
+                split.doLayout();
+                first.kibitzers.add(FAKE);
+            });
+            int usual = onEdt(() -> split.getHeight() - split.getDividerLocation() - split.getDividerSize());
+            assertEquals((int) onEdt(first.kibitzers::wantedHeight), usual, "as the program lays them out");
+            // the user gives them 300 points: kept, and used where a kibitzer is opened next
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                split.setDividerLocation(800 - 300 - split.getDividerSize());
+                first.kibitzersResized();
+            });
+            assertEquals(300, KibitzerArea.userHeight());
+            GamePane second = onEdt(view::newGameTab);
+            javax.swing.JSplitPane other = onEdt(() -> (javax.swing.JSplitPane) javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JSplitPane.class, second.kibitzers));
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                other.setSize(600, 800);
+                other.doLayout();
+                second.kibitzers.add(FAKE);
+            });
+            assertEquals(300, (int) onEdt(() -> other.getHeight() - other.getDividerLocation() - other.getDividerSize()), "the kibitzer of the new game");
+            // two kibitzers get the height twice, as far as the notation keeps a strip of its own
+            javax.swing.SwingUtilities.invokeAndWait(() -> second.kibitzers.add(FAKE));
+            assertEquals(600, (int) onEdt(() -> other.getHeight() - other.getDividerLocation() - other.getDividerSize()));
+        } finally {
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove("split.kibitzer");
+        }
+    }
+
+    @Test
+    void aNewGameHasTheBoardAsBigAsTheUserMadeIt() throws Exception {
+        try {
+            GamePane first = onEdt(view::game);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JSplitPane split = first.boardSplit.pane();
+                split.setSize(1000, 600);
+                split.doLayout();
+                split.setDividerLocation(300);
+                first.boardSplit.userMoved();
+            });
+            GamePane second = onEdt(view::newGameTab);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JSplitPane split = second.boardSplit.pane();
+                split.setSize(1000, 600);
+                split.doLayout();
+                second.boardSplit.place();
+            });
+            assertEquals(300, (int) onEdt(() -> second.boardSplit.pane().getDividerLocation()), 2, "the divider of the new game is where the user put it");
+            // moved in the new game, it moves in the first too: the board does not jump between the tabs
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                second.boardSplit.pane().setDividerLocation(450);
+                second.boardSplit.userMoved();
+            });
+            assertEquals(450, (int) onEdt(() -> first.boardSplit.pane().getDividerLocation()), 2);
+            assertNotNull(view.listSplit, "the list of the games keeps its divider as well");
+        } finally {
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove("split.board");
+        }
+    }
+
+    @Test
+    void aLessonSharesTheTrainersBoardAndTheTalk() throws Exception {
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        java.util.concurrent.BlockingQueue<String> heard = new java.util.concurrent.LinkedBlockingQueue<>();
+        java.util.concurrent.atomic.AtomicReference<cz.openchessdb.source.Lesson.State> shown = new java.util.concurrent.atomic.AtomicReference<>();
+        cz.openchessdb.source.Lesson.Listener ear = new cz.openchessdb.source.Lesson.Listener() {
+            @Override
+            public void began(String code, String room) {
+                heard.add("began " + code);
+            }
+
+            @Override
+            public void state(cz.openchessdb.source.Lesson.State state) {
+                shown.set(state);
+                heard.add("state " + state.path());
+            }
+
+            @Override
+            public void chat(String from, String text) {
+                heard.add("chat " + from + ": " + text);
+            }
+
+            @Override
+            public void people(List<cz.openchessdb.source.Lesson.Person> people) {
+                heard.add("people " + people.size());
+            }
+
+            @Override
+            public void waiting(boolean on) {
+            }
+
+            @Override
+            public void move(int from, List<Integer> path, String uci) {
+                heard.add("move " + from + " " + path + " " + uci);
+            }
+
+            @Override
+            public void asking(boolean on) {
+                heard.add("asking " + on);
+            }
+
+            @Override
+            public void answer(int from, List<Integer> path, String uci) {
+                heard.add("answer " + from + " " + path + " " + uci);
+            }
+
+            @Override
+            public void over(String reason) {
+                heard.add("over " + reason);
+            }
+        };
+        java.util.function.Predicate<String> hears = what -> {
+            try {
+                for (String line = heard.poll(15, java.util.concurrent.TimeUnit.SECONDS); line != null; line = heard.poll(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                    if (line.equals(what)) {
+                        return true;
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        };
+        try (cz.openchessdb.TrialLessons server = cz.openchessdb.TrialLessons.start()) {
+            String service = "http://127.0.0.1:" + server.port() + "/";
+            // the address of the service is the user's to set; an empty one, or none, is the service of OpenChessDB
+            MainView.setLessonService("http://localhost:8787");
+            assertEquals("http://localhost:8787/", MainView.lessonService());
+            MainView.setLessonService("  ");
+            assertEquals(cz.openchessdb.source.Lesson.SERVICE, MainView.lessonService());
+            MainView.setLessonService("nonsense");
+            assertEquals(cz.openchessdb.source.Lesson.SERVICE, MainView.lessonService());
+            MainView.setLessonService(service);
+            assertEquals(service, MainView.lessonService());
+
+            // the window leads a lesson about the game in front
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.openGame(0));
+            GamePane led = view.game();
+            LessonSession leading = onEdt(() -> view.startLesson("Anna"));
+            await(() -> onEdt(leading::on), "the lesson is on");
+            String code = onEdt(leading::code);
+            assertTrue(code.matches("[A-Z2-9]{6}"), code);
+            assertEquals(service + "?" + code, leading.link());
+            assertTrue(onEdt(() -> led.gameTabs.indexOfComponent(leading.panel)) >= 0, "a tab beside the notation");
+            cz.openchessdb.source.Lesson other = cz.openchessdb.source.Lesson.join(service, code, "Petr", ear);
+            assertTrue(hears.test("began " + code));
+            assertTrue(hears.test("state []"), "the board as it is when one comes");
+            javax.swing.SwingUtilities.invokeAndWait(view::goForward);
+            assertTrue(hears.test("state [0]"), "the trainer's move is seen");
+            assertTrue(shown.get().pgn().contains("1. e4"), shown.get().pgn());
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "Petr"))), "the people of the lesson");
+            javax.swing.SwingUtilities.invokeAndWait(() -> led.gameTabs.setSelectedIndex(0)); // the trainer looks at the notation
+            other.say("Dobr\u00fd den");
+            await(() -> onEdt(() -> leading.talk().equals("Petr: Dobr\u00fd den\n")), "what was said is in the talk");
+            // what another said while the tab of the lesson is not looked at is news: the tab and the badge say so
+            await(() -> onEdt(leading::unread) == 1, "one message unseen");
+            assertTrue(onEdt(() -> led.gameTabs.getTitleAt(led.gameTabs.indexOfComponent(leading.panel))).endsWith("(1)"));
+            assertTrue(onEdt(view::lessonBadge).endsWith(": 1"), onEdt(view::lessonBadge));
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.say("V\u00edtejte"));
+            assertTrue(hears.test("chat Anna: V\u00edtejte"));
+            await(() -> onEdt(() -> leading.talk().endsWith("Anna: V\u00edtejte\n")), "it is in the talk");
+            assertEquals(1, onEdt(leading::unread), "what one said oneself is no news");
+            javax.swing.SwingUtilities.invokeAndWait(leading::showTab);
+            assertEquals(0, onEdt(leading::unread), "looked at");
+            assertTrue(onEdt(view::lessonBadge).endsWith(": 2"), "only the people now: " + onEdt(view::lessonBadge));
+            // a hand goes up; the trainer gives the word, and a move of the one who has it is played on the trainer's board
+            other.hand(true);
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "\u270b Petr"))), "a hand is up");
+            // the trainer sees it wherever they are: on the tab of the lesson and in the badge
+            assertEquals(1, onEdt(leading::hands));
+            await(() -> onEdt(() -> led.gameTabs.getTitleAt(led.gameTabs.indexOfComponent(leading.panel))).endsWith("\u270b1"), "the hand on the tab");
+            assertTrue(onEdt(view::lessonBadge).contains("\u270b"), onEdt(view::lessonBadge));
+            other.move(List.of(0), "a7a6");
+            Thread.sleep(300);
+            assertNotEquals("a6", onEdt(() -> led.current.san()), "not without the word");
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.giveWord(other.me()));
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "\u25b6 Petr"))), "the word is given, the hand is down");
+            other.move(List.of(), "a7a6");
+            Thread.sleep(300);
+            assertNotEquals("a6", onEdt(() -> led.current.san()), "not a move of a position the board has left");
+            other.move(List.of(0), "a7a6");
+            await(() -> onEdt(() -> "a6".equals(led.current.san())), "the move of the one with the word is on the trainer's board");
+            assertTrue(hears.test("state [0, " + onEdt(() -> led.current.parent().children().indexOf(led.current)) + "]"), "and everybody sees it");
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.giveWord(0));
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "Petr"))), "the word is taken back");
+            // the trainer asks everybody for a move: the answer is beside the name, for the trainer only
+            int a6 = onEdt(() -> led.current.parent().children().indexOf(led.current));
+            other.answer(List.of(0, a6), "h2h3");
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.ask(true));
+            assertTrue(hears.test("asking true"), "everybody is asked");
+            other.answer(List.of(0), "h2h3");
+            other.answer(List.of(0, a6), "h2h3");
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "\u2714 Petr: h3"))), "the answer, as notation");
+            other.answer(List.of(0, a6), "g1f3");
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "\u2714 Petr: Nf3"))), "an answer can be changed");
+            assertEquals("Nf3 1\u00d7", onEdt(leading::tally));
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.ask(false));
+            assertTrue(hears.test("asking false"));
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "Petr")) && leading.talk().contains("Nf3 1\u00d7")),
+                    "the question is over, what was answered stays in the trainer's talk");
+            assertEquals("a6", onEdt(() -> led.current.san()), "the board of the lesson did not move for it");
+            // a locked lesson lets nobody in; and the trainer sends somebody away
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.lock(true));
+            await(() -> onEdt(leading::locked), "locked");
+            cz.openchessdb.source.Lesson.join(service, code, "Ota", ear);
+            assertTrue(hears.test("over locked"));
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.lock(false));
+            await(() -> !onEdt(leading::locked), "open again");
+            cz.openchessdb.source.Lesson late = cz.openchessdb.source.Lesson.join(service, code, "Ota", ear);
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "Petr", "Ota"))) && late.me() > 0, "another came");
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.kick(late.me()));
+            assertTrue(hears.test("over kicked"));
+            await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "Petr"))), "and is gone");
+            // wherever one is in the program, it shows that a lesson is on
+            javax.swing.SwingUtilities.invokeAndWait(leading::showTab);
+            assertTrue(onEdt(view::lessonBadge).contains(onEdt(leading::code)) && onEdt(view::lessonBadge).endsWith(" 2"), onEdt(view::lessonBadge));
+            // the mark on the tab of its game stays when the tab is moved
+            GamePane ready = onEdt(view::newGameTab);
+            assertTrue(onEdt(() -> view.gameTabs().getTitleAt(view.gameTabs().indexOfComponent(led))).startsWith("\u25cf "));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.moveTab(led, view.gameTabs().getTabCount() - 1));
+            String moved = onEdt(() -> view.gameTabs().getTitleAt(view.gameTabs().indexOfComponent(led)));
+            assertTrue(moved.startsWith("\u25cf "), "the tab of the lesson, moved: " + moved);
+            // the trainer goes on with another game, made ready in a tab of its own
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.showInLesson(ready));
+            assertTrue(hears.test("state []"), "the others get the board of that game");
+            assertFalse(shown.get().pgn().contains("1. e4"), shown.get().pgn());
+            assertTrue(onEdt(() -> leading.pane == ready && ready.gameTabs.indexOfComponent(leading.panel) >= 0
+                    && led.gameTabs.indexOfComponent(leading.panel) < 0), "the tab of the lesson is beside its notation now");
+            assertTrue(onEdt(() -> view.gameTabs().getTitleAt(view.gameTabs().indexOfComponent(ready))).startsWith("\u25cf "));
+            assertFalse(onEdt(() -> view.gameTabs().getTitleAt(view.gameTabs().indexOfComponent(led))).startsWith("\u25cf "));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.showInLesson(led));
+            assertTrue(hears.test("state [0, " + a6 + "]") || onEdt(() -> leading.pane == led), "and back");
+            assertTrue(onEdt(() -> leading.pane == led));
+            // in a multiboard the lesson goes with the trainer from board to board, and the talk with it
+            MultiBoard side = onEdt(() -> view.joinTabs(List.of(led, ready)));
+            assertNotNull(side);
+            // the game of the lesson is among the boards now, and the lesson stayed with it
+            GamePane one = onEdt(() -> side.members().get(0)), two = onEdt(() -> side.members().get(1));
+            GamePane had = onEdt(() -> leading.pane);
+            assertTrue(had != led && (had == one || had == two) && onEdt(() -> had.gameTabs.indexOfComponent(leading.panel)) >= 0,
+                    "the lesson went into the multiboard with its game");
+            GamePane next = had == one ? two : one;
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(had));
+            assertTrue(onEdt(() -> leading.pane == had));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(next));
+            assertTrue(onEdt(() -> leading.pane == next && next.gameTabs.indexOfComponent(leading.panel) >= 0), "the board that was clicked");
+            assertTrue(hears.test("state []"), "the others get it");
+            assertTrue(onEdt(() -> view.gameTabs().getTitleAt(view.gameTabs().indexOfComponent(side))).startsWith("\u25cf "), "the tab of the multiboard is marked");
+            // not while everybody is asked for a move
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.ask(true));
+            assertTrue(hears.test("asking true"));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(had));
+            assertTrue(onEdt(() -> leading.pane == next), "the question keeps its game");
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.ask(false));
+            assertTrue(hears.test("asking false"));
+            await(() -> !onEdt(leading::asking), "the question is over");
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(next));
+            javax.swing.SwingUtilities.invokeAndWait(() -> view.choose(had));
+            assertTrue(onEdt(() -> leading.pane == had), "and goes on after it");
+            javax.swing.SwingUtilities.invokeAndWait(view::endLesson);
+            assertTrue(hears.test("over null"), "ended for the others");
+            assertFalse(onEdt(() -> view.gameTabs().getTitleAt(view.gameTabs().indexOfComponent(side))).startsWith("\u25cf "), "no mark when it is over");
+            assertNull(view.lesson());
+            assertEquals("", onEdt(view::lessonBadge), "the badge goes with the lesson");
+            assertTrue(onEdt(() -> had.gameTabs.indexOfComponent(leading.panel)) < 0, "the tab goes with the lesson");
+
+            // the window follows a lesson somebody else leads
+            cz.openchessdb.source.Lesson trainer = cz.openchessdb.source.Lesson.lead(service, "Karel", ear);
+            heard.clear();
+            String second = null;
+            for (String line = heard.poll(15, java.util.concurrent.TimeUnit.SECONDS); line != null && second == null; line = heard.poll(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                second = line.startsWith("began ") ? line.substring(6) : null;
+            }
+            assertNotNull(second);
+            cz.openchessdb.model.GameTree game = led.tree.copy();
+            MoveNode first = game.root().next();
+            trainer.show(game, first, true);
+            String lessonCode = second;
+            int tabs = view.gameTabs().getTabCount();
+            LessonSession followingOne = onEdt(() -> view.joinLesson(lessonCode.toLowerCase(), "Eva"));
+            GamePane follower = followingOne.pane;
+            assertEquals(tabs + 1, view.gameTabs().getTabCount(), "the lesson has a tab of its own");
+            await(() -> onEdt(() -> !follower.current.isRoot()), "the trainer's game is on the board");
+            assertEquals(first.san(), onEdt(() -> follower.current.san()));
+            assertTrue(onEdt(() -> follower.board.isFlipped()), "turned as the trainer has it");
+            assertFalse(followingOne.trainer);
+            // the trainer goes on: so does the board here
+            trainer.show(game, first.next(), true);
+            await(() -> onEdt(() -> follower.current.san().equals(first.next().san())), "the next move of the trainer");
+            // going through the game alone leaves the trainer; the button leads back
+            javax.swing.SwingUtilities.invokeAndWait(follower::goToStart);
+            assertFalse(onEdt(followingOne::following));
+            assertTrue(onEdt(() -> followingOne.backButton().isVisible()));
+            trainer.show(game, first, true);
+            Thread.sleep(300);
+            assertTrue(onEdt(() -> follower.current.isRoot()), "the board stays where its user went");
+            javax.swing.SwingUtilities.invokeAndWait(followingOne::backToTrainer);
+            assertEquals(first.san(), onEdt(() -> follower.current.san()));
+            assertTrue(onEdt(followingOne::following) && !onEdt(() -> followingOne.backButton().isVisible()));
+            // with the word, a move made here goes to the trainer, and the board waits for the trainer's
+            assertFalse(onEdt(followingOne::hasWord));
+            javax.swing.SwingUtilities.invokeAndWait(() -> followingOne.raiseHand(true));
+            await(() -> followingOne.me() > 0, "the service said who is who");
+            trainer.word(followingOne.me());
+            await(() -> onEdt(followingOne::hasWord), "the word is here");
+            heard.clear();
+            javax.swing.SwingUtilities.invokeAndWait(() -> follower.playTreeMove("a6"));
+            assertTrue(hears.test("move " + followingOne.me() + " [0] a7a6"), "the move goes to the trainer");
+            await(() -> onEdt(() -> first.san().equals(follower.current.san()) && followingOne.following()), "the board is the trainer's again");
+            // asked for a move, a move made here is an answer for the trainer alone
+            trainer.word(0);
+            await(() -> !onEdt(followingOne::hasWord), "the word is gone");
+            trainer.ask(true);
+            await(() -> onEdt(followingOne::asking), "asked");
+            heard.clear();
+            javax.swing.SwingUtilities.invokeAndWait(() -> follower.playTreeMove("h6"));
+            assertTrue(hears.test("answer " + followingOne.me() + " [0] h7h6"), "the answer goes to the trainer");
+            await(() -> onEdt(() -> first.san().equals(follower.current.san()) && followingOne.following()), "the board is the trainer's again");
+            trainer.ask(false);
+            await(() -> !onEdt(followingOne::asking), "the question is over");
+            // the trainer ends the lesson: the window hears of it
+            trainer.close();
+            assertTrue(onEdt(view::lessonBadge).contains(lessonCode), "one who follows sees it too: " + onEdt(view::lessonBadge));
+            await(() -> onEdt(() -> view.lesson() == null), "the lesson is over here too");
+            assertEquals("", onEdt(view::lessonBadge));
+            other.close();
+        } finally {
+            prefs.remove("lesson.server");
+            javax.swing.SwingUtilities.invokeAndWait(view::endLesson);
+        }
+    }
+
+    @Test
+    void anEngineSaysHowEveryBoardOfAMultiboardStands() throws Exception {
+        addSecondGame();
+        MultiBoard several = view.openMultiboard(new int[] {0, 1});
+        GamePane first = several.members().get(0), second = several.members().get(1);
+        try {
+            assertFalse(several.evaluating());
+            assertNull(several.evalOf(first));
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                first.goToStart();
+                second.goToStart();
+                second.goForward(); // Black to move there
+                several.startEvaluating(new cz.openchessdb.engine.EngineConfig("fake", "fake", 4, 16), cz.openchessdb.engine.FakeEngine.command());
+            });
+            assertTrue(several.evaluating() && several.evaluateButton().isSelected());
+            // one engine comes to both boards; the fake one gives 30 hundredths to the side to move
+            await(() -> onEdt(() -> deep(several.evalOf(first)) && deep(several.evalOf(second))), "both boards have their evaluation");
+            EvalBars.Eval white = onEdt(() -> several.evalOf(first)), black = onEdt(() -> several.evalOf(second));
+            assertEquals("+0.30", white.text());
+            assertEquals("-0.30", black.text(), "from White's side, whoever is to move");
+            assertTrue(white.white() > 0.5 && black.white() < 0.5 && white.white() < 0.6, "the bar is a little over the middle: " + white.white());
+            // a move on a board: its new position has an evaluation too - at once where another board had it - and the old one is kept
+            javax.swing.SwingUtilities.invokeAndWait(first::goForward);
+            await(() -> onEdt(() -> deep(several.evalOf(first))), "the engine comes to the new position");
+            assertEquals("-0.30", onEdt(() -> several.evalOf(first)).text());
+            javax.swing.SwingUtilities.invokeAndWait(first::goBack);
+            assertEquals("+0.30", onEdt(() -> several.evalOf(first)).text(), "seen before: at once");
+            // a mate needs no engine
+            EvalBars.Eval mate = new EvalBars.Eval(null, 3, 12, 0), lost = new EvalBars.Eval(null, -1, 12, 0);
+            assertEquals(1.0, mate.white());
+            assertEquals(0.0, lost.white());
+            assertEquals("#3", mate.text());
+            // off: the engine ends and the bars go
+            javax.swing.SwingUtilities.invokeAndWait(() -> several.setEvaluating(false));
+            assertFalse(several.evaluating() || several.evaluateButton().isSelected());
+            assertNull(several.evalOf(first));
+        } finally {
+            javax.swing.SwingUtilities.invokeAndWait(several::shutdown);
+        }
+    }
+
+    /** Past the depth at which the fake engine reports a mate. */
+    private static boolean deep(EvalBars.Eval eval) {
+        return eval != null && eval.depth() >= 6;
+    }
+
+    private static <T> T onEdt(java.util.concurrent.Callable<T> what) {
+        java.util.concurrent.atomic.AtomicReference<T> got = new java.util.concurrent.atomic.AtomicReference<>();
+        try {
+            if (javax.swing.SwingUtilities.isEventDispatchThread()) {
+                return what.call();
+            }
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                try {
+                    got.set(what.call());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return got.get();
+    }
+
+    @Test
     void inAMultiboardTheBoardBesideItPlaysOn() throws Exception {
         addSecondGame();
         java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");

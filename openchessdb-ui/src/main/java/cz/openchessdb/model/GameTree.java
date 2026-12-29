@@ -424,7 +424,7 @@ public final class GameTree {
             "WhiteElo", "BlackElo", "ECO", "FEN", "SetUp", "Variant");
     private static final java.util.regex.Pattern CLOCK = java.util.regex.Pattern.compile("\\[%(clk|emt|egt|eet|egd|eed|ts)\\b[^\\]]*\\]");
     private static final java.util.regex.Pattern EVAL = java.util.regex.Pattern.compile("\\[%eval\\b[^\\]]*\\]");
-    private static final java.util.regex.Pattern COMMAND = java.util.regex.Pattern.compile("\\[%\\w+[^\\]]*\\]");
+    private static final java.util.regex.Pattern COMMAND = java.util.regex.Pattern.compile("\\[%\\w++[^\\]]*+\\]");
 
     /**
      * Takes out of the game what other programs and sites put into it: the clock times after the

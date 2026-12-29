@@ -142,6 +142,9 @@ final class Speech {
             }
             list.waitFor(10, TimeUnit.SECONDS);
         } catch (IOException | InterruptedException | RuntimeException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             LOG.info("The voices of the system could not be listed: {}", e.toString());
         }
         return names;
@@ -238,7 +241,8 @@ final class Speech {
 
     private static CompletableFuture<Void> speak(String san, String result) {
         CompletableFuture<Void> done = new CompletableFuture<>();
-        if (System.currentTimeMillis() < silentUntil) {
+        // without a screen - in a build - nothing is said, as nothing is played
+        if (System.currentTimeMillis() < silentUntil || java.awt.GraphicsEnvironment.isHeadless()) {
             done.complete(null);
             return done;
         }
@@ -271,6 +275,9 @@ final class Speech {
                     linux(san, result, language);
                 }
             } catch (Throwable e) { // no voice, no program for it, no sound: the game plays on in silence
+                if (e instanceof InterruptedException) {
+                    Thread.currentThread().interrupt();
+                }
                 silentUntil = System.currentTimeMillis() + SILENCE_MILLIS;
                 closeShell();
                 LOG.info("Moves are not said for a while: {}", e.toString());
@@ -421,7 +428,8 @@ final class Speech {
         speaking = shell; // cutting it off ends the shell; the next sentence starts another
         toShell.write(text.replace('\n', ' ').replace('\r', ' ') + "\n");
         toShell.flush();
-        if (fromShell.readLine() == null) {
+        String answer = fromShell.readLine(); // a line when the sentence is said; none when the shell is gone
+        if (answer == null) {
             closeShell();
         }
     }

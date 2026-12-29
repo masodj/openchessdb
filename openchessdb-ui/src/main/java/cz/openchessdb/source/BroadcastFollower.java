@@ -221,6 +221,7 @@ public final class BroadcastFollower {
                 }
             }
         } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             // the following ended
         }
     }

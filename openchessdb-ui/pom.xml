@@ -7,7 +7,7 @@
     <parent>
         <groupId>cz.openchessdb</groupId>
         <artifactId>openchessdb</artifactId>
-        <version>1.9.7</version>
+        <version>2.0.0</version>
     </parent>
 
     <artifactId>openchessdb-ui</artifactId>
@@ -33,6 +33,25 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <profiles>
+        <profile>
+            <!-- the tests of the lessons talk to the real service, unless the build leaves it out (-DskipCloud); the application itself does not contain it -->
+            <id>cloud</id>
+            <activation>
+                <property>
+                    <name>!skipCloud</name>
+                </property>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>cz.openchessdb</groupId>
+                    <artifactId>openchessdb-cloud</artifactId>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+        </profile>
+    </profiles>
 
     <build>
         <resources>
@@ -65,7 +84,8 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <!-- UI tests drive the components directly; no window may open during a build -->
-                    <argLine>-Djava.awt.headless=true ${test.jvm.args}</argLine>
+                    <!-- and the tests have settings of their own, in memory: not those of the user of the machine -->
+                    <argLine>-Djava.awt.headless=true -Djava.util.prefs.PreferencesFactory=cz.openchessdb.TestPreferences ${test.jvm.args}</argLine>
                 </configuration>
             </plugin>
             <plugin>

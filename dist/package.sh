@@ -29,7 +29,8 @@ stage() { echo "== $(date +%H:%M:%S) $*"; }
 if [ -z "${SKIP_BUILD:-}" ]; then
     stage "Maven: build and tests"
     # shellcheck disable=SC2086
-    mvn -q ${MVN_ARGS:-} package
+    # the service of the lessons (openchessdb-cloud) is no part of the application: it is not built here
+    mvn -q -DskipCloud ${MVN_ARGS:-} package
 fi
 stage "Files of the package"
 

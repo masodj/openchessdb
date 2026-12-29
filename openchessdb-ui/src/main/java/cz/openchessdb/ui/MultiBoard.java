@@ -65,6 +65,14 @@ final class MultiBoard extends JPanel {
     private java.util.function.Consumer<GamePane> toTab = pane -> {}, remove = pane -> {};
     private GamePane focused;
     private boolean showing = true;
+    /** The engine that says how every board stands, while that is switched on; null otherwise. */
+    private EvalBars evals;
+    private final Map<GamePane, Bar> bars = new IdentityHashMap<>();
+    private final javax.swing.JToggleButton evaluate = new javax.swing.JToggleButton(t("multiboard.eval"));
+    /** Under this name the cell of a board says how wide the bar beside its board is. */
+    private static final String BAR = "openchessdb.bar";
+    private static final int BAR_WIDTH = 12;
+    private static final int[] MILLIS = {500, 1000, 2000, 5000};
     /** The kibitzers that were running when the tab went out of sight; they run again when it is back. */
     private List<KibitzerPanel> paused = List.of();
 
@@ -79,13 +87,26 @@ final class MultiBoard extends JPanel {
         });
         analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, side, kibitzers);
         analysis.setResizeWeight(1.0); // extra height goes to the notation
+        SplitMemory.onUserMove(analysis, this::kibitzersResized);
         analysis.setBorder(null);
         analysis.setPreferredSize(new Dimension(480, 520));
         analysis.setMinimumSize(new Dimension(320, 120)); // a long name in a header does not take the room of the boards
         grid.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         grid.setPreferredSize(new Dimension(760, 480)); // as high as one board, and wider: the boards share what there is
         grid.setMinimumSize(new Dimension(120, 120));
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, grid, analysis);
+        evaluate.setToolTipText(t("multiboard.eval.tip"));
+        evaluate.setFocusable(false);
+        evaluate.addActionListener(e -> setEvaluating(evaluate.isSelected()));
+        javax.swing.JButton how = small("\u25be", t("multiboard.eval.how"), () -> {});
+        how.addActionListener(e -> evalMenu().show(how, 0, how.getHeight()));
+        JPanel strip = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 2));
+        strip.add(evaluate);
+        strip.add(how);
+        JPanel boards = new JPanel(new BorderLayout());
+        boards.add(strip, BorderLayout.NORTH);
+        boards.add(grid, BorderLayout.CENTER);
+        boards.setMinimumSize(new Dimension(120, 120));
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, boards, analysis);
         split.setResizeWeight(0.6);
         split.setBorder(null);
         add(split, BorderLayout.CENTER);
@@ -94,7 +115,7 @@ final class MultiBoard extends JPanel {
     /** Adds a game that was made for this tab: its board among the boards, its notation beside them. */
     void add(GamePane pane) {
         members.add(pane);
-        JLabel caption = new JLabel(pane.caption(), JLabel.CENTER);
+        JLabel caption = new JLabel(captionOf(pane), JLabel.CENTER);
         caption.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2));
         caption.setMinimumSize(new Dimension(0, 0)); // a long name gives way to the buttons beside it
         // under the board: who plays, and the two things that are done to a game as one of several
@@ -138,6 +159,11 @@ final class MultiBoard extends JPanel {
         cell.add(pane.board, BorderLayout.CENTER);
         cell.add(foot, BorderLayout.SOUTH);
         cell.putClientProperty(GAME, pane); // a click on the board, its caption or its buttons is a click on the game
+        Bar bar = new Bar(pane);
+        bar.setVisible(evals != null);
+        bars.put(pane, bar);
+        cell.add(bar, BorderLayout.WEST); // after the board and the line under it: the layout of the place counts on that
+        cell.putClientProperty(BAR, evals != null ? BAR_WIDTH : 0);
         cells.put(pane, cell);
         captions.put(pane, caption);
         side.add(pane, name(pane));
@@ -152,6 +178,170 @@ final class MultiBoard extends JPanel {
         frame();
         grid.revalidate(); // a game may join boards that are on the screen already
         grid.repaint();
+        positionChanged();
+    }
+
+    /**
+     * How the game of a board stands, beside the board: White's part of the bar is light and at White's
+     * side of the board. Grey as long as the engine has not come to the position.
+     */
+    private final class Bar extends javax.swing.JComponent {
+        private static final long serialVersionUID = 1L;
+        private final GamePane pane;
+
+        Bar(GamePane pane) {
+            this.pane = pane;
+            setPreferredSize(new Dimension(BAR_WIDTH, 10));
+            setToolTipText("");
+        }
+
+        @Override
+        public String getToolTipText(java.awt.event.MouseEvent e) {
+            EvalBars.Eval eval = evals == null ? null : evals.of(pane.current.board());
+            return eval == null ? t("multiboard.eval.waiting")
+                    : eval.over() != 0 ? eval.text() : t("multiboard.eval.bar", eval.text(), eval.depth());
+        }
+
+        @Override
+        protected void paintComponent(java.awt.Graphics g) {
+            EvalBars.Eval eval = evals == null ? null : evals.of(pane.current.board());
+            int w = getWidth() - 3, h = getHeight();
+            if (eval == null) {
+                g.setColor(new java.awt.Color(0x9A9A9A));
+                g.fillRect(0, 0, w, h);
+                return;
+            }
+            int white = (int) Math.round(h * eval.white());
+            boolean whiteBelow = !pane.board.isFlipped();
+            g.setColor(new java.awt.Color(0x3A3A3A));
+            g.fillRect(0, 0, w, h);
+            g.setColor(new java.awt.Color(0xF2F2F2));
+            g.fillRect(0, whiteBelow ? h - white : 0, w, white);
+            g.setColor(Theme.accent());
+            g.fillRect(0, h / 2, w, 1); // where an even game is
+        }
+    }
+
+    /** A board of the tab shows another position, or was turned: the engine of the bars hears of it. */
+    void positionChanged() {
+        if (evals != null) {
+            evals.want(members.stream().map(pane -> pane.current.board()).toList());
+            bars.values().forEach(Bar::repaint);
+        }
+    }
+
+    private static java.util.prefs.Preferences prefs() {
+        return java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+    }
+
+    /** How long the engine of the bars stays on a board, in milliseconds: what the user chose last, a second otherwise. */
+    static int evalMillis() {
+        int millis = prefs().getInt("multiboard.eval.millis", 1000);
+        return java.util.Arrays.stream(MILLIS).anyMatch(m -> m == millis) ? millis : 1000;
+    }
+
+    /** The engine of the bars: the one the user chose last if it is still set up, the first one otherwise; null without any. */
+    private static cz.openchessdb.engine.EngineConfig evalEngine() {
+        List<cz.openchessdb.engine.EngineConfig> engines = cz.openchessdb.engine.EngineList.load();
+        String name = prefs().get("multiboard.eval.engine", "");
+        return engines.stream().filter(e -> e.name().equals(name)).findFirst().orElse(engines.isEmpty() ? null : engines.get(0));
+    }
+
+    /** The engine and the time for a board: a change takes effect at once. */
+    private javax.swing.JPopupMenu evalMenu() {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        cz.openchessdb.engine.EngineConfig chosen = evalEngine();
+        for (cz.openchessdb.engine.EngineConfig engine : cz.openchessdb.engine.EngineList.load()) {
+            javax.swing.JRadioButtonMenuItem item = new javax.swing.JRadioButtonMenuItem(engine.name(), chosen != null && engine.name().equals(chosen.name()));
+            item.addActionListener(e -> {
+                prefs().put("multiboard.eval.engine", engine.name());
+                if (evals != null) {
+                    setEvaluating(false);
+                    setEvaluating(true);
+                }
+            });
+            menu.add(item);
+        }
+        if (menu.getComponentCount() > 0) {
+            menu.addSeparator();
+        }
+        for (int millis : MILLIS) {
+            String seconds = millis % 1000 == 0 ? Integer.toString(millis / 1000) : String.format("%.1f", millis / 1000.0);
+            javax.swing.JRadioButtonMenuItem item = new javax.swing.JRadioButtonMenuItem(t("multiboard.eval.seconds", seconds), millis == evalMillis());
+            item.addActionListener(e -> {
+                prefs().putInt("multiboard.eval.millis", millis);
+                if (evals != null) {
+                    evals.setMillis(millis);
+                }
+            });
+            menu.add(item);
+        }
+        return menu;
+    }
+
+    /** Switches the bars on, with the engine the user chose, or off; without an engine it says so and offers to set one up. */
+    void setEvaluating(boolean on) {
+        if (!on) {
+            stopEvaluating();
+            return;
+        }
+        cz.openchessdb.engine.EngineConfig engine = evalEngine();
+        if (engine == null) {
+            java.awt.Window window = javax.swing.SwingUtilities.getWindowAncestor(this);
+            javax.swing.JOptionPane.showMessageDialog(window, t("engines.none"), t("multiboard.eval"), javax.swing.JOptionPane.INFORMATION_MESSAGE);
+            EngineDialog.show(window);
+            engine = evalEngine();
+            if (engine == null) {
+                evaluate.setSelected(false);
+                return;
+            }
+        }
+        startEvaluating(engine, List.of(engine.path()));
+    }
+
+    /** Switches the bars on with an engine that is run by the command given. */
+    void startEvaluating(cz.openchessdb.engine.EngineConfig engine, List<String> command) {
+        stopEvaluating();
+        evaluate.setSelected(true);
+        evaluate.setToolTipText(t("multiboard.eval.tip"));
+        evals = new EvalBars(evalMillis(), () -> bars.values().forEach(Bar::repaint), reason -> {
+            stopEvaluating();
+            evaluate.setToolTipText(t("engine.stoppedWith", reason));
+        });
+        evals.setPaused(!showing);
+        evals.start(engine, command);
+        showBars(true);
+        positionChanged();
+    }
+
+    private void stopEvaluating() {
+        evaluate.setSelected(false);
+        if (evals != null) {
+            evals.close();
+            evals = null;
+            showBars(false);
+        }
+    }
+
+    private void showBars(boolean on) {
+        bars.values().forEach(bar -> bar.setVisible(on));
+        cells.values().forEach(cell -> cell.putClientProperty(BAR, on ? BAR_WIDTH : 0));
+        grid.revalidate();
+        grid.repaint();
+    }
+
+    /** Whether the bars are on. */
+    boolean evaluating() {
+        return evals != null;
+    }
+
+    /** What the bar of a board shows: how its position stands, or null as long as the engine has not come to it. */
+    EvalBars.Eval evalOf(GamePane pane) {
+        return evals == null ? null : evals.of(pane.current.board());
+    }
+
+    javax.swing.JToggleButton evaluateButton() {
+        return evaluate;
     }
 
     /**
@@ -170,8 +360,9 @@ final class MultiBoard extends JPanel {
             java.awt.Component cell = place.getComponent(0);
             int caption = cell instanceof java.awt.Container c && c.getComponentCount() > 1
                     ? c.getComponent(1).getPreferredSize().height : 0;
-            int board = Math.max(0, Math.min(place.getWidth() - 2 * FRAME, place.getHeight() - 2 * FRAME - caption));
-            int width = board + 2 * FRAME, height = board + caption + 2 * FRAME;
+            int bar = cell instanceof javax.swing.JComponent c && c.getClientProperty(BAR) instanceof Integer wide ? wide : 0;
+            int board = Math.max(0, Math.min(place.getWidth() - 2 * FRAME - bar, place.getHeight() - 2 * FRAME - caption));
+            int width = board + bar + 2 * FRAME, height = board + caption + 2 * FRAME;
             cell.setBounds((place.getWidth() - width) / 2, (place.getHeight() - height) / 2, width, height);
         }
 
@@ -242,6 +433,7 @@ final class MultiBoard extends JPanel {
         cells.remove(pane);
         captions.remove(pane);
         backs.remove(pane);
+        bars.remove(pane);
         side.remove(pane);
         if (focused == pane) {
             focused = members.isEmpty() ? null : members.get(Math.max(0, index - 1));
@@ -251,6 +443,7 @@ final class MultiBoard extends JPanel {
         }
         frame();
         revalidate();
+        positionChanged();
     }
 
     private static String name(GamePane pane) {
@@ -284,11 +477,26 @@ final class MultiBoard extends JPanel {
         repaint();
     }
 
+    /** The game of the tab that a lesson is about, which the line under its board says; null if none is. */
+    private GamePane inLesson;
+
+    /** A lesson is about the game from now on, or - with null - about none of the tab. */
+    void lessonAt(GamePane pane) {
+        if (inLesson != pane) {
+            inLesson = pane;
+            captions.forEach((game, caption) -> caption.setText(captionOf(game)));
+        }
+    }
+
+    private String captionOf(GamePane pane) {
+        return (pane == inLesson ? "\u25cf " : "") + pane.caption();
+    }
+
     /** The players or the result of a game changed: the line under its board says so. */
     void refresh(GamePane pane) {
         JLabel caption = captions.get(pane);
         if (caption != null) {
-            caption.setText(pane.caption());
+            caption.setText(captionOf(pane));
         }
         javax.swing.JButton live = backs.get(pane);
         if (live != null) {
@@ -351,6 +559,9 @@ final class MultiBoard extends JPanel {
             return;
         }
         showing = on;
+        if (evals != null) {
+            evals.setPaused(!on);
+        }
         if (on) {
             for (KibitzerPanel kibitzer : paused) {
                 if (kibitzers.kibitzers().contains(kibitzer)) {
@@ -368,12 +579,17 @@ final class MultiBoard extends JPanel {
         return showing;
     }
 
-    /** Gives the kibitzers the room they want, up to half of the height they share with the notation. */
+    /** The user moved the divider above the kibitzers: they are as high from now on, here and in the other games. */
+    void kibitzersResized() {
+        kibitzers.userGave(analysis.getHeight() - analysis.getDividerLocation() - analysis.getDividerSize());
+        kibitzers.setPreferredSize(new Dimension(520, kibitzers.wantedHeight()));
+    }
+
+    /** Gives the kibitzers the room they want - as high as the user made them, if they did - of the height they share with the notation. */
     private void fitKibitzers() {
         int height = analysis.getHeight();
         if (height > 0) {
-            int wanted = Math.min(kibitzers.wantedHeight(), height / 2);
-            analysis.setDividerLocation(height - wanted - analysis.getDividerSize());
+            analysis.setDividerLocation(height - kibitzers.roomIn(height) - analysis.getDividerSize());
         }
         kibitzers.setPreferredSize(new Dimension(520, kibitzers.wantedHeight()));
     }
@@ -382,5 +598,6 @@ final class MultiBoard extends JPanel {
     void shutdown() {
         paused = List.of();
         kibitzers.shutdown();
+        stopEvaluating();
     }
 }

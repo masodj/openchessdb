@@ -86,8 +86,9 @@ final class Figurines {
             throw new java.io.IOException(cz.openchessdb.Texts.t("chessFont.noFont", file.getFileName()), e);
         }
         if (!hasAll(f, NOTATION)) {
-            // older chess fonts have their pieces on letters: said so, since such a font looks like a good one to its user
-            throw new java.io.IOException(f.canDisplayUpTo("KQRBNPkqrbnp") < 0 ? cz.openchessdb.Texts.t("chessFont.onLetters", file.getFileName())
+            // older chess fonts have their pieces on letters: said so, since such a font looks like a good one to its user.
+            // They are small; a font of many signs with letters is one for text that happens to have no pieces.
+            throw new java.io.IOException(f.canDisplayUpTo("KQRBNPkqrbnp") < 0 && f.getNumGlyphs() < 500 ? cz.openchessdb.Texts.t("chessFont.onLetters", file.getFileName())
                     : cz.openchessdb.Texts.t("chessFont.noPieces", file.getFileName()));
         }
         if (!drawn(f, NOTATION)) {

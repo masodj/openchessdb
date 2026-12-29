@@ -143,6 +143,21 @@ class CbfDatabaseTest {
         try (CbhDatabase db = CbhDatabase.open(database("count2", afterTwoSquares))) {
             assertTrue(db.pgn(1).replaceAll("\\s+", " ").contains("1. a4 h6 2. a5 g5 3. h3 1/2-1/2"), db.pgn(1));
         }
+        // the earlier ChessBase kept the file of a pawn that went two squares though nothing can take it, and over
+        // castling: after 10. e4 O-O it counted a move for the pawn on d5. A game that cannot be read the later
+        // way is read the earlier one. (Portisch - Larsen, San Antonio 1972, as an old database has it.)
+        int[] early = {0x09, 0x0c, 0x0d, 0x07, 0x12, 0x10, 0x0d, 0x08, 0x05, 0x1c, 0x1a, 0x1b, 0x08, 0x23, 0x0d, 0x09, 0x05, 0x10, 0x17, 0x18,
+                0x1a, 0x17, 0x25, 0x05, 0x26, 0x19, 0x2a, 0x1f, 0x21, 0x16, 0x1d, 0x1a, 0x20, 0x01, 0x0f, 0x01, 0x15, 0x01, 0x08, 0x34,
+                0x2b, 0x1a, 0x1a, 0x1b, 0x33, 0x2e};
+        try (CbhDatabase db = CbhDatabase.open(database("count4", game(1972, 1, "A-B", "", early, new byte[0], 0, 0, 0, 0, 0, 23, null)))) {
+            String moves = db.pgn(1).replaceAll("\\s+", " ");
+            assertTrue(moves.contains("10. e4 O-O 11. Be2 Nh5 12. Be3") && moves.contains("22. dxe6 d5 23. Bf7+ Kh8"), moves);
+        }
+        // but not when a pawn stands beside the one that went two squares and may take it: 1. a4 h6 2. a5 b5 3. h3
+        byte[] withATaker = game(1990, 1, "A-B", "", new int[] {1, 20, 3, 2, 23}, new byte[0], 0, 0, 0, 0, 0, 3, null);
+        try (CbhDatabase db = CbhDatabase.open(database("count3", withATaker))) {
+            assertTrue(db.pgn(1).replaceAll("\\s+", " ").contains("1. a4 h6 2. a5 b5 3. h3 1/2-1/2"), db.pgn(1));
+        }
     }
 
     @Test

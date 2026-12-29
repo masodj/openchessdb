@@ -252,7 +252,7 @@ final class GamePrinter implements Pageable, Printable {
                 parts.add(v);
             }
         }
-        String date = tags.getOrDefault("Date", "").replaceAll("(\\.\\?\\?)+$", "");
+        String date = tags.getOrDefault("Date", "").replaceAll("(?:\\.\\?\\?)++$", "");
         if (date.matches("\\d{4}.*")) {
             parts.add(date);
         }

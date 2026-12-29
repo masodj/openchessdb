@@ -408,6 +408,9 @@ public final class KibitzerPanel extends JPanel {
         try {
             SwingUtilities.invokeAndWait(() -> text[0] = read.get());
         } catch (InterruptedException | java.lang.reflect.InvocationTargetException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
             throw new IllegalStateException(e);
         }
         return text[0];

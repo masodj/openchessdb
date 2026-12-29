@@ -6,7 +6,7 @@
 
     <groupId>cz.openchessdb</groupId>
     <artifactId>openchessdb</artifactId>
-    <version>1.9.7</version>
+    <version>2.0.0</version>
     <packaging>pom</packaging>
     <name>OpenChessDB</name>
     <description>A chess database application and its storage format</description>
@@ -52,6 +52,11 @@
             <dependency>
                 <groupId>cz.openchessdb</groupId>
                 <artifactId>openchessdb-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>cz.openchessdb</groupId>
+                <artifactId>openchessdb-cloud</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>
@@ -113,6 +118,22 @@
         </pluginManagement>
     </build>
     <profiles>
+        <profile>
+            <!--
+              The service behind the lessons is built with the rest unless -DskipCloud says not to,
+              as the packages of a release do (dist/package.sh): the application does not contain
+              it, and the tests of the application that talk to it are then skipped.
+            -->
+            <id>cloud</id>
+            <activation>
+                <property>
+                    <name>!skipCloud</name>
+                </property>
+            </activation>
+            <modules>
+                <module>openchessdb-cloud</module>
+            </modules>
+        </profile>
         <profile>
             <!--
               Publishing the library to Maven Central: mvn -Prelease -pl .,openchessdb-core deploy

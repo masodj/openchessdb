@@ -373,7 +373,7 @@ public final class GamePattern {
             List<String> parts = new ArrayList<>();
             if (open >= 0) {
                 String held = move.substring(open + 1, close);
-                if (held.matches(".*[,;|/].*")) {
+                if (held.chars().anyMatch(c -> ",;|/".indexOf(c) >= 0)) {
                     for (String part : held.split("[,;|/]+")) {
                         if (!part.isEmpty()) {
                             parts.add(part);
@@ -410,7 +410,7 @@ public final class GamePattern {
         if (move.equals("*")) {
             return new Step(true, 0, -1, -1, -1, false, -1, -1, 0, 0, false, false);
         }
-        String bare = move.replaceAll("[+#]+$", "");
+        String bare = move.replaceAll("[+#]++$", "");
         boolean twice = move.endsWith("++");
         int check = move.endsWith("#") ? 2 : move.endsWith("+") ? 1 : 0;
         if (bare.equals("O-O") || bare.equals("O-O-O")) {

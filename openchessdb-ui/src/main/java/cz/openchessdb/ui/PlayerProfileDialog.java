@@ -280,6 +280,7 @@ final class PlayerProfileDialog {
                             state.setText(t("profile.progress", done, of, game, games));
                         }), () -> cancelled[0]);
             } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 result = null; // stopped while the games were read
             } catch (Throwable e) { // whatever it is, the window has to close
                 result = e;

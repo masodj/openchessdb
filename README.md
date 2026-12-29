@@ -105,6 +105,13 @@ If OpenChessDB is useful to you, you can support its development on
   they lose and adds the better moves as variations - in English or in Czech. You choose what is
   written: marks, words, the evaluation in numbers, and where the engine's lines go in - for the
   whole game or from a move on, for one game or all those selected in the list.
+- **Lessons on a shared board.** *Lesson → Start a lesson* makes the game in front the game of
+  a lesson and gives a code and a link. What the trainer does - moves, variations, comments,
+  arrows - is seen by everyone who joined: in OpenChessDB by the code, or in a browser by the
+  link, with nothing to install. Students raise a hand and move on the trainer's board when
+  given the word, answer *Find the move* each for themselves, chat, see each other on video,
+  browse the game on their own and download it as PGN. See
+  [openchessdb-cloud](openchessdb-cloud/README.md) for the service behind it.
 - **Several games at once.** Every game has a tab of its own with its board, notation and
   engines; drag a tab out and the game gets a window of its own. Engines think only about the
   games you can see. Several selected games open in a tab each, or as a multiboard: side by side
@@ -125,6 +132,9 @@ If OpenChessDB is useful to you, you can support its development on
   written in Czech notation (Jf3, Dxd8+). *Settings → Figurines* writes the pieces as figurines
   (♘f3, ♕xd8+) in either language, with a chess font of your own if you add one under
   *Settings → Font*; *Settings → Sounds* has the sounds of the board and the voice for the moves.
+  A font to try: `FreeSerif` of [GNU FreeFont](https://www.gnu.org/software/freefont/), which is
+  free and has the pieces where Unicode has them (the regular `FreeSerif.ttf` or `.otf` only;
+  the other files of that family have no chess pieces).
 
 ## Speed
 
@@ -213,8 +223,12 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-1.6.4.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-2.0.0.jar [database.tby]
 ```
+
+`mvn -DskipCloud package` leaves out the service of the lessons (`openchessdb-cloud`, a Spring
+Boot application with dependencies of its own) and the tests that talk to it; the packages of a
+release are built that way.
 
 ## A short tour
 
@@ -322,6 +336,7 @@ try (ChessDatabase db = ChessDatabase.create(Path.of("games.tby"))) {
 ```
 openchessdb-core/   the database format and library, no dependencies
 openchessdb-ui/   the desktop application (Swing, FlatLaf)
+openchessdb-cloud/   the service behind the lessons on a shared board (Spring Boot)
 dist/        packaging scripts for Windows, macOS and Linux
 tools/       the piece drawings and the script that prepares them for the application
 docs/        the website (GitHub Pages) and the images for this page
@@ -355,6 +370,12 @@ you chose from www.chess.cz, or the page of the tournament you named on chess-re
 page of games, whose form it sends for the rounds that have new games, or the list of issues and the game files of The Week in Chess from
 theweekinchess.com, or the file at the address you gave, and tells the server its own name and version. For a *Broadcast* it asks lichess.org for the list of its broadcasts and for the games of the round you chose, as long as its multiboard is open; with the round goes the access token of your Lichess account, which you gave for that and which is kept in the settings of the application on your computer and sent nowhere else. While the *Opening tree* tab is showing - and
 only then - the position on the board is sent to the opening explorer of Lichess; likewise to its endgame tablebase while the *Tablebase* tab is showing. The
+For a *Lesson* - only while you lead or follow one - the application talks to the service of the lessons
+(openchessdb.cz unless you set another): it sends the name you entered for the lesson, what you write in its talk and,
+if you lead it, the game of the lesson as you go through it. The service keeps that in memory while the lesson lasts and
+writes nothing to disk; the video of a lesson opens in your browser: a room of Jitsi Meet (meet.jit.si), or - where the service has
+video of its own, as the one at openchessdb.cz may - a page of the service, where camera and microphone go through
+its LiveKit server only when you switch them on. The
 downloaded games are kept in the data folder of the application (`%LOCALAPPDATA%\OpenChessDB\sources`,
 `~/Library/Application Support/OpenChessDB/sources`, `~/.local/share/openchessdb/sources`).
 

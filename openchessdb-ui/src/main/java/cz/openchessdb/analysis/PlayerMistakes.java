@@ -163,6 +163,8 @@ public final class PlayerMistakes {
                 marks = Annotator.marks(line, Annotator.evaluate(line, once,
                         progress == null ? null : (n, of) -> progress.done(done + n, total, game, infos.size())));
             } catch (InterruptedException e) {
+                // not passed on: what was found so far is still made into a report, and that reads the database -
+                // a thread marked as interrupted would have the file of the database closed under it
                 complete = false;
                 break;
             }

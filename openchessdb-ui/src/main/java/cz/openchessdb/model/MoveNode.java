@@ -15,7 +15,7 @@ public final class MoveNode {
     /** The diagram mark in a comment. */
     static final String DIAGRAM = "[#]";
     /** The arrows and coloured squares in a comment, as ChessBase and the chess servers write them into PGN. */
-    static final java.util.regex.Pattern MARKS = java.util.regex.Pattern.compile("\\[%(cal|csl)\\s+([^\\]]*)\\]");
+    static final java.util.regex.Pattern MARKS = java.util.regex.Pattern.compile("\\[%(cal|csl)\\s++([^\\]]*+)\\]");
     private static final java.util.regex.Pattern MARK = java.util.regex.Pattern.compile("([A-Za-z])([a-h][1-8])([a-h][1-8])?");
 
     /**

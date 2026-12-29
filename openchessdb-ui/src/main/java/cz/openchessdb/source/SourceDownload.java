@@ -819,7 +819,7 @@ public final class SourceDownload {
             key.append(start).append('|'); // studies and puzzles differ in nothing but the position they start from
         }
         for (String token : text.split("\\s+")) {
-            String move = token.replaceFirst("^\\d+\\.+", "").replaceAll("[!?]+$", "");
+            String move = token.replaceFirst("^\\d++\\.++", "").replaceAll("[!?]++$", "");
             if (!move.isEmpty() && !move.startsWith("$") && !move.matches("1-0|0-1|1/2-1/2|\\*")) {
                 key.append(move).append(' ');
             }

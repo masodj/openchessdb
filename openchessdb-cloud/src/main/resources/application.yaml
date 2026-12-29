@@ -1,0 +1,65 @@
+spring:
+  application:
+    name: openchessdb-cloud
+  threads:
+    virtual:
+      enabled: true          # requests, connections of lessons and the clock of the service run on virtual threads
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true     # the page is small; a browser asks whether it changed
+
+server:
+  port: 8787
+  address: 127.0.0.1         # behind a web server that does the encryption
+  shutdown: graceful
+  forward-headers-strategy: native
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,text/javascript,image/svg+xml
+
+management:
+  server:
+    port: 8788               # health and numbers on a port of their own, not the one the web server passes on
+    address: 127.0.0.1
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  info:
+    build:
+      enabled: true
+
+openchessdb:
+  lessons:
+    max-people: 50
+    max-lessons: 500
+    max-connections: 3000
+    without-trainer: 5m
+    idle: 12h
+    burst: 60
+    burst-window: 3s
+    max-message-size: 256KB
+    send-queue: 256
+    ping: 25s
+    silence: 75s
+
+  # The video of the lessons: a LiveKit server of your own. Without it a lesson has the link to a
+  # room of Jitsi Meet. The key belongs into the environment of the service, never into a repository:
+  # OPENCHESSDB_VIDEO_URL, OPENCHESSDB_VIDEO_API_KEY, OPENCHESSDB_VIDEO_API_SECRET
+  video:
+    url: ""                        # wss://live.example.org, or a path beside the page: livekit
+    api: http://127.0.0.1:7880     # where this service reaches the LiveKit server
+    api-key: ""
+    api-secret: ""
+    ttl: 10m                       # how long a way into the video is good for, to join with
+    students-publish: true         # false: those who follow only watch and listen
+
+logging:
+  level:
+    cz.openchessdb.cloud: INFO
