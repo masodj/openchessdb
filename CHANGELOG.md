@@ -14,7 +14,7 @@ All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANG
   shown, with its arrows and from the side it is seen from.
 
 - Lessons on a shared board: *Lesson → Begin a lesson* makes the game in front the game of a
-  lesson and gives a code and a link for the others. What the trainer does in the game - moves,
+  lesson and gives a code and a link for the others, shown in a small window with a button that copies the link. What the trainer does in the game - moves,
   variations, comments, arrows, going through it - is seen by everybody who joined: in
   OpenChessDB by the code (*Lesson → Join a lesson*), where the game comes into a tab of its own,
   or in a browser by the link, with nothing to install. One who follows in OpenChessDB can go

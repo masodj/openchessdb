@@ -3105,6 +3105,13 @@ class MainViewTest {
             String code = onEdt(leading::code);
             assertTrue(code.matches("[A-Z2-9]{6}"), code);
             assertEquals(service + "?" + code, leading.link());
+            // what the trainer is shown when the lesson began: the link to pass on, and a button that copies it
+            javax.swing.JPanel begun = onEdt(leading::begunPanel);
+            javax.swing.JTextField shownLink = (javax.swing.JTextField) java.util.Arrays.stream(begun.getComponents())
+                    .filter(c -> "lesson.link".equals(c.getName())).findFirst().orElseThrow();
+            assertEquals(service + "?" + code, shownLink.getText());
+            assertFalse(shownLink.isEditable());
+            assertTrue(java.util.Arrays.stream(begun.getComponents()).anyMatch(c -> "lesson.copy".equals(c.getName())));
             assertTrue(onEdt(() -> led.gameTabs.indexOfComponent(leading.panel)) >= 0, "a tab beside the notation");
             cz.openchessdb.source.Lesson other = cz.openchessdb.source.Lesson.join(service, code, "Petr", ear);
             assertTrue(hears.test("began " + code));

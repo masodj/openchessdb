@@ -282,6 +282,57 @@ final class LessonSession implements Lesson.Listener {
         return Lesson.link(service, code);
     }
 
+    /** What a trainer is shown when the lesson began: its code, its link to pass on, and a button that copies the link. */
+    JPanel begunPanel() {
+        JPanel all = new JPanel(new java.awt.GridBagLayout());
+        java.awt.GridBagConstraints at = new java.awt.GridBagConstraints();
+        at.gridx = 0;
+        at.gridy = 0;
+        at.gridwidth = 2;
+        at.anchor = java.awt.GridBagConstraints.WEST;
+        at.insets = new java.awt.Insets(0, 0, 10, 0);
+        all.add(new javax.swing.JLabel(t("lesson.begun.note", code)), at);
+        javax.swing.JTextField address = new javax.swing.JTextField(link(), Math.min(60, Math.max(30, link().length())));
+        address.setEditable(false);
+        address.setName("lesson.link");
+        address.addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusGained(java.awt.event.FocusEvent e) {
+                address.selectAll();
+            }
+        });
+        at.gridy = 1;
+        at.gridwidth = 1;
+        at.weightx = 1;
+        at.fill = java.awt.GridBagConstraints.HORIZONTAL;
+        at.insets = new java.awt.Insets(0, 0, 0, 8);
+        all.add(address, at);
+        JButton copyIt = new JButton(t("lesson.copy"));
+        copyIt.setName("lesson.copy");
+        copyIt.setToolTipText(t("lesson.copy.tip"));
+        copyIt.addActionListener(e -> {
+            copyLink();
+            copyIt.setText(t("lesson.begun.copied"));
+        });
+        at.gridx = 1;
+        at.weightx = 0;
+        at.fill = java.awt.GridBagConstraints.NONE;
+        at.insets = new java.awt.Insets(0, 0, 0, 0);
+        all.add(copyIt, at);
+        return all;
+    }
+
+    /** Shows the trainer the link of the lesson that began, in a window that is not in the way of the lesson. */
+    private void showBegun() {
+        if (java.awt.GraphicsEnvironment.isHeadless()) {
+            return;
+        }
+        javax.swing.JOptionPane message = new javax.swing.JOptionPane(begunPanel(), javax.swing.JOptionPane.INFORMATION_MESSAGE);
+        javax.swing.JDialog dialog = message.createDialog(SwingUtilities.getWindowAncestor(pane), t("lesson.begun.title"));
+        dialog.setModal(false);
+        dialog.setVisible(true);
+    }
+
     void copyLink() {
         if (on) {
             try {
@@ -548,7 +599,7 @@ final class LessonSession implements Lesson.Listener {
             outside.changed();
             if (trainer) {
                 lesson.show(pane.tree, pane.current, pane.board.isFlipped());
-                copyLink();
+                showBegun();
             }
         });
     }

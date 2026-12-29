@@ -13,7 +13,7 @@ Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELO
   je vidět, se šipkami a z té strany, ze které se na ni díváte.
 
 - Lekce na sdílené šachovnici: *Lekce → Zahájit lekci* udělá z partie vpředu partii lekce a dá
-  kód a odkaz pro ostatní. Co trenér v partii dělá – tahy, varianty, komentáře, šipky, pohyb
+  kód a odkaz pro ostatní, v malém okně s tlačítkem, které odkaz zkopíruje. Co trenér v partii dělá – tahy, varianty, komentáře, šipky, pohyb
   v notaci – vidí každý, kdo se připojil: v OpenChessDB kódem (*Lekce → Připojit se k lekci*),
   kde se partie otevře ve vlastní záložce, nebo v prohlížeči odkazem, bez instalace. Kdo
   sleduje v OpenChessDB, může si partii projít sám a zkoušet tahy; tlačítko ho vrátí
