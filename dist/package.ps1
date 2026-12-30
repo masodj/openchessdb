@@ -68,12 +68,19 @@ $application = @(
     "--main-class", "cz.openchessdb.OpenChessDB",
     "--add-modules", "java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming,java.net.http",
     "--java-options", "--enable-native-access=ALL-UNNAMED",
+    # the portable program takes the settings over from where the system keeps them, once
+    "--java-options", "--add-opens=java.prefs/java.util.prefs=ALL-UNNAMED",
     "--icon", (Join-Path $work "icons\openchessdb.ico")
 )
 
 Invoke-Checked "${bin}jpackage" (@("--type", "app-image") + $common + $application)
 Invoke-Sign (Join-Path $out "OpenChessDB\OpenChessDB.exe")
+# The .zip is the portable program: with this file beside OpenChessDB.exe, settings, log and downloads
+# stay in the folder "data" beside it. The installer below is made of the same folder, without the file.
+$portable = Join-Path $out "OpenChessDB\portable"
+Set-Content -Path $portable -Encoding ascii -Value "With this file here, OpenChessDB keeps its settings, its log and what it downloads in the folder 'data' beside it. Delete the file to have them in the usual places of Windows."
 Compress-Archive -Path (Join-Path $out "OpenChessDB") -DestinationPath (Join-Path $out "OpenChessDB-$version-windows-x64.zip")
+Remove-Item $portable
 
 if ($Installer) {
     # The installer is made of the application built above, so that it holds the signed OpenChessDB.exe.

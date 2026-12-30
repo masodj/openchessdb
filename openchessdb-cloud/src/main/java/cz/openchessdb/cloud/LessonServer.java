@@ -18,7 +18,8 @@ public final class LessonServer implements AutoCloseable {
                 .web(WebApplicationType.SERVLET)
                 // as arguments: they go before what the settings of the service say
                 .run("--server.address=" + address, "--server.port=" + port, "--management.server.port=-1",
-                        "--spring.main.banner-mode=off", "--server.shutdown=immediate");
+                        "--spring.main.banner-mode=off", "--server.shutdown=immediate",
+                        "--logging.file.name="); // a service started for a test writes no log file
     }
 
     public int port() {

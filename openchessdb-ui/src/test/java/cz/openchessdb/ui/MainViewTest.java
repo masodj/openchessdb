@@ -2958,6 +2958,27 @@ class MainViewTest {
     }
 
     @Test
+    void aKibitzerShowsAsManyLinesAsItsEngineDidTheLastTime() throws Exception {
+        String key = "kibitzer.lines." + Integer.toHexString(FAKE.name().hashCode());
+        try {
+            KibitzerPanel first = onEdt(() -> view.kibitzers().add(FAKE));
+            assertEquals(1, (int) onEdt(first::lines), "one line, until the user asks for more");
+            javax.swing.SwingUtilities.invokeAndWait(() -> first.setLines(3));
+            assertEquals(3, KibitzerPanel.keptLines(FAKE.name()));
+            // the next kibitzer of the engine - in another game, or the next time the program runs - has three
+            GamePane second = onEdt(view::newGameTab);
+            KibitzerPanel next = onEdt(() -> second.kibitzers.add(FAKE));
+            assertEquals(3, (int) onEdt(next::lines));
+            // another engine has its own number
+            assertEquals(1, KibitzerPanel.keptLines("Another engine"));
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").putInt(key, 99);
+            assertEquals(5, KibitzerPanel.keptLines(FAKE.name()), "never more than the field takes");
+        } finally {
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove(key);
+        }
+    }
+
+    @Test
     void theKibitzersAreAsHighAsTheUserMadeThem() throws Exception {
         try {
             GamePane first = onEdt(view::game);
@@ -3112,19 +3133,43 @@ class MainViewTest {
             assertEquals(service + "?" + code, shownLink.getText());
             assertFalse(shownLink.isEditable());
             assertTrue(java.util.Arrays.stream(begun.getComponents()).anyMatch(c -> "lesson.copy".equals(c.getName())));
+            // and the link as a QR code, to be read off the screen or copied as a picture
+            assertTrue(java.util.Arrays.stream(begun.getComponents()).anyMatch(c -> "lesson.qr".equals(c.getName())));
+            assertTrue(java.util.Arrays.stream(begun.getComponents()).anyMatch(c -> "lesson.qr.copy".equals(c.getName())));
+            assertEquals(QrCodeTest.read(QrCode.of(service + "?" + code)), service + "?" + code);
+            assertNotNull(onEdt(leading::qrPicture));
+            // the tab of the lesson has a button that shows link and code again
+            java.util.List<java.awt.Component> inTab = new java.util.ArrayList<>(List.of(leading.panel));
+            for (int i = 0; i < inTab.size(); i++) {
+                if (inTab.get(i) instanceof java.awt.Container box) {
+                    inTab.addAll(List.of(box.getComponents()));
+                }
+            }
+            assertTrue(inTab.stream().anyMatch(c -> "lesson.qr.show".equals(c.getName())), "the button of the QR code");
             assertTrue(onEdt(() -> led.gameTabs.indexOfComponent(leading.panel)) >= 0, "a tab beside the notation");
             cz.openchessdb.source.Lesson other = cz.openchessdb.source.Lesson.join(service, code, "Petr", ear);
             assertTrue(hears.test("began " + code));
             assertTrue(hears.test("state []"), "the board as it is when one comes");
+            // the others see of the game only what the trainer has been at
+            assertFalse(shown.get().pgn().contains("1. e4"), "no move was shown yet: " + shown.get().pgn());
             javax.swing.SwingUtilities.invokeAndWait(view::goForward);
             assertTrue(hears.test("state [0]"), "the trainer's move is seen");
             assertTrue(shown.get().pgn().contains("1. e4"), shown.get().pgn());
+            assertFalse(shown.get().pgn().contains("2."), "and nothing after it: " + shown.get().pgn());
+            assertTrue(onEdt(() -> led.tree.toPgn()).contains("2."), "which the trainer's game has");
+            // unless the trainer lets them see all of it
+            assertFalse(onEdt(leading::whole));
+            javax.swing.SwingUtilities.invokeAndWait(() -> leading.setWhole(true));
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove("lesson.whole");
+            assertTrue(hears.test("state [0]"), "the board again, with the whole game");
+            assertTrue(shown.get().pgn().contains("2."), shown.get().pgn());
             await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "Petr"))), "the people of the lesson");
             javax.swing.SwingUtilities.invokeAndWait(() -> led.gameTabs.setSelectedIndex(0)); // the trainer looks at the notation
             other.say("Dobr\u00fd den");
             await(() -> onEdt(() -> leading.talk().equals("Petr: Dobr\u00fd den\n")), "what was said is in the talk");
             // what another said while the tab of the lesson is not looked at is news: the tab and the badge say so
             await(() -> onEdt(leading::unread) == 1, "one message unseen");
+            assertEquals(Sounds.Kind.MESSAGE, Sounds.last, "and it is heard");
             assertTrue(onEdt(() -> led.gameTabs.getTitleAt(led.gameTabs.indexOfComponent(leading.panel))).endsWith("(1)"));
             assertTrue(onEdt(view::lessonBadge).endsWith(": 1"), onEdt(view::lessonBadge));
             javax.swing.SwingUtilities.invokeAndWait(() -> leading.say("V\u00edtejte"));
@@ -3139,6 +3184,7 @@ class MainViewTest {
             await(() -> onEdt(() -> leading.people().equals(List.of("\u2605 Anna", "\u270b Petr"))), "a hand is up");
             // the trainer sees it wherever they are: on the tab of the lesson and in the badge
             assertEquals(1, onEdt(leading::hands));
+            assertEquals(Sounds.Kind.HAND, Sounds.last, "the hand is heard");
             await(() -> onEdt(() -> led.gameTabs.getTitleAt(led.gameTabs.indexOfComponent(leading.panel))).endsWith("\u270b1"), "the hand on the tab");
             assertTrue(onEdt(view::lessonBadge).contains("\u270b"), onEdt(view::lessonBadge));
             other.move(List.of(0), "a7a6");
@@ -3752,6 +3798,30 @@ class MainViewTest {
         assertEquals(-1, view.gameId(), "its game is on the board no more");
         assertTrue(view.statusText().contains(path.toString()), view.statusText());
         assertTrue(java.nio.file.Files.isDirectory(path.getParent()), "the folder it was in stays");
+    }
+
+    @Test
+    void aDatabaseThatWasOpenLatelyIsOpenedAgainFromTheMenu() throws Exception {
+        try {
+            java.nio.file.Path path = view.activeTab().path().toAbsolutePath().normalize();
+            assertEquals(path, RecentDatabases.list().get(0), "the one opened last is first");
+            javax.swing.JPopupMenu menu = onEdt(view::recentMenu);
+            assertFalse(((javax.swing.JMenuItem) menu.getComponent(0)).isEnabled(), "it is open: nothing to offer");
+            javax.swing.SwingUtilities.invokeAndWait(view::closeActiveDatabase);
+            assertNull(view.activeTab());
+            javax.swing.JMenuItem item = (javax.swing.JMenuItem) onEdt(view::recentMenu).getComponent(0);
+            assertEquals(path.getFileName().toString(), item.getText());
+            javax.swing.SwingUtilities.invokeAndWait(item::doClick);
+            assertEquals(path, view.activeTab().path().toAbsolutePath().normalize());
+            // never more than ten, the latest first
+            for (int i = 0; i < 12; i++) {
+                RecentDatabases.add(path.resolveSibling("other" + i + ".tby"));
+            }
+            assertEquals(RecentDatabases.MOST, RecentDatabases.list().size());
+            assertEquals(path.resolveSibling("other11.tby"), RecentDatabases.list().get(0));
+        } finally {
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove("recentDatabases");
+        }
     }
 
     @Test

@@ -11,10 +11,13 @@ class MacLauncherTest {
 
     @Test
     void onAMacTheApplicationIsStartedAgainWithItsDockName() {
-        assertEquals(List.of("/jdk/bin/java", "-Xmx2g", "-Xdock:name=OpenChessDB", "-Dopenchessdb.relaunched=true", "-cp",
+        assertEquals(List.of("/jdk/bin/java", "-Xmx2g", MacLauncher.OPENS, "-Xdock:name=OpenChessDB", "-Dopenchessdb.relaunched=true", "-cp",
                         "openchessdb-ui.jar", "cz.openchessdb.OpenChessDB", "/games/liga.tby"),
                 MacLauncher.command("Mac OS X", "/jdk/bin/java", List.of("-Xmx2g", "-javaagent:/idea/idea_rt.jar=5:bin"),
                         "openchessdb-ui.jar", false, ARGS));
+        // given already, by the launcher of a package: not twice
+        assertEquals(1, MacLauncher.command("Mac OS X", "/jdk/bin/java", List.of(MacLauncher.OPENS), "openchessdb-ui.jar", false, ARGS)
+                .stream().filter(MacLauncher.OPENS::equals).count());
     }
 
     @Test

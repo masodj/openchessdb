@@ -8,12 +8,14 @@
 <link rel="canonical" href="https://openchessdb.cz/">
 <link rel="alternate" hreflang="en" href="https://openchessdb.com/">
 <link rel="alternate" hreflang="cs" href="https://openchessdb.cz/">
+<link rel="alternate" hreflang="de" href="https://openchessdb.com/de/">
 <link rel="alternate" hreflang="x-default" href="https://openchessdb.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="OpenChessDB">
 <meta property="og:url" content="https://openchessdb.cz/">
 <meta property="og:locale" content="cs_CZ">
 <meta property="og:locale:alternate" content="en_US">
+<meta property="og:locale:alternate" content="de_DE">
 <meta property="og:title" content="OpenChessDB – šachová databáze zdarma, lehká a velmi rychlá">
 <meta property="og:description" content="Šachová databáze zdarma a s otevřeným kódem pro Windows, macOS a Linux: miliony partií, okamžité hledání pozice, import PGN a ChessBase, motory, partie z Lichess, Chess.com a chess.cz.">
 <meta property="og:image" content="https://masodj.github.io/openchessdb/img/main-cs.png">
@@ -29,7 +31,7 @@
   "name": "OpenChessDB",
   "url": "https://openchessdb.cz/",
   "description": "OpenChessDB je bezplatná šachová databáze s otevřeným kódem pro Windows, macOS a Linux: miliony partií, okamžité hledání pozice, import PGN a databází ChessBase (CBH, 2CBH, CBV), motory, automatický komentář, tisk, partie z Lichess, Chess.com a soutěží na chess.cz.",
-  "inLanguage": ["en", "cs"],
+  "inLanguage": ["en", "cs", "de"],
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Windows, macOS, Linux",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "CZK" },
@@ -56,6 +58,7 @@
       <a href="#download">Stažení</a>
       <a href="#author">Autor</a>
       <a class="lang" href="../" lang="en" hreflang="en">English</a>
+      <a class="lang" href="../de/" lang="de" hreflang="de">Deutsch</a>
     </nav>
   </div>
   <div class="wrap">
@@ -66,7 +69,7 @@
       <a class="button" href="https://github.com/masodj/openchessdb/releases/latest">Stáhnout</a>
       <a class="button plain" href="https://github.com/masodj/openchessdb">Zdrojový kód na GitHubu</a>
     </div>
-    <small>Zdarma a s otevřeným kódem (MIT) · Windows, macOS, Linux · česky a anglicky</small>
+    <small>Zdarma a s otevřeným kódem (MIT) · Windows, macOS, Linux · česky, anglicky a německy</small>
   </div>
 </header>
 
@@ -200,11 +203,11 @@
         <table>
           <tr><th>Váš systém</th><th>Soubor</th><th>Co s ním</th></tr>
           <tr><td>Windows</td><td><code>OpenChessDB-…-windows-x64.msi</code></td><td>Spusťte ho a OpenChessDB se nainstaluje</td></tr>
-          <tr><td>Windows, bez instalace</td><td><code>OpenChessDB-…-windows-x64.zip</code></td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB.exe</code></td></tr>
+          <tr><td>Windows, bez instalace</td><td><code>OpenChessDB-…-windows-x64.zip</code></td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB.exe</code>. Přenosná: nastavení i stažená data zůstávají ve složce programu</td></tr>
           <tr><td>macOS, Apple silicon</td><td><code>OpenChessDB-…-macos-arm64.dmg</code></td><td>Otevřete ho a přetáhněte OpenChessDB do Aplikací</td></tr>
           <tr><td>macOS, Intel</td><td><code>OpenChessDB-…-macos-x86_64.dmg</code></td><td>Otevřete ho a přetáhněte OpenChessDB do Aplikací</td></tr>
           <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code> (pro ARM <code>arm64</code>)</td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
-          <tr><td>Jiný Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code> (pro ARM <code>aarch64</code>)</td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB/bin/OpenChessDB</code></td></tr>
+          <tr><td>Jiný Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code> (pro ARM <code>aarch64</code>)</td><td>Rozbalte kamkoli a spusťte <code>OpenChessDB/bin/OpenChessDB</code>. Také přenosná</td></tr>
           <tr><td>Jakýkoli systém s Javou 25 nebo novější</td><td><code>OpenChessDB-….jar</code></td><td><code>java -jar OpenChessDB-….jar</code></td></tr>
         </table>
       </div>

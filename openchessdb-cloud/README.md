@@ -135,6 +135,14 @@ people and what they say are never logged. Refusals (a full lesson, a wrong code
 floods) are logged too, the serious ones at WARN. `--logging.level.cz.openchessdb.cloud=DEBUG`
 adds every connection.
 
+The log goes to the console and to a file, `logs/openchessdb-cloud.log` beside where the service
+was started: a new file every day and whenever it reaches 10 MB, the older ones packed
+(`openchessdb-cloud.log.2026-12-29.0.gz`), kept for 30 days and 300 MB at most.
+`OPENCHESSDB_LOG_FILE` (or `--logging.file.name=`) names another file; set empty, nothing is
+written to a file. Installed by `dist/deploy-cloud.sh`, the service writes to
+`/var/log/openchessdb-cloud/openchessdb-cloud.log` and, as before, to the journal
+(`journalctl -u openchessdb-cloud`).
+
 On the management port (not the one the web server passes on):
 
 - `/actuator/health` - with `/actuator/health/liveness` and `/readiness`

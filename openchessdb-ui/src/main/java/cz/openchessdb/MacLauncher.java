@@ -15,6 +15,8 @@ import java.util.List;
 final class MacLauncher {
     private static final String RELAUNCHED = "openchessdb.relaunched";
     private static final String DOCK_NAME = "-Xdock:name=";
+    /** For the portable program, which takes the settings of the computer over once. */
+    static final String OPENS = "--add-opens=java.prefs/java.util.prefs=ALL-UNNAMED";
 
     private MacLauncher() {}
 
@@ -68,6 +70,10 @@ final class MacLauncher {
                 continue; // an IDE's helper that talks to this process only
             }
             command.add(arg);
+        }
+        // what the manifest of a jar says is not read for a program started by its class
+        if (!command.contains(OPENS)) {
+            command.add(OPENS);
         }
         command.add(DOCK_NAME + "OpenChessDB");
         command.add("-D" + RELAUNCHED + "=true");

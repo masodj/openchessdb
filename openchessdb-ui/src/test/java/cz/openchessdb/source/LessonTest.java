@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import cz.openchessdb.TrialLessons;
 import cz.openchessdb.model.GameTree;
@@ -135,6 +137,47 @@ class LessonTest {
         assertEquals("\"a\\\"b\\\\c\\n\\u0001\"", Lesson.quote("a\"b\\c\n\u0001"));
         assertEquals(null, Lesson.read("not json"));
         assertEquals(null, Lesson.read("{\"fen\":\"x\"}"));
+    }
+
+    @Test
+    void theOthersGetOnlyWhatTheTrainerHasShown() {
+        // 1. e4 (1. d4 d5) 1... e5 (1... c5 2. Nf3) 2. Nf3 Nc6, with a comment that gives the plan away
+        GameTree game = GameTree.newGame();
+        MoveNode e4 = play(game, game.root(), "e2e4"), d4 = play(game, game.root(), "d2d4");
+        play(game, d4, "d7d5");
+        MoveNode e5 = play(game, e4, "e7e5"), c5 = play(game, e4, "c7c5"), nf3 = play(game, e5, "g1f3");
+        MoveNode c5nf3 = play(game, c5, "g1f3");
+        play(game, nf3, "b8c6");
+        game.setComments(nf3, null, "The plan.");
+        // the trainer has been at 1. e4 and 1... c5 only
+        java.util.Set<MoveNode> shown = java.util.Set.of(e4, c5);
+        game.tags().put("Result", "0-1");
+        game.tags().put("ECO", "C44");
+        game.tags().put("White", "Trainer");
+        java.util.Map<?, ?> state = (java.util.Map<?, ?>) Json.parse(Lesson.write(game, c5, false, shown::contains));
+        String pgn = (String) state.get("pgn");
+        assertTrue(pgn.contains("1. e4 c5"), pgn);
+        assertFalse(pgn.contains("d4") || pgn.contains("e5") || pgn.contains("Nf3") || pgn.contains("plan"), pgn);
+        assertEquals("[0.0, 0.0]", String.valueOf(state.get("path")), "1... c5 is the only answer the others know");
+        assertEquals("1. e4 c5", state.get("moves"));
+        assertTrue(game.toPgn().contains("The plan."), "the trainer's own game is as it was");
+        assertFalse(pgn.contains("0-1") || pgn.contains("C44"), "nor how the game ended and what it became: " + pgn);
+        assertTrue(pgn.contains("Trainer"), pgn);
+        assertEquals("0-1", game.tags().get("Result"));
+        // the way to a move as the others know it, and back to the move
+        assertEquals(List.of(0, 0), Lesson.shownPath(c5, shown::contains));
+        assertEquals(List.of(0, 1), Lesson.shownPath(c5, null), "with everything shown it is the second answer");
+        assertSame(c5, Lesson.shownAt(game.root(), List.of(0, 0), shown::contains));
+        assertSame(e5, Lesson.shownAt(game.root(), List.of(0, 0), null));
+        assertNull(Lesson.shownAt(game.root(), List.of(0, 1), shown::contains), "nothing there for the others");
+        assertNull(Lesson.shownAt(game.root(), List.of(0, 0, 0), shown::contains));
+        assertSame(c5nf3, Lesson.shownAt(game.root(), List.of(0, 1, 0), null));
+        // with everything shown the game goes whole
+        assertEquals(Lesson.write(game, c5, false), Lesson.write(game, c5, false, null));
+        // at the start, with nothing shown, the others have the tags and no move
+        java.util.Map<?, ?> start = (java.util.Map<?, ?>) Json.parse(Lesson.write(game, game.root(), false, n -> false));
+        assertFalse(((String) start.get("pgn")).contains("e4"), (String) start.get("pgn"));
+        assertEquals("[]", String.valueOf(start.get("path")));
     }
 
     private static MoveNode play(GameTree game, MoveNode at, String uci) {

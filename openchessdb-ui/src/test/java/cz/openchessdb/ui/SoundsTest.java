@@ -33,5 +33,32 @@ class SoundsTest {
             assertTrue(end < 300, kind + " ends at " + end);
         }
         assertTrue(Sounds.samples(Sounds.Kind.MATE).length > Sounds.samples(Sounds.Kind.MOVE).length);
+        assertTrue(Sounds.samples(Sounds.Kind.HAND).length > Sounds.samples(Sounds.Kind.MESSAGE).length, "a hand asks for more attention");
+    }
+
+    @Test
+    void theSoundsOfALessonHaveASwitchOfTheirOwn() {
+        boolean board = Sounds.on(), lesson = Sounds.lessonOn();
+        try {
+            assertTrue(Sounds.Kind.MESSAGE.lesson() && Sounds.Kind.HAND.lesson());
+            assertTrue(!Sounds.Kind.MOVE.lesson() && !Sounds.Kind.CAPTURE.lesson() && !Sounds.Kind.MATE.lesson());
+            Sounds.save(false);
+            Sounds.saveLesson(true);
+            Sounds.last = null;
+            Sounds.play(Sounds.Kind.MOVE);
+            assertEquals(null, Sounds.last, "the board is silent");
+            Sounds.play(Sounds.Kind.HAND);
+            assertEquals(Sounds.Kind.HAND, Sounds.last, "the lesson is not");
+            Sounds.save(true);
+            Sounds.saveLesson(false);
+            Sounds.last = null;
+            Sounds.play(Sounds.Kind.MESSAGE);
+            assertEquals(null, Sounds.last, "and the other way round");
+            Sounds.play(Sounds.Kind.MOVE);
+            assertEquals(Sounds.Kind.MOVE, Sounds.last);
+        } finally {
+            Sounds.save(board);
+            Sounds.saveLesson(lesson);
+        }
     }
 }

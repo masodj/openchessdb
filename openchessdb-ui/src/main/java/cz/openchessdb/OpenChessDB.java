@@ -67,9 +67,11 @@ public final class OpenChessDB {
             return;
         }
         System.setProperty("apple.awt.application.name", "OpenChessDB"); // the name in the menu bar of a Mac
+        Portable.init(); // before the first setting is read
         adoptEarlierSettings();
         Log.init(); // only here: the process that merely waits for the relaunched one writes no log
         Log.catchUncaught(OpenChessDB::reportCrash);
+        Portable.report(org.slf4j.LoggerFactory.getLogger(Portable.class));
         SwingUtilities.invokeLater(() -> start(args));
     }
 
@@ -79,6 +81,11 @@ public final class OpenChessDB {
      * itself had. The first start that finds none where they are kept now takes them over from the
      * latest of those places; the old ones stay where they are.
      */
+    /** Where the settings are kept. */
+    static final String SETTINGS = "cz/openchessdb";
+    /** Where they were kept before, the latest first; named only here, to take them over. */
+    static final List<String> EARLIER_SETTINGS = List.of("cz/technecium/openchessdb", "cz/technecium/tabiya");
+
     static void adoptEarlierSettings() {
         try {
             Preferences root = Preferences.userRoot();
@@ -86,7 +93,7 @@ public final class OpenChessDB {
             if (mine.keys().length > 0) {
                 return;
             }
-            for (String earlier : new String[] {"cz/tech" + "necium/openchessdb", "cz/tech" + "necium/" + "tab" + "iya"}) {
+            for (String earlier : EARLIER_SETTINGS) {
                 if (!root.nodeExists(earlier)) {
                     continue;
                 }
@@ -131,7 +138,12 @@ public final class OpenChessDB {
         Log.logStart(AboutDialog.version());
         // the databases of the last session again, and the one named on the command line in front
         List<Path> databases = new ArrayList<>(rememberedDatabases());
-        Path chosen = args.length > 0 ? Path.of(args[0]) : lastDatabase();
+        Path named = args.length > 0 ? Path.of(args[0]) : null;
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            // once: the databases open elsewhere can come into the folder of the portable program
+            named = PortableDatabases.offer(databases, named);
+        }
+        Path chosen = named != null ? named : lastDatabase();
         if (chosen != null && databases.stream().noneMatch(chosen::equals)) {
             databases.add(chosen);
         }

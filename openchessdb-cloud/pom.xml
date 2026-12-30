@@ -14,7 +14,7 @@
 
     <groupId>cz.openchessdb</groupId>
     <artifactId>openchessdb-cloud</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.1</version>
     <name>OpenChessDB Cloud</name>
     <description>The service behind what OpenChessDB does over the internet: lessons on a shared board</description>
     <url>https://openchessdb.cz</url>

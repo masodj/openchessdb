@@ -10,7 +10,7 @@ import java.util.prefs.Preferences;
 public final class SourceList {
     private static final String SOURCES = "sources";
     /** A system property that names the directory of the downloaded games, instead of the usual one. */
-    static final String DIRECTORY_PROPERTY = "openchessdb.sources.dir";
+    public static final String DIRECTORY_PROPERTY = "openchessdb.sources.dir";
 
     private SourceList() {}
 
@@ -68,6 +68,12 @@ public final class SourceList {
         if (given != null) {
             return Path.of(given);
         }
+        return defaultDirectory(System.getProperty("os.name", ""), System.getProperty("user.home", "."),
+                System.getenv("LOCALAPPDATA"), System.getenv("XDG_DATA_HOME"));
+    }
+
+    /** Where the system keeps the games of the sources, whatever folder the program was told to use. */
+    public static Path systemDirectory() {
         return defaultDirectory(System.getProperty("os.name", ""), System.getProperty("user.home", "."),
                 System.getenv("LOCALAPPDATA"), System.getenv("XDG_DATA_HOME"));
     }

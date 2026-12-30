@@ -2,6 +2,37 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 2.0.1 – 2026-12-30
+
+- Němčina: program mluví německy (*Nastavení → Jazyk*), s německými písmeny figur v notaci;
+  německy je i stránka lekce v prohlížeči a web.
+
+- Lekce: z partie vidí ostatní jen tahy a varianty, na kterých trenér už byl – co teprve
+  přijde, zůstává u trenéra –, pokud není v záložce Lekce zaškrtnuto *Žáci vidí celou partii*.
+
+- Lekce: okno s odkazem na lekci, která začala, ukazuje odkaz i jako QR kód, který si telefon
+  přečte z obrazovky, a má tlačítko, které kód zkopíruje jako obrázek; tlačítko *QR kód*
+  v záložce Lekce okno ukáže znovu.
+
+- Lekce: zpráva v chatu a přihlášení žáka jsou slyšet; *Nastavení → Zvuky* má pro zvuky lekce
+  vlastní přepínač.
+
+- Služba lekcí zapisuje log kromě konzole i do souboru: soubor na den, zabalený, uchovaný
+  30 dní (kde a jak to změnit, říká `openchessdb-cloud/README.md`).
+
+- Kibic ukazuje tolik variant, kolik jeho motor ukazoval naposledy: počet se pamatuje pro
+  každý motor zvlášť.
+
+- `.zip` pro Windows a `.tar.gz` pro Linux jsou teď opravdu přenosné: nastavení, log, stažené
+  partie i motory zůstávají ve složce `data` ve složce programu, nic se nezapisuje do registru,
+  do `AppData` ani do domovské složky
+  a cesty do složky programu platí i na jiném disku nebo počítači. První spuštění převezme
+  nastavení, které program na počítači měl; bez souboru `portable` ve své složce ukládá program
+  vše tam, kam dosud. Jednou se zeptá, zda má databáze otevřené odjinud z počítače i hlavní databázi, partie stažené ze zdrojů a stažené motory zkopírovat
+  nebo přesunout do své složky.
+
+- *Nedávné* vedle *Otevřít* nabízí deset naposledy otevřených databází; klik některou znovu otevře.
+
 ## 2.0.0 – 2026-12-29
 
 - Předěly mezi partií a seznamem partií a mezi šachovnicí a notací zůstávají tam, kam je dáte:
