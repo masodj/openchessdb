@@ -28,7 +28,10 @@ All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANG
   engines stay in the folder `data` in the folder of the program, nothing is written to the registry, to `AppData` or to the home folder, and
   paths into the folder of the program hold on another disc or computer. Its first start takes
   the settings the program had on the computer over; without the file `portable` in its folder the
-  program keeps everything where it did before.
+  program keeps everything where it did before. It asks once whether the databases open from
+  elsewhere on the computer - and the main database - shall be copied or moved into its folder.
+
+- *Recent* beside *Open* lists the ten databases that were open lately; a click opens one again.
 
 ## 2.0.0 – 2026-12-29
 

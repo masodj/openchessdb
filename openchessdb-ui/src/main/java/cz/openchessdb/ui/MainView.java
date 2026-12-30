@@ -2528,6 +2528,7 @@ public final class MainView extends JPanel {
         home.group(t("group.database"))
                 .button(t("action.db.new"), Ribbon.Glyph.DATABASE_NEW, t("action.db.new.tip"), this::newDatabase)
                 .button(t("action.db.open"), Ribbon.Glyph.DATABASE_OPEN, t("action.db.open.tip", key), this::openDatabase)
+                .menuButton(t("action.db.recent"), "\u21BA", t("action.db.recent.tip"), this::recentMenu)
                 .button(t("action.db.close"), Ribbon.Glyph.DATABASE_CLOSE, t("action.db.close.tip"), this::closeActiveDatabase)
                 .button(t("action.import"), Ribbon.Glyph.IMPORT, t("action.import.tip", key), this::importPgn)
                 .button(t("action.export"), Ribbon.Glyph.EXPORT, t("action.export.tip"), this::exportPgn)
@@ -4536,7 +4537,26 @@ public final class MainView extends JPanel {
         return false;
     }
 
+    /** The databases that were open lately and are not now, the latest first; one click opens one again. */
+    javax.swing.JPopupMenu recentMenu() {
+        javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
+        for (Path database : RecentDatabases.list()) {
+            boolean open = this.open.stream().anyMatch(tab -> tab.db.path().toAbsolutePath().normalize().equals(database));
+            if (!open && ChessDatabase.isDatabase(database)) {
+                javax.swing.JMenuItem item = new javax.swing.JMenuItem(String.valueOf(database.getFileName()));
+                item.setToolTipText(database.toString());
+                item.addActionListener(e -> openDatabase(database));
+                menu.add(item);
+            }
+        }
+        if (menu.getComponentCount() == 0) {
+            menu.add(new javax.swing.JMenuItem(t("action.db.recent.none"))).setEnabled(false);
+        }
+        return menu;
+    }
+
     private void useDatabase(ChessDatabase opened) {
+        RecentDatabases.add(opened.path());
         DatabaseTab tab = new DatabaseTab(opened);
         GameSource source = SourceList.ofDatabase(opened.path());
         tab.label = source == null ? null : source.toString();

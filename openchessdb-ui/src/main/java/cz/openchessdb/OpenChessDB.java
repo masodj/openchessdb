@@ -138,7 +138,12 @@ public final class OpenChessDB {
         Log.logStart(AboutDialog.version());
         // the databases of the last session again, and the one named on the command line in front
         List<Path> databases = new ArrayList<>(rememberedDatabases());
-        Path chosen = args.length > 0 ? Path.of(args[0]) : lastDatabase();
+        Path named = args.length > 0 ? Path.of(args[0]) : null;
+        if (!java.awt.GraphicsEnvironment.isHeadless()) {
+            // once: the databases open elsewhere can come into the folder of the portable program
+            named = PortableDatabases.offer(databases, named);
+        }
+        Path chosen = named != null ? named : lastDatabase();
         if (chosen != null && databases.stream().noneMatch(chosen::equals)) {
             databases.add(chosen);
         }

@@ -60,10 +60,65 @@ class PortableTest {
     }
 
     @Test
+    void databasesOpenElsewhereComeIntoTheFolderOfTheProgram(@TempDir Path dir) throws Exception {
+        Path home = Files.createDirectories(dir.resolve("OpenChessDB")), folder = home.resolve("databases");
+        Path elsewhere = dir.resolve("games").resolve("my.tby"), inside = home.resolve("own.tby"), other = dir.resolve("more").resolve("my.tby");
+        for (Path database : java.util.List.of(elsewhere, inside, other)) {
+            Files.createDirectories(database.getParent());
+            cz.openchessdb.db.ChessDatabase.create(database).close();
+        }
+        Path ofSource = dir.resolve("sources").resolve("twic.tby");
+        Files.createDirectories(ofSource.getParent());
+        cz.openchessdb.db.ChessDatabase.create(ofSource).close();
+        assertEquals(java.util.List.of(elsewhere, other),
+                PortableDatabases.outside(java.util.List.of(elsewhere, inside, elsewhere, other, ofSource, dir.resolve("gone.tby")), home, dir.resolve("sources")),
+                "not those in the folder, not those of the sources, not those that are gone");
+        // copied: the one it came from stays
+        Path first = PortableDatabases.target(folder, elsewhere);
+        assertEquals(folder.resolve("my.tby"), first);
+        assertTrue(PortableDatabases.bring(elsewhere, first, false));
+        assertTrue(cz.openchessdb.db.ChessDatabase.isDatabase(first) && cz.openchessdb.db.ChessDatabase.isDatabase(elsewhere));
+        // moved, and its name is taken
+        Path second = PortableDatabases.target(folder, other);
+        assertEquals(folder.resolve("my-2.tby"), second);
+        assertTrue(PortableDatabases.bring(other, second, true));
+        assertTrue(cz.openchessdb.db.ChessDatabase.isDatabase(second));
+        assertFalse(Files.exists(other));
+        assertFalse(Files.exists(other.resolveSibling("my.tby.moved")));
+        // reached by a link: the database comes whole, and the link and what it leads to stay
+        Path link = dir.resolve("link.tby");
+        try {
+            Files.createSymbolicLink(link, elsewhere);
+            Path third = PortableDatabases.target(folder, link);
+            assertFalse(PortableDatabases.bring(link, third, true), "not deleted");
+            assertTrue(cz.openchessdb.db.ChessDatabase.isDatabase(third) && cz.openchessdb.db.ChessDatabase.isDatabase(elsewhere) && Files.isSymbolicLink(link));
+        } catch (UnsupportedOperationException | java.nio.file.FileSystemException e) {
+            // a system that does not let this user make links
+        }
+        // the settings name the new places, wherever they named the old
+        Preferences settings = new TestPreferences().userRoot().node("portable-databases");
+        try {
+            settings.put("databases", elsewhere + "\n" + inside + "\n" + other);
+            settings.put("lastDatabase", other.toString());
+            settings.node("games").put("open", "3|" + elsewhere);
+            settings.put("beside", elsewhere + "-old");
+            PortableDatabases.repoint(settings, java.util.Map.of(elsewhere, first, other, second));
+            assertEquals(first + "\n" + inside + "\n" + second, settings.get("databases", null));
+            assertEquals(second.toString(), settings.get("lastDatabase", null));
+            assertEquals("3|" + first, settings.node("games").get("open", null));
+            assertEquals(elsewhere + "-old", settings.get("beside", null));
+        } finally {
+            settings.removeNode();
+        }
+    }
+
+    @Test
     void onlyTheFolderOfTheProgramItselfIsMarkedInAPath() {
         String sep = java.io.File.separator, home = sep + "stick" + sep + "OpenChessDB";
         assertEquals("${app}" + sep + "games.tby", PortablePreferences.marked(home + sep + "games.tby", home));
         assertEquals("${app}", PortablePreferences.marked(home, home));
+        // the program in the root of a disc: the folder is the disc itself
+        assertEquals("${app}\\games\\my.tby", PortablePreferences.marked("E:\\games\\my.tby", "E:"));
         assertEquals(home + "-old" + sep + "games.tby", PortablePreferences.marked(home + "-old" + sep + "games.tby", home), "a folder beside it");
         assertEquals(sep + "mnt" + home + sep + "x", PortablePreferences.marked(sep + "mnt" + home + sep + "x", home), "a folder of the same name elsewhere");
         assertEquals("Stockfish|${app}" + sep + "sf\n*${app}" + sep + "book.bin", PortablePreferences.marked("Stockfish|" + home + sep + "sf\n*" + home + sep + "book.bin", home));

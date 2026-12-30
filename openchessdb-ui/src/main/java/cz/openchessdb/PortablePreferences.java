@@ -55,7 +55,11 @@ public final class PortablePreferences implements PreferencesFactory {
             read.put(name, kept.getProperty(name));
         }
         known = read;
+        // without the separator the root of a disc ends with: E: and not E:\\, so that E:\\games is ${app}\\games
         String where = folder.toAbsolutePath().normalize().toString();
+        while (where.endsWith("/") || where.endsWith("\\")) {
+            where = where.substring(0, where.length() - 1);
+        }
         Node root = new Node(null, "");
         for (String name : kept.stringPropertyNames()) {
             int cut = name.lastIndexOf(SEPARATOR);
@@ -90,6 +94,11 @@ public final class PortablePreferences implements PreferencesFactory {
      * the folder is a whole part of a path: D:\OpenChessDB-old is another folder than D:\OpenChessDB.
      */
     static String marked(String text, String folder) {
+        return swapped(text, folder, APP);
+    }
+
+    /** A text with a folder in its paths replaced by another, only where the folder is a whole part of a path. */
+    static String swapped(String text, String folder, String other) {
         if (folder.isEmpty()) {
             return text;
         }
@@ -100,7 +109,7 @@ public final class PortablePreferences implements PreferencesFactory {
             char before = at == 0 ? '\n' : text.charAt(at - 1), after = end == text.length() ? '\n' : text.charAt(end);
             boolean whole = !Character.isLetterOrDigit(before) && before != '/' && before != '\\' && before != '.' && before != '-' && before != '_'
                     && (after == '/' || after == '\\' || after == '\n' || after == '\r' || after == '\t' || after == '|' || after == ';' || after == '"');
-            out.append(text, from, at).append(whole ? APP : folder);
+            out.append(text, from, at).append(whole ? other : folder);
             from = end;
         }
         return out.append(text.substring(from)).toString();

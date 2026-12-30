@@ -72,6 +72,12 @@ public final class SourceList {
                 System.getenv("LOCALAPPDATA"), System.getenv("XDG_DATA_HOME"));
     }
 
+    /** Where the system keeps the games of the sources, whatever folder the program was told to use. */
+    public static Path systemDirectory() {
+        return defaultDirectory(System.getProperty("os.name", ""), System.getProperty("user.home", "."),
+                System.getenv("LOCALAPPDATA"), System.getenv("XDG_DATA_HOME"));
+    }
+
     /** Where an application's own data belongs on each system. */
     static Path defaultDirectory(String os, String home, String localAppData, String xdgDataHome) {
         String system = os.toLowerCase();

@@ -14,6 +14,12 @@ import java.nio.file.Path;
 public final class Portable {
     static final String MARKER = "portable";
     private static Path data;
+    private static Path home;
+
+    /** The folder of the program that runs the portable way; null when it does not. */
+    static Path home() {
+        return data == null ? null : home;
+    }
     /** How many settings the first start took over from the system; -1 if they could not be reached. */
     private static int adopted;
 
@@ -60,6 +66,7 @@ public final class Portable {
             return; // a folder that cannot be written to, a disc that is read only: the usual places
         }
         data = folder;
+        Portable.home = home.toAbsolutePath().normalize();
         // before anything of the settings of the system is touched: the first to ask decides whose they are
         System.setProperty("java.util.prefs.PreferencesFactory", PortablePreferences.class.getName());
         if (PortablePreferences.toAdopt()) {

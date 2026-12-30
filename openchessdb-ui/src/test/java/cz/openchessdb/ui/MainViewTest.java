@@ -3801,6 +3801,30 @@ class MainViewTest {
     }
 
     @Test
+    void aDatabaseThatWasOpenLatelyIsOpenedAgainFromTheMenu() throws Exception {
+        try {
+            java.nio.file.Path path = view.activeTab().path().toAbsolutePath().normalize();
+            assertEquals(path, RecentDatabases.list().get(0), "the one opened last is first");
+            javax.swing.JPopupMenu menu = onEdt(view::recentMenu);
+            assertFalse(((javax.swing.JMenuItem) menu.getComponent(0)).isEnabled(), "it is open: nothing to offer");
+            javax.swing.SwingUtilities.invokeAndWait(view::closeActiveDatabase);
+            assertNull(view.activeTab());
+            javax.swing.JMenuItem item = (javax.swing.JMenuItem) onEdt(view::recentMenu).getComponent(0);
+            assertEquals(path.getFileName().toString(), item.getText());
+            javax.swing.SwingUtilities.invokeAndWait(item::doClick);
+            assertEquals(path, view.activeTab().path().toAbsolutePath().normalize());
+            // never more than ten, the latest first
+            for (int i = 0; i < 12; i++) {
+                RecentDatabases.add(path.resolveSibling("other" + i + ".tby"));
+            }
+            assertEquals(RecentDatabases.MOST, RecentDatabases.list().size());
+            assertEquals(path.resolveSibling("other11.tby"), RecentDatabases.list().get(0));
+        } finally {
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove("recentDatabases");
+        }
+    }
+
+    @Test
     void theMenuOfTheListSaysTheKeysOfTheNextAndThePreviousGame() {
         javax.swing.JPopupMenu menu = view.games().menu();
         javax.swing.JMenuItem next = java.util.Arrays.stream(menu.getComponents()).filter(c -> c instanceof javax.swing.JMenuItem)

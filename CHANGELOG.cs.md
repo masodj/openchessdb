@@ -28,7 +28,10 @@ Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELO
   do `AppData` ani do domovské složky
   a cesty do složky programu platí i na jiném disku nebo počítači. První spuštění převezme
   nastavení, které program na počítači měl; bez souboru `portable` ve své složce ukládá program
-  vše tam, kam dosud.
+  vše tam, kam dosud. Jednou se zeptá, zda má databáze otevřené odjinud z počítače i hlavní databázi zkopírovat
+  nebo přesunout do své složky.
+
+- *Nedávné* vedle *Otevřít* nabízí deset naposledy otevřených databází; klik některou znovu otevře.
 
 ## 2.0.0 – 2026-12-29
 
