@@ -22,11 +22,21 @@ public final class Portable {
     }
     /** How many settings the first start took over from the system; -1 if they could not be reached. */
     private static int adopted;
+    /** The file of the settings could not be read. */
+    private static boolean unread;
+    /** The settings the program has are those of its folder; false would be an error of the program. */
+    private static boolean mine;
 
     /** Says in the log, once there is one, that the program runs the portable way and what it took over. */
     static void report(org.slf4j.Logger log) {
         if (data != null) {
             log.info("Portable: everything is kept in {}", data);
+            if (!mine) {
+                log.error("Portable: the settings are NOT kept in the folder of the program but where the system has them");
+            }
+            if (unread) {
+                log.warn("Portable: the file of the settings could not be read; they hold for this run only");
+            }
             if (adopted != 0) {
                 log.info(adopted > 0 ? "Portable: {} settings taken over from this computer" : "Portable: the settings of this computer could not be read ({})", adopted);
             }
@@ -58,17 +68,29 @@ public final class Portable {
         if (home == null || !Files.exists(home.resolve(MARKER))) {
             return;
         }
-        Path folder = home.resolve("data");
+        Path folder = home.resolve("data"), settings = folder.resolve("settings.properties");
         try {
             Files.createDirectories(folder.resolve("logs"));
-            PortablePreferences.use(folder.resolve("settings.properties"), home);
+            if (!Files.exists(settings)) {
+                Files.writeString(settings, "");
+            }
+            if (!Files.isWritable(settings)) {
+                return;
+            }
         } catch (IOException | RuntimeException e) {
             return; // a folder that cannot be written to, a disc that is read only: the usual places
         }
         data = folder;
         Portable.home = home.toAbsolutePath().normalize();
-        // before anything of the settings of the system is touched: the first to ask decides whose they are
-        System.setProperty("java.util.prefs.PreferencesFactory", PortablePreferences.class.getName());
+        // Before anything else touches a class of the settings - PortablePreferences is one: the
+        // first to do so decides, once and for the whole run, whose settings the program has.
+        System.setProperty("java.util.prefs.PreferencesFactory", "cz.openchessdb.PortablePreferences");
+        try {
+            PortablePreferences.use(settings, home);
+        } catch (IOException | RuntimeException e) {
+            unread = true; // a file that cannot be read: the settings hold for this run only, the file stays as it is
+        }
+        mine = PortablePreferences.inUse();
         if (PortablePreferences.toAdopt()) {
             // the first start in this folder - or the first that can reach them: the settings the program had on this computer come along
             try {

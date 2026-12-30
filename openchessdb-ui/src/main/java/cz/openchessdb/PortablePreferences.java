@@ -84,6 +84,11 @@ public final class PortablePreferences implements PreferencesFactory {
         }
     }
 
+    /** Whether the settings the program gets are these: they are only if nothing asked for settings before these were named. */
+    static boolean inUse() {
+        return Preferences.userRoot() == user;
+    }
+
     /** Whether the settings of the computer are still to be taken over. */
     static synchronized boolean toAdopt() {
         return !adopted;
@@ -140,7 +145,8 @@ public final class PortablePreferences implements PreferencesFactory {
         int taken = 0;
         for (String key : from.keys()) {
             String value = from.get(key, null);
-            if (value != null && to.get(key, null) == null) { // what was set here since is not undone
+            // what was set here since is not undone; what is of a portable program is of that one, not of this
+            if (value != null && !key.startsWith("portable.") && to.get(key, null) == null) {
                 to.put(key, value);
                 taken++;
             }

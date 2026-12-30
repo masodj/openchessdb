@@ -74,7 +74,11 @@ final class PortableDatabases {
         outside.removeIf(database -> database.startsWith(sourcesBefore) && Files.exists(sourcesNow.resolve(database.getFileName().toString())));
         Path enginesBefore = sourcesBefore.resolveSibling("engines"), enginesNow = sourcesNow.resolveSibling("engines");
         boolean engines = !enginesBefore.equals(enginesNow) && Files.isDirectory(enginesBefore) && !Files.exists(enginesNow);
-        if ((outside.isEmpty() && !engines) || settings.getBoolean(ASKED, false)) {
+        boolean before = settings.getBoolean(ASKED, false);
+        org.slf4j.LoggerFactory.getLogger(PortableDatabases.class).info(
+                "Portable: {} databases known, {} of them outside {} ({}); engines to copy: {} ({}); asked before: {}",
+                known.size(), outside.size(), home, outside, engines, enginesBefore, before);
+        if ((outside.isEmpty() && !engines) || before) {
             return named;
         }
         // the list in a field that scrolls: with many sources it would push the buttons off the screen

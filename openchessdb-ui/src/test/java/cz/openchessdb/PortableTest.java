@@ -13,6 +13,25 @@ import org.junit.jupiter.api.io.TempDir;
 
 class PortableTest {
     @Test
+    void aPortableStartKeepsTheSettingsOfTheWholeProgramInItsFolder(@TempDir Path dir) throws Exception {
+        // in a run of its own: whose settings a program has is decided once, by the first that asks
+        Path home = Files.createDirectories(dir.resolve("OpenChessDB"));
+        Files.writeString(home.resolve(Portable.MARKER), "");
+        Files.createDirectories(home.resolve("data"));
+        Files.writeString(home.resolve("data").resolve("settings.properties"), "/cz/openchessdb|language=de\nadopted=true\n");
+        Process run = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-cp", System.getProperty("java.class.path"), "-Duser.home=" + dir.resolve("user"),
+                "-Djpackage.app-path=" + home.resolve("OpenChessDB.exe"), PortableProbe.class.getName())
+                .redirectErrorStream(true).start();
+        String said = new String(run.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(0, run.waitFor(), said);
+        assertTrue(said.contains("had=de"), said);
+        assertTrue(said.contains("inUse=true"), said);
+        assertTrue(Files.readString(home.resolve("data").resolve("settings.properties")).contains("probe=written"), "what the program sets is in its folder");
+        assertFalse(Files.exists(dir.resolve("user")), "and nothing is where the system keeps settings");
+    }
+
+    @Test
     void theFirstStartTakesTheSettingsOfTheComputerOver(@TempDir Path dir) throws Exception {
         Preferences computer = new TestPreferences().userRoot().node("portable-test");
         try {
@@ -20,6 +39,7 @@ class PortableTest {
             computer.node("cz/openchessdb").put("databases", "C:\\games\\my.tby");
             computer.node("cz/openchessdb/engines").putInt("threads", 4);
             computer.node("somebody/else").put("theirs", "stays");
+            computer.node("cz/openchessdb").putBoolean("portable.databases.asked", true); // not taken: this folder was not asked
             Path file = dir.resolve("data").resolve("settings.properties");
             PortablePreferences.use(file, dir);
             assertEquals(3, PortablePreferences.adopt(computer));
