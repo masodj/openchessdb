@@ -71,8 +71,12 @@ class PortableTest {
         Files.createDirectories(ofSource.getParent());
         cz.openchessdb.db.ChessDatabase.create(ofSource).close();
         assertEquals(java.util.List.of(elsewhere, other),
-                PortableDatabases.outside(java.util.List.of(elsewhere, inside, elsewhere, other, ofSource, dir.resolve("gone.tby")), home, dir.resolve("sources")),
-                "not those in the folder, not those of the sources, not those that are gone");
+                PortableDatabases.outside(java.util.List.of(elsewhere, inside, elsewhere, other, dir.resolve("gone.tby")), home),
+                "not those in the folder, not those that are gone");
+        // the games of a source come to the sources of the program, under their own name
+        assertEquals(home.resolve("data").resolve("sources").resolve("twic.tby"),
+                PortableDatabases.place(folder, dir.resolve("sources"), home.resolve("data").resolve("sources"), ofSource));
+        assertEquals(folder.resolve("my.tby"), PortableDatabases.place(folder, dir.resolve("sources"), home.resolve("data").resolve("sources"), elsewhere));
         // copied: the one it came from stays
         Path first = PortableDatabases.target(folder, elsewhere);
         assertEquals(folder.resolve("my.tby"), first);
@@ -85,6 +89,16 @@ class PortableTest {
         assertTrue(cz.openchessdb.db.ChessDatabase.isDatabase(second));
         assertFalse(Files.exists(other));
         assertFalse(Files.exists(other.resolveSibling("my.tby.moved")));
+        assertFalse(Files.exists(folder.resolve("my-2.tby.part")), "nothing half done stays");
+        // what a source remembers of its download comes with its database
+        Files.writeString(ofSource.resolveSibling("twic.state"), "1676");
+        Files.writeString(ofSource.resolveSibling("twic.games"), "a\nb");
+        Path sources = Files.createDirectories(home.resolve("data").resolve("sources"));
+        assertTrue(PortableDatabases.bring(ofSource, sources.resolve("twic.tby"), true));
+        PortableDatabases.remembered(ofSource, sources.resolve("twic.tby"), true);
+        assertEquals("1676", Files.readString(sources.resolve("twic.state")));
+        assertEquals("a\nb", Files.readString(sources.resolve("twic.games")));
+        assertFalse(Files.exists(ofSource.resolveSibling("twic.state")) || Files.exists(ofSource.resolveSibling("twic.games")));
         // reached by a link: the database comes whole, and the link and what it leads to stay
         Path link = dir.resolve("link.tby");
         try {
@@ -102,7 +116,7 @@ class PortableTest {
             settings.put("lastDatabase", other.toString());
             settings.node("games").put("open", "3|" + elsewhere);
             settings.put("beside", elsewhere + "-old");
-            PortableDatabases.repoint(settings, java.util.Map.of(elsewhere, first, other, second));
+            PortableDatabases.repoint(settings, java.util.Map.of(elsewhere.toString(), first.toString(), other.toString(), second.toString()));
             assertEquals(first + "\n" + inside + "\n" + second, settings.get("databases", null));
             assertEquals(second.toString(), settings.get("lastDatabase", null));
             assertEquals("3|" + first, settings.node("games").get("open", null));
