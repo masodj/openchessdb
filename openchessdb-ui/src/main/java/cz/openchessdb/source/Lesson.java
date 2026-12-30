@@ -401,7 +401,18 @@ public final class Lesson implements AutoCloseable {
 
     /** The trainer's board, for the others; what was sent last is not sent again. */
     public synchronized void show(GameTree game, MoveNode at, boolean flipped) {
-        String state = write(game, at, flipped);
+        show(game, at, flipped, null);
+    }
+
+    /**
+     * The trainer's board, for the others, with only so much of the game as was shown: the moves
+     * and variations the trainer has not come to yet stay with the trainer.
+     *
+     * @param shown says of a move whether the others may see it; null if they may see all. The move
+     *              the board is at and those before it are to be among them.
+     */
+    public synchronized void show(GameTree game, MoveNode at, boolean flipped, java.util.function.Predicate<MoveNode> shown) {
+        String state = write(game, at, flipped, shown);
         if (trainer && !state.equals(lastState)) {
             lastState = state;
             long wait = sentAt + PACE_MILLIS - System.currentTimeMillis();
@@ -460,6 +471,73 @@ public final class Lesson implements AutoCloseable {
      * a browser, which knows no chess: the position, the last move, the arrows and squares, the
      * moves that led there and what is said of the move.
      */
+    static String write(GameTree game, MoveNode at, boolean flipped, java.util.function.Predicate<MoveNode> shown) {
+        if (shown == null) {
+            return write(game, at, flipped);
+        }
+        GameTree part = game.copy();
+        MoveNode[] twin = {part.root()};
+        prune(part, game.root(), part.root(), at, shown, twin);
+        return write(part, twin[0], flipped);
+    }
+
+    /** Takes out of the copy what is not shown; the move of the copy that stands for the given one is kept in found. */
+    private static void prune(GameTree part, MoveNode real, MoveNode copy, MoveNode at, java.util.function.Predicate<MoveNode> shown, MoveNode[] found) {
+        if (real == at) {
+            found[0] = copy;
+        }
+        List<MoveNode> twins = List.copyOf(copy.children());
+        for (int i = 0; i < twins.size(); i++) {
+            MoveNode child = real.children().get(i);
+            if (shown.test(child)) {
+                prune(part, child, twins.get(i), at, shown, found);
+            } else {
+                part.delete(twins.get(i));
+            }
+        }
+    }
+
+    /**
+     * The way to a move as the others know it, who see only what was shown: at every step, which
+     * of the shown moves it is.
+     */
+    public static List<Integer> shownPath(MoveNode node, java.util.function.Predicate<MoveNode> shown) {
+        List<Integer> path = new ArrayList<>();
+        for (MoveNode n = node; !n.isRoot(); n = n.parent()) {
+            int index = 0;
+            for (MoveNode sibling : n.parent().children()) {
+                if (sibling == n) {
+                    break;
+                }
+                index += shown == null || shown.test(sibling) ? 1 : 0;
+            }
+            path.add(0, index);
+        }
+        return path;
+    }
+
+    /** The move at the end of such a way, or null if there is none: the game changed meanwhile. */
+    public static MoveNode shownAt(MoveNode root, List<Integer> path, java.util.function.Predicate<MoveNode> shown) {
+        MoveNode at = root;
+        for (int step : path) {
+            MoveNode next = null;
+            int index = 0;
+            for (MoveNode child : at.children()) {
+                if (shown == null || shown.test(child)) {
+                    if (index++ == step) {
+                        next = child;
+                        break;
+                    }
+                }
+            }
+            if (next == null) {
+                return null;
+            }
+            at = next;
+        }
+        return at;
+    }
+
     static String write(GameTree game, MoveNode at, boolean flipped) {
         List<Integer> path = new ArrayList<>();
         List<String> moves = new ArrayList<>();

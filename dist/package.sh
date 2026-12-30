@@ -50,6 +50,7 @@ cp -R "$ROOT/licenses" "$WORK/input/licenses"
 MODULES=java.base,java.desktop,java.prefs,java.logging,java.management,java.xml,java.naming,java.net.http
 COMMON=(--name OpenChessDB --input "$WORK/input" --main-jar "$(basename "$JAR")" --main-class cz.openchessdb.OpenChessDB
     --java-options "--enable-native-access=ALL-UNNAMED"
+    --java-options "--add-opens=java.prefs/java.util.prefs=ALL-UNNAMED"
     --vendor "Martin Sobek" --copyright "Copyright (c) 2026 Martin Sobek"
     --description "Chess database" --dest "$OUT")
 
@@ -96,7 +97,11 @@ Linux)
         --strip-native-commands --output "$WORK/runtime"
     LINUX=(--runtime-image "$WORK/runtime" --app-version "$VERSION" --icon "$WORK/icons/openchessdb.png")
     "${JAVA_BIN}jpackage" --type app-image "${COMMON[@]}" "${LINUX[@]}"
+    # The .tar.gz is the portable program: with this file in its folder, settings, log and downloads
+    # stay in the folder "data" beside it. The packages below do not have it.
+    echo "With this file here, OpenChessDB keeps its settings, its log and what it downloads in the folder 'data' beside it. Delete the file to have them in the usual places of the system." > "$OUT/OpenChessDB/portable"
     tar -C "$OUT" -czf "$OUT/OpenChessDB-$VERSION-linux-$ARCH.tar.gz" OpenChessDB
+    rm -f "$OUT/OpenChessDB/portable"
     cp "$WORK/runtime/lib/libjsound.so" "$WORK/libjsound.so"
     rm -f "$WORK/runtime/lib/libjsound.so"
     if [ "$WANT" = installer ]; then

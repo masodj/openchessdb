@@ -4897,6 +4897,20 @@ public final class MainView extends JPanel {
                 Sounds.play(Sounds.Kind.CAPTURE);
             }
         });
+        boolean lessonBefore = Sounds.lessonOn();
+        javax.swing.JCheckBox lessonSounds = new javax.swing.JCheckBox(t("sounds.lesson"), lessonBefore);
+        JButton chime = new JButton(t("sounds.try"));
+        lessonSounds.addActionListener(e -> {
+            Sounds.saveLesson(lessonSounds.isSelected());
+            Sounds.play(Sounds.Kind.MESSAGE);
+        });
+        chime.addActionListener(e -> {
+            if (!Sounds.lessonOn()) {
+                lessonSounds.doClick();
+            } else {
+                Sounds.play(Sounds.Kind.HAND);
+            }
+        });
         JLabel speak = new JLabel(t("sounds.voice"));
         speak.setToolTipText(t("sounds.voice.tip"));
         JComboBox<String> voices = new JComboBox<>(new String[] {t("voice.loading")});
@@ -4953,11 +4967,18 @@ public final class MainView extends JPanel {
         p.add(knock, c);
         c.gridy = 1;
         c.gridx = 0;
+        c.gridwidth = 2;
+        p.add(lessonSounds, c);
+        c.gridwidth = 1;
+        c.gridx = 2;
+        p.add(chime, c);
+        c.gridy = 2;
+        c.gridx = 0;
         c.gridwidth = 3;
         c.insets = new java.awt.Insets(14, 0, 4, 8);
         p.add(speak, c);
         c.insets = new java.awt.Insets(4, 22, 4, 8);
-        c.gridy = 2;
+        c.gridy = 3;
         c.gridwidth = 1;
         p.add(new JLabel(t("voice.label")), c);
         c.insets = new java.awt.Insets(4, 0, 4, 8);
@@ -4968,6 +4989,7 @@ public final class MainView extends JPanel {
         if (JOptionPane.showConfirmDialog(window(), p, t("sounds.title"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE)
                 != JOptionPane.OK_OPTION) {
             Sounds.save(boardBefore); // as it was
+            Sounds.saveLesson(lessonBefore);
             Speech.setVoice(language, voiceBefore);
         }
     }

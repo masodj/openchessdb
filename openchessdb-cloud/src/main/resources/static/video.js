@@ -18,6 +18,13 @@
       failed: 'K videu se nepodařilo připojit: {0}', denied: 'Prohlížeč to nedovolil: {0}',
       watch: 'V této lekci se díváte a posloucháte; vidět a slyšet je jen trenér.', gone: 'Video skončilo.',
       silent: 'video server neodpovídá'
+    },
+    de: {
+      join: 'Dem Video beitreten', connecting: 'Verbindung zum Video wird hergestellt…', leave: 'Video verlassen', left: 'Sie haben das Video verlassen.',
+      mic: 'Mikrofon', cam: 'Kamera', sound: 'Ton einschalten', you: 'Sie',
+      failed: 'Dem Video konnte nicht beigetreten werden: {0}', denied: 'Der Browser hat es nicht erlaubt: {0}',
+      watch: 'In diesem Unterricht sehen und hören Sie zu; zu sehen und zu hören ist nur der Trainer.', gone: 'Das Video ist beendet.',
+      silent: 'der Videoserver antwortet nicht'
     }
   };
   var loading = null;

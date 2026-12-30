@@ -74,7 +74,7 @@ final class LessonSession implements Lesson.Listener {
         if (front) {
             pane.gameTabs.setSelectedComponent(panel);
         }
-        lesson.show(pane.tree, pane.current, pane.board.isFlipped());
+        showBoard();
     }
 
     /**
@@ -164,7 +164,8 @@ final class LessonSession implements Lesson.Listener {
     private final javax.swing.JToggleButton ask = new javax.swing.JToggleButton(t("lesson.ask")), lock = new javax.swing.JToggleButton(t("lesson.lock"));
     /** The trainer's question: whether it is asked, of which position, and who answered what - by number, as notation. */
     private boolean asking;
-    private List<Integer> asked = List.of();
+    /** The move itself, not the way to it: the way changes as more of the game is shown. */
+    private MoveNode asked;
     private final java.util.Map<Integer, String> answers = new java.util.LinkedHashMap<>();
     /** Here, of one who is asked: the answer that was sent. */
     private String answered;
@@ -196,6 +197,46 @@ final class LessonSession implements Lesson.Listener {
         return new LessonSession(outside, pane, service, code, name);
     }
 
+    /** The moves the trainer has been at, in any game of the lesson: what the others see of a game, unless they see all of it. */
+    private final java.util.Set<MoveNode> shown = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+    /** Whether the others see the whole game of the lesson, also what the trainer has not come to yet. */
+    private boolean whole = java.util.prefs.Preferences.userRoot().node("cz/openchessdb").getBoolean("lesson.whole", false);
+    private final javax.swing.JCheckBox wholeBox = new javax.swing.JCheckBox(t("lesson.whole"));
+
+    /** Of a move, whether the others may see it; null if they see everything. */
+    private java.util.function.Predicate<MoveNode> seenByOthers() {
+        return whole ? null : shown::contains;
+    }
+
+    /** Sends the trainer's board to the others: the move it is at, and those before it, are shown from now on. */
+    private void showBoard() {
+        for (MoveNode n = pane.current; n != null && !n.isRoot() && shown.add(n); n = n.parent()) {
+            // marked on the way
+        }
+        lesson.show(pane.tree, pane.current, pane.board.isFlipped(), seenByOthers());
+    }
+
+    /** The way to a move as the others know it. */
+    private List<Integer> pathForOthers(MoveNode node) {
+        return Lesson.shownPath(node, seenByOthers());
+    }
+
+    boolean whole() {
+        return whole;
+    }
+
+    /** The trainer lets the others see the whole game, or only what was shown. */
+    void setWhole(boolean all) {
+        if (trainer && all != whole) {
+            whole = all;
+            wholeBox.setSelected(all);
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").putBoolean("lesson.whole", all);
+            if (on && !over) {
+                showBoard();
+            }
+        }
+    }
+
     private void build() {
         JButton copy = new JButton(t("lesson.copy")), video = new JButton(t("lesson.video"));
         copy.setToolTipText(t("lesson.copy.tip"));
@@ -205,7 +246,12 @@ final class LessonSession implements Lesson.Listener {
         back.addActionListener(e -> backToTrainer());
         back.setVisible(false);
         JPanel buttons = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0));
+        JButton qr = new JButton(t("lesson.qr"));
+        qr.setName("lesson.qr.show");
+        qr.setToolTipText(t("lesson.qr.tip"));
+        qr.addActionListener(e -> showLink());
         buttons.add(copy);
+        buttons.add(qr);
         buttons.add(video);
         buttons.add(back);
         panel.addHierarchyListener(e -> {
@@ -219,9 +265,13 @@ final class LessonSession implements Lesson.Listener {
         ask.addActionListener(e -> ask(ask.isSelected()));
         lock.setToolTipText(t("lesson.lock.tip"));
         lock.addActionListener(e -> lock(lock.isSelected()));
+        wholeBox.setSelected(whole);
+        wholeBox.setToolTipText(t("lesson.whole.tip"));
+        wholeBox.addActionListener(e -> setWhole(wholeBox.isSelected()));
         if (trainer) {
             buttons.add(ask);
             buttons.add(lock);
+            buttons.add(wholeBox);
         } else {
             buttons.add(hand);
         }
@@ -291,7 +341,7 @@ final class LessonSession implements Lesson.Listener {
         at.gridwidth = 2;
         at.anchor = java.awt.GridBagConstraints.WEST;
         at.insets = new java.awt.Insets(0, 0, 10, 0);
-        all.add(new javax.swing.JLabel(t("lesson.begun.note", code)), at);
+        all.add(new javax.swing.JLabel(trainer ? t("lesson.begun.note", code) : t("lesson.link.note", code)), at);
         javax.swing.JTextField address = new javax.swing.JTextField(link(), Math.min(60, Math.max(30, link().length())));
         address.setEditable(false);
         address.setName("lesson.link");
@@ -319,18 +369,73 @@ final class LessonSession implements Lesson.Listener {
         at.fill = java.awt.GridBagConstraints.NONE;
         at.insets = new java.awt.Insets(0, 0, 0, 0);
         all.add(copyIt, at);
+        // the link as a QR code, for a phone to read off the screen, and to pass on as a picture
+        java.awt.image.BufferedImage code = QrCode.picture(link(), 4);
+        if (code != null) {
+            javax.swing.JLabel shown = new javax.swing.JLabel(new javax.swing.ImageIcon(code));
+            shown.setName("lesson.qr");
+            at.gridx = 0;
+            at.gridy = 2;
+            at.anchor = java.awt.GridBagConstraints.CENTER;
+            at.insets = new java.awt.Insets(12, 0, 0, 8);
+            all.add(shown, at);
+            JButton copyCode = new JButton(t("lesson.begun.qr"));
+            copyCode.setName("lesson.qr.copy");
+            copyCode.setToolTipText(t("lesson.begun.qr.tip"));
+            copyCode.addActionListener(e -> {
+                if (copyQr()) {
+                    copyCode.setText(t("lesson.begun.copied"));
+                }
+            });
+            at.gridx = 1;
+            at.anchor = java.awt.GridBagConstraints.SOUTH;
+            at.insets = new java.awt.Insets(12, 0, 0, 0);
+            all.add(copyCode, at);
+        }
         return all;
     }
 
     /** Shows the trainer the link of the lesson that began, in a window that is not in the way of the lesson. */
     private void showBegun() {
+        showLink(t("lesson.begun.title"));
+    }
+
+    /** Shows the link of the lesson and its QR code again, whenever somebody else is to be let in. */
+    void showLink() {
+        if (on && !over) {
+            showLink(t("lesson.qr.title", code));
+        }
+    }
+
+    private void showLink(String title) {
         if (java.awt.GraphicsEnvironment.isHeadless()) {
             return;
         }
         javax.swing.JOptionPane message = new javax.swing.JOptionPane(begunPanel(), javax.swing.JOptionPane.INFORMATION_MESSAGE);
-        javax.swing.JDialog dialog = message.createDialog(SwingUtilities.getWindowAncestor(pane), t("lesson.begun.title"));
+        javax.swing.JDialog dialog = message.createDialog(SwingUtilities.getWindowAncestor(pane), title);
         dialog.setModal(false);
         dialog.setVisible(true);
+    }
+
+    /** The link of the lesson as a QR code, big enough to be pasted and read; null if the link is too long for one. */
+    java.awt.image.BufferedImage qrPicture() {
+        return QrCode.picture(link(), 10);
+    }
+
+    /** Puts the QR code of the link on the clipboard, as a picture. */
+    boolean copyQr() {
+        java.awt.image.BufferedImage picture = on ? qrPicture() : null;
+        if (picture == null) {
+            return false;
+        }
+        try {
+            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new GamePane.PictureOnClipboard(picture), null);
+            outside.status(t("lesson.qr.copied", code));
+            return true;
+        } catch (RuntimeException e) { // no clipboard to be had, or it is busy
+            outside.status(link());
+            return false;
+        }
     }
 
     void copyLink() {
@@ -390,7 +495,7 @@ final class LessonSession implements Lesson.Listener {
         }
         ask.setSelected(on);
         if (on) {
-            asked = path(pane.current);
+            asked = pane.current;
             answers.clear();
             talk.append(t("lesson.ask.begun") + "\n");
         } else {
@@ -485,7 +590,7 @@ final class LessonSession implements Lesson.Listener {
         }
         if (trainer) {
             if (on) {
-                lesson.show(pane.tree, pane.current, pane.board.isFlipped());
+                showBoard();
             }
         } else if (!applying && latest != null && !moving && following && (hasWord() || asking) && !pane.current.isRoot()
                 && latest.pgn().equals(shownPgn) && path(pane.current.parent()).equals(latest.path())) {
@@ -598,7 +703,7 @@ final class LessonSession implements Lesson.Listener {
             pane.gameTabs.setSelectedComponent(panel);
             outside.changed();
             if (trainer) {
-                lesson.show(pane.tree, pane.current, pane.board.isFlipped());
+                showBoard();
                 showBegun();
             }
         });
@@ -622,10 +727,13 @@ final class LessonSession implements Lesson.Listener {
             talk.append(from + ": " + text + "\n");
             talk.setCaretPosition(talk.getDocument().getLength());
             // what another said while the tab is not looked at is news: the tab and the window say so
-            if (!said.remove(text) && !panel.isShowing()) {
-                unread++;
-                retitle();
-                outside.changed();
+            if (!said.remove(text)) {
+                Sounds.play(Sounds.Kind.MESSAGE);
+                if (!panel.isShowing()) {
+                    unread++;
+                    retitle();
+                    outside.changed();
+                }
             }
         });
     }
@@ -633,6 +741,19 @@ final class LessonSession implements Lesson.Listener {
     @Override
     public void people(List<Lesson.Person> now) {
         SwingUtilities.invokeLater(() -> {
+            // a hand that was not up before is heard by the trainer
+            java.util.Set<Integer> up = new java.util.HashSet<>();
+            for (Lesson.Person person : who) {
+                if (person.hand()) {
+                    up.add(person.id());
+                }
+            }
+            for (Lesson.Person person : now) {
+                if (trainer && person.hand() && !up.contains(person.id())) {
+                    Sounds.play(Sounds.Kind.HAND);
+                    break;
+                }
+            }
             who = now;
             showPeople();
             retitle();
@@ -700,15 +821,14 @@ final class LessonSession implements Lesson.Listener {
     @Override
     public void answer(int from, List<Integer> path, String uci) {
         SwingUtilities.invokeLater(() -> {
-            if (over || !trainer || !asking || !path.equals(asked)) {
+            MoveNode at = asked;
+            if (over || !trainer || !asking || at == null) {
                 return;
             }
-            MoveNode at = pane.tree.root();
-            for (int step : asked) {
-                if (step < 0 || step >= at.children().size()) {
-                    return; // the game changed since the question
-                }
-                at = at.children().get(step);
+            // the way to the move of the question as the others know it now; nowhere, if the game changed since
+            List<Integer> way = pathForOthers(at);
+            if (!path.equals(way) || Lesson.shownAt(pane.tree.root(), way, seenByOthers()) != at) {
+                return;
             }
             int[] legal = new int[cz.openchessdb.db.chess.Board.MAX_MOVES];
             int n = at.board().legalMoves(legal);
@@ -730,7 +850,7 @@ final class LessonSession implements Lesson.Listener {
             for (Lesson.Person person : who) {
                 theirs |= person.id() == from && person.word();
             }
-            if (over || !trainer || !theirs || !path.equals(path(pane.current))) {
+            if (over || !trainer || !theirs || !path.equals(pathForOthers(pane.current))) {
                 return;
             }
             int[] legal = new int[cz.openchessdb.db.chess.Board.MAX_MOVES];

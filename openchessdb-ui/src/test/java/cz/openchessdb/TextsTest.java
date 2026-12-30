@@ -69,7 +69,7 @@ class TextsTest {
 
     @Test
     void everyPatternIsValid() throws IOException {
-        for (String language : new String[] {"", "cs"}) {
+        for (String language : new String[] {"", "cs", "de"}) {
             Properties p = load(language);
             for (String key : p.stringPropertyNames()) {
                 if (!parameters(p.getProperty(key)).isEmpty()) {

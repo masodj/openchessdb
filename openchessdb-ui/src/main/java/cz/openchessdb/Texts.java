@@ -18,7 +18,7 @@ import javax.swing.UIManager;
  */
 public final class Texts {
     /** The languages on offer, English first. */
-    public static final List<Locale> LANGUAGES = List.of(Locale.ENGLISH, Locale.forLanguageTag("cs"));
+    public static final List<Locale> LANGUAGES = List.of(Locale.ENGLISH, Locale.forLanguageTag("cs"), Locale.GERMAN);
 
     private static final String BUNDLE = "cz.openchessdb.messages";
     private static final String PREFERENCE = "language";

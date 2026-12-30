@@ -87,7 +87,9 @@ public final class KibitzerPanel extends JPanel {
             editor.getTextField().setFocusable(false);
         }
         lineCount.setFocusable(false);
+        lineCount.setValue(keptLines(config.name())); // as many lines as this engine showed the last time
         lineCount.addChangeListener(e -> {
+            keepLines(config.name(), (Integer) lineCount.getValue());
             if (engine != null) {
                 clearLines();
                 engine.setLines((Integer) lineCount.getValue());
@@ -161,6 +163,38 @@ public final class KibitzerPanel extends JPanel {
     }
 
     /** The engine this kibitzer runs. */
+    /** Under what the number of lines of the engine of the name is kept: names can be longer than a key may be. */
+    private static String linesKey(String engine) {
+        return "kibitzer.lines." + Integer.toHexString(engine.hashCode());
+    }
+
+    /** How many lines the engine of the name showed the last time; one if it never showed any. */
+    static int keptLines(String engine) {
+        try {
+            return Math.max(1, Math.min(5, java.util.prefs.Preferences.userRoot().node("cz/openchessdb").getInt(linesKey(engine), 1)));
+        } catch (RuntimeException e) {
+            return 1;
+        }
+    }
+
+    private static void keepLines(String engine, int lines) {
+        try {
+            java.util.prefs.Preferences.userRoot().node("cz/openchessdb").putInt(linesKey(engine), lines);
+        } catch (RuntimeException e) {
+            // kept for this session only
+        }
+    }
+
+    /** How many lines the kibitzer shows. */
+    int lines() {
+        return (Integer) lineCount.getValue();
+    }
+
+    /** As the user sets it with the arrows of the field. */
+    void setLines(int lines) {
+        lineCount.setValue(lines);
+    }
+
     public EngineConfig config() {
         return config;
     }

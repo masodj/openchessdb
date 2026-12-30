@@ -10,7 +10,7 @@ import java.util.prefs.Preferences;
 public final class SourceList {
     private static final String SOURCES = "sources";
     /** A system property that names the directory of the downloaded games, instead of the usual one. */
-    static final String DIRECTORY_PROPERTY = "openchessdb.sources.dir";
+    public static final String DIRECTORY_PROPERTY = "openchessdb.sources.dir";
 
     private SourceList() {}
 

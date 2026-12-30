@@ -2,6 +2,34 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 2.0.1 – 2026-12-30
+
+- German: the program speaks German (*Settings → Language*), with the German letters of the
+  pieces in the notation; so do the page of a lesson in the browser and the website.
+
+- Lessons: of the game, the others see only the moves and variations the trainer has been at -
+  what is still to come stays with the trainer -, unless *Students see the whole game* is ticked
+  in the tab of the lesson.
+
+- Lessons: the window that shows the link of a lesson that began has the link as a QR code too,
+  to be read off the screen by a phone, and a button that copies the code as a picture; *QR code*
+  in the tab of the lesson shows the window again.
+
+- Lessons: a message in the talk and a hand that goes up are heard; *Settings → Sounds* has a
+  switch for the sounds of a lesson.
+
+- The service of the lessons writes its log to a file as well as to the console: a file a day,
+  packed, kept for 30 days (`openchessdb-cloud/README.md` says where and how to change it).
+
+- A kibitzer shows as many lines as its engine showed the last time: the number is kept for
+  every engine.
+
+- The Windows `.zip` and the Linux `.tar.gz` are portable now: settings, log, downloaded games and
+  engines stay in the folder `data` in the folder of the program, nothing is written to the registry, to `AppData` or to the home folder, and
+  paths into the folder of the program hold on another disc or computer. Its first start takes
+  the settings the program had on the computer over; without the file `portable` in its folder the
+  program keeps everything where it did before.
+
 ## 2.0.0 – 2026-12-29
 
 - The dividers between the game and the list of the games, and between the board and the

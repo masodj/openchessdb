@@ -35,8 +35,30 @@ var TEXTS = {
     back: 'Zpět k lekci', away: 'Díváte se na jinou pozici, než ukazuje trenér.',
     download: 'Stáhnout PGN', downloadTip: 'Uloží partii lekce tak, jak ji má teď trenér, s variantami a komentáři',
     own: 'Vaše tahy:', moveTip: 'Kliknutím zobrazíte pozici; šipkami na klávesnici procházíte partii'
+  },
+  de: {
+    title: 'Am Unterricht teilnehmen', lead: 'leitet den Unterricht',
+    about: 'Folgen Sie einem Unterricht auf einem gemeinsamen Brett. Geben Sie den Code ein, den Sie von Ihrem Trainer erhalten haben.',
+    code: 'Code des Unterrichts', name: 'Ihr Name', go: 'Teilnehmen', say: 'Senden', video: 'Video des Unterrichts öffnen',
+    connecting: 'Verbindung wird hergestellt…', head: 'Unterricht {0}', waiting: 'Die Verbindung wurde unterbrochen; neuer Versuch…',
+    over: 'Der Trainer hat den Unterricht beendet.', nolesson: 'Es gibt keinen Unterricht mit diesem Code.', full: 'Der Unterricht ist voll.',
+    busy: 'Im Moment laufen zu viele Unterrichte. Versuchen Sie es später noch einmal.', lost: 'Die Verbindung zum Unterricht ist verloren gegangen.', notyet: 'Der Trainer hat noch kein Brett gezeigt.',
+    hand: 'Hand heben', handTip: 'Bittet den Trainer um das Wort: Damit ziehen Sie auf dem Brett des Unterrichts',
+    word: 'Unterricht {0} – Sie haben das Wort: Machen Sie einen Zug', hasHand: 'meldet sich', hasWord: 'hat das Wort',
+    asked: 'Unterricht {0} – der Trainer fragt: Finden Sie den Zug und spielen Sie ihn', answered: 'Ihre Antwort: {0} (ein anderer Zug ändert sie)',
+    hasAnswered: 'hat geantwortet', kicked: 'Der Trainer hat Sie aus dem Unterricht entfernt.',
+    locked: 'Der Unterricht ist gesperrt: Der Trainer lässt niemanden mehr hinein.',
+    back: 'Zurück zum Unterricht', away: 'Sie sehen eine andere Stellung als die, die der Trainer zeigt.',
+    download: 'PGN herunterladen', downloadTip: 'Speichert die Partie des Unterrichts so, wie der Trainer sie jetzt hat, mit Varianten und Kommentaren',
+    own: 'Ihre Züge:', moveTip: 'Klicken, um die Stellung zu sehen; mit den Pfeiltasten gehen Sie durch die Partie'
   }
 };
+
+/** The language of the page: that of the browser if the page has it, English otherwise. */
+function languageOf(wanted, texts) {
+  var two = String(wanted || '').toLowerCase().substring(0, 2);
+  return Object.prototype.hasOwnProperty.call(texts, two) ? two : 'en';
+}
 var ARROW_COLOURS = { G: '#15781b', R: '#c81e1e', Y: '#e6c800', B: '#006ec8' };
 
 /** The pieces of a FEN by square, a8 first: '' for an empty square, the letter of the piece otherwise. */
@@ -255,6 +277,28 @@ function nodeAt(tree, path) {
   return node || null;
 }
 
+/** The moves that lead to a move of a tree, as they are written. */
+function movesTo(node) {
+  var moves = [];
+  for (var n = node; n.parent; n = n.parent) {
+    moves.unshift(n.san);
+  }
+  return moves;
+}
+
+/** The move of a tree that the moves lead to; null if the tree does not have them. Which of the moves that follow one it is may differ from tree to tree. */
+function nodeByMoves(tree, moves) {
+  var node = tree.root;
+  for (var i = 0; node && i < moves.length; i++) {
+    var next = null;
+    for (var j = 0; j < node.children.length && !next; j++) {
+      if (node.children[j].san === moves[i]) { next = node.children[j]; }
+    }
+    node = next;
+  }
+  return node || null;
+}
+
 /** The way to a move of a tree. */
 function pathOf(node) {
   var path = [];
@@ -271,13 +315,13 @@ function numberAfter(fen) {
 }
 
 if (typeof module !== 'undefined') {
-  module.exports = { squaresOf: squaresOf, indexOf: indexOf, nameOf: nameOf, seatsOf: seatsOf, parts: parts, socketAddress: socketAddress,
-    pgnParts: pgnParts, headOf: headOf, fileOf: fileOf, marksOf: marksOf, plain: plain, treeOf: treeOf, nodeAt: nodeAt, pathOf: pathOf, numberAfter: numberAfter };
+  module.exports = { movesTo: movesTo, nodeByMoves: nodeByMoves, squaresOf: squaresOf, indexOf: indexOf, nameOf: nameOf, seatsOf: seatsOf, parts: parts, socketAddress: socketAddress,
+    TEXTS: TEXTS, languageOf: languageOf, pgnParts: pgnParts, headOf: headOf, fileOf: fileOf, marksOf: marksOf, plain: plain, treeOf: treeOf, nodeAt: nodeAt, pathOf: pathOf, numberAfter: numberAfter };
 }
 
 if (typeof document !== 'undefined') {
   (function () {
-    var lang = (navigator.language || 'en').toLowerCase().indexOf('cs') === 0 ? 'cs' : 'en';
+    var lang = languageOf(navigator.language, TEXTS);
     var T = TEXTS[lang];
     document.documentElement.lang = lang;
     var $ = function (id) { return document.getElementById(id); };
@@ -369,9 +413,10 @@ if (typeof document !== 'undefined') {
       if (!rules || !shown || typeof shown.pgn !== 'string') {
         tree = lead = null;
       } else if (!tree || tree.pgn !== shown.pgn) {
-        var kept = !following && spot ? pathOf(spot) : null;
+        // by its moves, not by which of the moves that follow it is: the game grows as the trainer shows more of it
+        var kept = !following && spot ? movesTo(spot) : null;
         try { tree = treeOf(shown.pgn, rules.Chess); } catch (e) { tree = null; }
-        spot = tree && kept ? nodeAt(tree, kept) : null;
+        spot = tree && kept ? nodeByMoves(tree, kept) : null;
       }
       lead = tree ? nodeAt(tree, shown.path) : null;
       // the trainer's move must be in the tree, at the position that came with it: the board goes by what came otherwise

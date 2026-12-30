@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenChessDB – kostenlose, quelloffene Schachdatenbank</title>
+<meta name="description" content="OpenChessDB ist eine kostenlose, quelloffene Schachdatenbank für Windows, macOS und Linux: Millionen von Partien, sofortige Stellungssuche, Import von PGN und ChessBase-Datenbanken (CBH, 2CBH, CBV), Engines, automatische Kommentare, Druck, Partien von Lichess und Chess.com.">
+<link rel="canonical" href="https://openchessdb.com/de/">
+<link rel="alternate" hreflang="en" href="https://openchessdb.com/">
+<link rel="alternate" hreflang="cs" href="https://openchessdb.cz/">
+<link rel="alternate" hreflang="de" href="https://openchessdb.com/de/">
+<link rel="alternate" hreflang="x-default" href="https://openchessdb.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenChessDB">
+<meta property="og:url" content="https://openchessdb.com/de/">
+<meta property="og:locale" content="de_DE">
+<meta property="og:locale:alternate" content="en_US">
+<meta property="og:locale:alternate" content="cs_CZ">
+<meta property="og:title" content="OpenChessDB – kostenlose, quelloffene Schachdatenbank">
+<meta property="og:description" content="Eine kostenlose, quelloffene Schachdatenbank für Windows, macOS und Linux: Millionen von Partien, sofortige Stellungssuche, Import von PGN und ChessBase, Engines, Partien von Lichess und Chess.com.">
+<meta property="og:image" content="https://masodj.github.io/openchessdb/img/main.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="860">
+<meta property="og:image:alt" content="Das Fenster von OpenChessDB: Brett, Notation und Partienliste">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#235a4c">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "OpenChessDB",
+  "url": "https://openchessdb.com/de/",
+  "description": "OpenChessDB ist eine kostenlose, quelloffene Schachdatenbank für Windows, macOS und Linux: Millionen von Partien, sofortige Stellungssuche, Import von PGN und ChessBase-Datenbanken (CBH, 2CBH, CBV), Engines, automatische Kommentare, Druck, Partien von Lichess und Chess.com.",
+  "inLanguage": ["en", "cs", "de"],
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "Windows, macOS, Linux",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "isAccessibleForFree": true,
+  "license": "https://opensource.org/licenses/MIT",
+  "downloadUrl": "https://github.com/masodj/openchessdb/releases/latest",
+  "image": "https://masodj.github.io/openchessdb/img/main.png",
+  "screenshot": "https://masodj.github.io/openchessdb/img/main.png",
+  "author": { "@type": "Person", "name": "Martin Sobek", "url": "https://github.com/masodj" }
+}
+</script>
+<link rel="icon" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap bar">
+    <a class="brand" href="./"><img src="../icon.png" alt=""> OpenChessDB</a>
+    <nav>
+      <a href="#features">Funktionen</a>
+      <a href="#screenshots">Bilder</a>
+      <a href="#download">Download</a>
+      <a href="#author">Autor</a>
+      <a class="lang" href="../" lang="en" hreflang="en">English</a>
+      <a class="lang" href="../cs/" lang="cs" hreflang="cs">Česky</a>
+    </nav>
+  </div>
+  <div class="wrap">
+    <h1><span class="name">OpenChessDB</span> Eine kostenlose, schlanke, superschnelle Schachdatenbank</h1>
+    <p class="lead">OpenChessDB verwaltet Millionen von Partien und findet im Nu jede Partie, in der die Stellung auf Ihrem
+      Brett vorkam. Partien durchsehen, suchen, nachspielen und kommentieren – und Ihre Engines kiebitzen mit.</p>
+    <div class="buttons">
+      <a class="button" href="https://github.com/masodj/openchessdb/releases/latest">Herunterladen</a>
+      <a class="button plain" href="https://github.com/masodj/openchessdb">Quellcode auf GitHub</a>
+    </div>
+    <small>Kostenlos und quelloffen (MIT) · Windows, macOS, Linux · Englisch, Tschechisch und Deutsch</small>
+  </div>
+</header>
+
+<main>
+  <div class="wrap shot">
+    <picture>
+      <source srcset="../img/main-dark.png" media="(prefers-color-scheme: dark)">
+      <img src="../img/main.png" width="1280" height="860" alt="Das Fenster von OpenChessDB: Brett, Notation mit Varianten und Kommentaren und die Partienliste">
+    </picture>
+  </div>
+
+  <section id="features">
+    <div class="wrap">
+      <h2>Was es kann</h2>
+      <p class="intro">Ein Desktop-Programm im Geist von ChessBase, mit einem eigenen Datenbankformat, das auf Geschwindigkeit ausgelegt ist.</p>
+      <ul class="features">
+        <li><h3>Sofortige Stellungssuche</h3>
+          <p>Bauen Sie eine beliebige Stellung auf oder nehmen Sie die auf dem Brett, und Sie erhalten jede Partie, in der sie vorkam. Eine Abfrage dauert Mikrosekunden, wie groß die Datenbank auch ist.</p></li>
+        <li><h3>Dem Brett folgen</h3>
+          <p>Ein Häkchen, und die Partienliste hält sich an die Stellung auf dem Brett, während Sie Züge ausführen oder nachspielen.</p></li>
+        <li><h3>Für Millionen von Partien gebaut</h3>
+          <p>Zwei Millionen Partien werden aus PGN in etwa 23 Sekunden importiert, einschließlich Stellungsindex, und belegen je rund 400 Bytes auf der Festplatte.</p></li>
+        <li><h3>Eine Suche, die verzeiht</h3>
+          <p>Finden Sie Spieler als <code>Novak,Jan</code>, <code>jan novák</code> oder <code>Novak J</code>. Kombinieren Sie Spieler, Turnier, Datum, Elo, ECO, Ergebnis und eine Stellung in einer Suche.</p></li>
+        <li><h3>Eröffnungsbaum</h3>
+          <p>Ein Reiter neben der Notation zeigt, was Meister in der Stellung auf dem Brett gespielt haben und wie diese Partien endeten, aus dem Eröffnungsexplorer von Lichess &ndash; oder die Züge Ihres eigenen Eröffnungsbuchs, Polyglot (<code>.bin</code>) oder ChessBase (<code>.ctg</code>).</p></li>
+        <li><h3>Hauptdatenbank</h3>
+          <p>Machen Sie eine Ihrer Datenbanken zur Hauptdatenbank, und ein Reiter neben dem Eröffnungsbaum zeigt, was in ihren Partien in der Stellung auf dem Brett gespielt wurde: wie oft jeder Zug, mit welchem Erfolg, die Wertungszahl der stärksten Spieler, die ihn spielten, und ihre Namen.</p></li>
+        <li><h3>Endspieldatenbank</h3>
+          <p>Mit sieben oder weniger Steinen auf dem Brett zeigt ein eigener Reiter jeden Zug und wer danach bei perfektem Spiel gewinnt, einschließlich der Entfernung zum Matt.</p></li>
+        <li><h3>Ihre Partien von Lichess und Chess.com</h3>
+          <p>Nennen Sie einen Spieler, und seine Partien werden in eine eigene Datenbank geladen. Spätere Downloads holen nur das Neue.</p></li>
+        <li><h3>Tschechische Mannschaftswettbewerbe</h3>
+          <p>Wählen Sie eine Liga oder einen regionalen Wettbewerb von www.chess.cz und erhalten Sie die Partien, die die Veranstalter veröffentlichen.</p></li>
+        <li><h3>Turniere auf chess-results.com</h3>
+          <p>Geben Sie die Adresse eines Turniers oder einer Liga auf chess-results.com an und erhalten Sie die von den Veranstaltern veröffentlichten Partien, Runde für Runde.</p></li>
+        <li><h3>The Week in Chess</h3>
+          <p>Die Meisterpartien des Wochenmagazins, Ausgabe für Ausgabe: die letzten zehn Ausgaben oder alle ab der, die Sie nennen. Spätere Downloads bringen die neuen Ausgaben.</p></li>
+        <li><h3>Jede Partiendatei im Web</h3>
+          <p>Geben Sie die Adresse einer PGN-Datei, einer ChessBase-Datenbank oder eines Archivs an oder eines Zips mit solchen. Ändert sich die Datei, fügt der nächste Download die neuen Partien hinzu.</p></li>
+        <li><h3>Lichess-Übertragungen, live</h3>
+          <p>Wählen Sie ein Turnier, das Lichess überträgt, oder fügen Sie die Adresse einer Runde ein, und die Partien öffnen sich nebeneinander in einem Multiboard. Jedes Brett rückt weiter, sobald gezogen wird; die Partien der Runde speichern Sie mit einem Klick in Ihre Datenbank.</p></li>
+        <li><h3>Quellen, die sich selbst aktuell halten</h3>
+          <p>Lassen Sie eine Quelle bei jedem Start, einmal am Tag oder einmal pro Woche herunterladen, und ihre neuen Partien kommen im Hintergrund an, während Sie arbeiten.</p></li>
+        <li><h3>ChessBase-Datenbanken und PGN</h3>
+          <p>Der Import liest PGN-Dateien beliebiger Größe und ChessBase-Datenbanken, im klassischen Format (<code>.cbh</code>) und im neueren von ChessBase 17 und später (<code>.2cbh</code>), auch gepackt als <code>.cbv</code>-Archive, mit ihren Varianten, Kommentaren und Zugsymbolen; auch die alten Datenbanken von ChessBase und Fritz für DOS (<code>.cbf</code>) werden gelesen. Exportiert wird nach PGN.</p></li>
+        <li><h3>Partien vollständig bearbeiten</h3>
+          <p>Geben Sie Züge auf dem Brett ein, fügen Sie Varianten, Kommentare und Zugsymbole hinzu, befördern oder löschen Sie Varianten, bearbeiten Sie die Partiedaten. Spielen Sie eine Partie mit den Pfeiltasten oder dem Mausrad nach &ndash; wo sie sich verzweigt, fragt ein kleines Fenster, welcher Variante Sie folgen wollen &ndash; oder lassen Sie sie von selbst ablaufen, auf Wunsch mit angesagten Zügen. Mehrere Partien lassen sich zu einer zusammenführen, mit ihren Zugfolgen als Varianten.</p></li>
+        <li><h3>Unterricht auf einem gemeinsamen Brett</h3>
+          <p>Leiten Sie einen Unterricht aus Ihrer eigenen Partie: Was Sie auf dem Brett tun &ndash; Züge, Varianten, Kommentare, Pfeile &ndash; sieht jeder, der teilnimmt, in OpenChessDB über einen Code oder im Browser über einen Link, ohne etwas zu installieren. Schüler melden sich und ziehen auf Ihrem Brett, wenn Sie ihnen das Wort geben, beantworten &bdquo;Finde den Zug&ldquo; jeder für sich, chatten, sehen sich im Video, gehen die Partie selbst durch und laden sie als PGN herunter.</p></li>
+        <li><h3>Mehrere Partien gleichzeitig</h3>
+          <p>Jede Partie hat einen eigenen Reiter mit Brett, Notation und Engines. Ziehen Sie einen Reiter heraus, und die Partie bekommt ein eigenes Fenster; die Engines rechnen nur an den Partien, die Sie sehen. Mehrere in der Liste ausgewählte Partien öffnen sich je in einem Reiter oder als Multiboard nebeneinander in einem Reiter.</p></li>
+        <li><h3>Pfeile und farbige Felder</h3>
+          <p>Ziehen Sie mit der rechten Maustaste für einen Pfeil, klicken Sie für ein Feld, in vier Farben. Sie werden mit dem Zug so gespeichert, wie ChessBase, Lichess und Chess.com sie speichern, sodass auch die Pfeile von Partien von dort erscheinen.</p></li>
+        <li><h3>Kiebitze</h3>
+          <p>Lassen Sie Stockfish oder eine andere UCI-Engine die aktuelle Stellung analysieren, auf Wunsch mehrere zugleich. Ein Doppelklick auf eine Variante fügt sie der Partie hinzu, und Stockfish ist nur einen Knopf entfernt. Zwei Engines können eine Stellung auch gegeneinander ausspielen, mit ihren Bewertungen an den Zügen.</p></li>
+        <li><h3>Dubletten und Wartung</h3>
+          <p>Finden Sie Partien, die mehrfach in einer Datenbank stehen, holen Sie gelöschte Partien zurück oder komprimieren Sie die Datenbank, um sie endgültig zu entfernen. Bereinigen Sie Partien von Bedenkzeiten, Engine-Bewertungen, Kommentaren oder Varianten, eine Partie oder eine ganze Datenbank.</p></li>
+        <li><h3>Spielerprofil</h3>
+          <p>Ein Bericht über einen Spieler aus den Partien einer Datenbank: Ergebnisse, die Eröffnungsvarianten, die er wählt, und, mit einer Engine, die Fehler, die er wiederholt.</p></li>
+        <li><h3>Automatische Kommentare</h3>
+          <p>Lassen Sie eine Engine eine Partie kommentieren: Sie markiert die Fehler, sagt in Worten, was sie kosten, und fügt die besseren Züge als Varianten hinzu &ndash; die ganze Partie oder ab einem Zug, eine Partie oder alle ausgewählten.</p></li>
+        <li><h3>Drucken</h3>
+          <p>Partien gesetzt wie in Schachbüchern: zwei Spalten, Hauptvariante fett, Varianten, Kommentare und Diagramme, wo Sie sie wünschen.</p></li>
+        <li><h3>Chess960</h3>
+          <p>Fischer-Random-Partien werden wie alle anderen importiert, gespeichert, durchsucht und analysiert.</p></li>
+        <li><h3>Mehrere Datenbanken nebeneinander</h3>
+          <p>Jede Datenbank öffnet sich in einem eigenen Reiter; ziehen Sie einen Reiter heraus, und ihre Partienliste wird ein eigenes Fenster. Kopieren Sie Partien zwischen ihnen oder als einfaches PGN in andere Schachprogramme.</p></li>
+        <li><h3>Klein und eigenständig</h3>
+          <p>Kein Datenbankserver und kein Java zu installieren: Jedes Paket bringt mit, was es braucht. Heller und dunkler Modus, fünf Schriftgrößen, die Klänge eines Holzbretts und eine eigene Schachschrift für Figurinen und Figuren, wenn Sie eine mögen &ndash; die freie <code>FreeSerif</code> von <a href="https://www.gnu.org/software/freefont/">GNU FreeFont</a> ist einen Versuch wert.</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="screenshots">
+    <div class="wrap">
+      <h2>Bilder</h2>
+      <p class="intro">Klicken Sie auf ein Bild, um es in voller Größe zu sehen.</p>
+      <div class="gallery">
+        <figure>
+          <a href="../img/tree-en.png"><img src="../img/tree-en.png" width="1280" height="860" loading="lazy" alt="Der Eröffnungsbaum der Najdorf-Variante: Züge, Ergebnisse und Spitzenpartien"></a>
+          <figcaption>Der Eröffnungsbaum: was Meister hier spielten, und die bekanntesten Partien.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/multiboard-en.png"><img src="../img/multiboard-en.png" width="1280" height="860" loading="lazy" alt="Sechs Partien nebeneinander in einem Reiter, die Engine analysiert die mit dem Rahmen"></a>
+          <figcaption>Multiboard: mehrere Partien nebeneinander. Notation und Engine folgen dem Brett mit dem Rahmen.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/sources-en.png"><img src="../img/sources-en.png" width="1280" height="860" loading="lazy" alt="Zwei von chess.cz geladene Wettbewerbe, jeder in einem eigenen Reiter"></a>
+          <figcaption>Partienquellen: Jeder Spieler oder Wettbewerb, den Sie herunterladen, bekommt einen eigenen Reiter.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/main-dark.png"><img src="../img/main-dark.png" width="1280" height="860" loading="lazy" alt="Das Hauptfenster im dunklen Modus"></a>
+          <figcaption>Der dunkle Modus folgt Ihrem System oder Ihrer Wahl.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/main-cs.png"><img src="../img/main-cs.png" width="1280" height="860" loading="lazy" alt="Das Hauptfenster auf Tschechisch"></a>
+          <figcaption>Auf Tschechisch, mit Zügen in tschechischer Notation (Jf3, Dxd8+); auf Deutsch heißt es Sf3, Dxd8+.</figcaption>
+        </figure>
+        <figure>
+          <a href="../img/editor.png"><img src="../img/editor.png" width="896" height="458" loading="lazy" alt="Aufbau einer Stellung für die Suche"></a>
+          <figcaption>Bauen Sie eine Stellung auf und suchen Sie nach ihr, oder beginnen Sie von ihr aus eine Partie.</figcaption>
+        </figure>
+        <figure class="page">
+          <a href="../img/print.png"><img src="../img/print.png" width="979" height="1267" loading="lazy" alt="Eine gedruckte Seite mit zwei Spalten Notation und Diagrammen"></a>
+          <figcaption>Eine gedruckte Seite: zwei Spalten, Diagramme und auf Wunsch ein PDF.</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="speed">
+    <div class="wrap">
+      <h2>Geschwindigkeit</h2>
+      <p class="intro">Gemessen mit 2 Millionen Partien: 1,25 GB PGN, 157 Millionen Stellungen.</p>
+      <div class="scroll">
+        <table>
+          <tr><th>Vorgang</th><th>Zeit</th></tr>
+          <tr><td>Import von 2 Millionen Partien, einschließlich Stellungsindex</td><td class="num">23 s</td></tr>
+          <tr><td>Abfrage einer seltenen Stellung (etwa 10 Partien)</td><td class="num">etwa 2 µs</td></tr>
+          <tr><td>Stellungssuche mit 2 Millionen Treffern, von der Kommandozeile, einschließlich Start der JVM</td><td class="num">132 ms</td></tr>
+          <tr><td>Durchlauf durch 2 Millionen Partien nach Jahr, Ergebnis und ECO</td><td class="num">etwa 10 ms</td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <h2>Download</h2>
+      <p class="intro">Alle Pakete finden Sie auf der <a href="https://github.com/masodj/openchessdb/releases/latest">Seite der neuesten Version</a>
+        unter <em>Assets</em>. Jedes außer dem <code>.jar</code> enthält seine eigene Java-Laufzeitumgebung.</p>
+      <div class="scroll">
+        <table>
+          <tr><th>Ihr System</th><th>Datei</th><th>Was damit zu tun ist</th></tr>
+          <tr><td>Windows</td><td><code>OpenChessDB-…-windows-x64.msi</code></td><td>Ausführen, um OpenChessDB zu installieren</td></tr>
+          <tr><td>Windows, ohne Installation</td><td><code>OpenChessDB-…-windows-x64.zip</code></td><td>Irgendwo entpacken und <code>OpenChessDB.exe</code> starten. Portabel: Einstellungen und Downloads bleiben im eigenen Ordner</td></tr>
+          <tr><td>macOS, Apple Silicon</td><td><code>OpenChessDB-…-macos-arm64.dmg</code></td><td>Öffnen und OpenChessDB in den Ordner Programme ziehen</td></tr>
+          <tr><td>macOS, Intel</td><td><code>OpenChessDB-…-macos-x86_64.dmg</code></td><td>Öffnen und OpenChessDB in den Ordner Programme ziehen</td></tr>
+          <tr><td>Debian, Ubuntu, Mint</td><td><code>openchessdb_…_amd64.deb</code> (<code>arm64</code> für ARM)</td><td><code>sudo apt install ./openchessdb_….deb</code></td></tr>
+          <tr><td>Jedes andere Linux</td><td><code>OpenChessDB-…-linux-x86_64.tar.gz</code> (<code>aarch64</code> für ARM)</td><td>Irgendwo entpacken und <code>OpenChessDB/bin/OpenChessDB</code> starten. Ebenfalls portabel</td></tr>
+          <tr><td>Jedes System mit Java 25 oder neuer</td><td><code>OpenChessDB-….jar</code></td><td><code>java -jar OpenChessDB-….jar</code></td></tr>
+        </table>
+      </div>
+      <p class="note">Die Pakete sind nicht mit einem Zertifikat signiert. Windows zeigt beim ersten Mal eine SmartScreen-Warnung
+        (<em>Weitere Informationen → Trotzdem ausführen</em>), und macOS bittet Sie, das Programm unter <em>Systemeinstellungen → Datenschutz &amp; Sicherheit</em> zu erlauben.
+        Jede Version kommt mit Prüfsummen und Build-Nachweisen; im
+        <a href="https://github.com/masodj/openchessdb#checking-a-download">README</a> (englisch) steht, wie man einen Download prüft.</p>
+      <p class="note">Was sich in jeder Version geändert hat, steht im
+        <a href="https://github.com/masodj/openchessdb/blob/main/CHANGELOG.md">Änderungsprotokoll</a> (englisch).</p>
+    </div>
+  </section>
+
+  <div class="wrap">
+    <a class="friend" href="https://zpravy.sachy.cz/" lang="cs" hreflang="cs">
+      <img src="../img/sachy-cz.png" width="56" height="56" alt="">
+      <span><strong>šachy.cz</strong> <span lang="de">Schachnachrichten, Ereignisse und Kommentare, auf Tschechisch.</span></span>
+    </a>
+  </div>
+
+  <section id="author">
+    <div class="wrap">
+      <h2>Autor und Lizenz</h2>
+      <p class="intro">OpenChessDB ist ein Ein-Mann-Projekt, geschrieben für Schachspieler, die ihre Partien auf dem eigenen Rechner haben wollen.</p>
+      <div class="author">
+        <div class="card">
+          <h3>Martin Sobek</h3>
+          <p>E-mail: <a href="mailto:martin@openchessdb.cz">martin@openchessdb.cz</a></p>
+          <p>GitHub: <a href="https://github.com/masodj">github.com/masodj</a></p>
+          <p>Unterstützen: <a href="https://ko-fi.com/masodj">ko-fi.com/masodj</a></p>
+        </div>
+        <div class="card">
+          <h3>Ein Problem gefunden? Eine Idee?</h3>
+          <p>Schreiben Sie es in die <a href="https://github.com/masodj/openchessdb/issues">Issues auf GitHub</a>.
+            <em>Einstellungen → Protokoll</em> im Programm öffnet den Ordner mit dem Protokoll zum Anhängen.</p>
+        </div>
+        <div class="card">
+          <h3>Quelloffen</h3>
+          <p>MIT-Lizenz: frei verwenden, ändern und weitergeben. Die Datenbankbibliothek lässt sich auch für sich allein nutzen.</p>
+          <p>Schachfiguren von Colin M.L. Burnett (BSD 3-Clause). Look and Feel von FlatLaf.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Martin Sobek</span>
+    <span class="legal">OpenChessDB ist ein unabhängiges Projekt. ChessBase ist eine Marke ihres Inhabers; OpenChessDB steht in keiner Verbindung zu
+      ChessBase GmbH, Lichess oder Chess.com und wird von ihnen weder empfohlen noch gefördert. Es enthält keine Partien und gibt keine Rechte an den Datenbanken anderer.</span>
+    <span><a href="https://github.com/masodj/openchessdb">GitHub</a> · <a href="https://ko-fi.com/masodj">Ko-fi</a> · <a href="https://zpravy.sachy.cz/" lang="cs" hreflang="cs">zpravy.sachy.cz</a> · <a href="../" lang="en" hreflang="en">English</a> · <a href="../cs/" lang="cs" hreflang="cs">Česky</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

@@ -17,7 +17,16 @@ import javax.sound.sampled.Clip;
  */
 final class Sounds {
     /** What is heard. */
-    enum Kind { MOVE, CAPTURE, MATE }
+    enum Kind {
+        MOVE, CAPTURE, MATE,
+        /** In a lesson: somebody wrote into its talk; a hand went up. */
+        MESSAGE, HAND;
+
+        /** Whether the sound is one of a lesson, which has a switch of its own. */
+        boolean lesson() {
+            return this == MESSAGE || this == HAND;
+        }
+    }
 
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(Sounds.class);
     private static final String PREFERENCE = "sounds";
@@ -44,10 +53,33 @@ final class Sounds {
     private Sounds() {}
 
     private static boolean read() {
+        return read(PREFERENCE);
+    }
+
+    private static boolean read(String preference) {
         try {
-            return Preferences.userRoot().node("cz/openchessdb").getBoolean(PREFERENCE, true);
+            return Preferences.userRoot().node("cz/openchessdb").getBoolean(preference, true);
         } catch (RuntimeException e) {
             return true;
+        }
+    }
+
+    private static final String LESSON_PREFERENCE = "sounds.lesson";
+    private static boolean lessonOn = read(LESSON_PREFERENCE);
+
+    /** Whether the sounds of a lesson - a message, a hand - are on. */
+    static boolean lessonOn() {
+        return lessonOn;
+    }
+
+    /** Turns the sounds of a lesson on or off, for this session and the next ones. */
+    static void saveLesson(boolean wanted) {
+        lessonOn = wanted;
+        silent = false;
+        try {
+            Preferences.userRoot().node("cz/openchessdb").putBoolean(LESSON_PREFERENCE, wanted);
+        } catch (RuntimeException e) {
+            // the choice holds for this session only
         }
     }
 
@@ -73,7 +105,7 @@ final class Sounds {
 
     /** Plays the sound, if sounds are on. Returns at once. */
     static void play(Kind kind) {
-        if (!on) {
+        if (kind.lesson() ? !lessonOn : !on) {
             return;
         }
         last = kind;
@@ -127,6 +159,9 @@ final class Sounds {
             case CAPTURE -> capture(0.13);
             // the mate: the move that gives it, and a calm tone for the end of the game
             case MATE -> mix(capture(0.42), tone(0.42, 0.07, 567, 0.5, 0.13, 0.11), tone(0.42, 0.07, 758, 0.07, 0.13, 0.11));
+            // a message: one short, soft tone with its octave; a hand: two tones going up, a little longer
+            case MESSAGE -> mix(tone(0.22, 0, 880, 0.6, 0.03, 0.14), tone(0.22, 0, 1760, 0.12, 0.02, 0.08));
+            case HAND -> mix(tone(0.44, 0, 659, 0.55, 0.06, 0.12), tone(0.44, 0.14, 988, 0.6, 0.08, 0.2), tone(0.44, 0.14, 1976, 0.08, 0.04, 0.1));
         };
         double peak = 0;
         for (double v : wave) {

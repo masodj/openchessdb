@@ -102,7 +102,7 @@ If OpenChessDB is useful to you, you can support its development on
   takes them out of the database for good. *Maintenance → Delete database* removes a whole
   database from the disk.
 - **Automatic comments.** Let an engine comment a game: it marks the mistakes, says in words what
-  they lose and adds the better moves as variations - in English or in Czech. You choose what is
+  they lose and adds the better moves as variations - in English, Czech or German. You choose what is
   written: marks, words, the evaluation in numbers, and where the engine's lines go in - for the
   whole game or from a move on, for one game or all those selected in the list.
 - **Lessons on a shared board.** *Lesson → Start a lesson* makes the game in front the game of
@@ -110,6 +110,7 @@ If OpenChessDB is useful to you, you can support its development on
   arrows - is seen by everyone who joined: in OpenChessDB by the code, or in a browser by the
   link, with nothing to install. Students raise a hand and move on the trainer's board when
   given the word, answer *Find the move* each for themselves, chat, see each other on video,
+  see of the game only what the trainer has shown so far (or all of it, as the trainer chooses),
   browse the game on their own and download it as PGN. See
   [openchessdb-cloud](openchessdb-cloud/README.md) for the service behind it.
 - **Several games at once.** Every game has a tab of its own with its board, notation and
@@ -128,8 +129,8 @@ If OpenChessDB is useful to you, you can support its development on
   time or depth, to the end or to a decisive advantage, with their evaluations written to the moves.
 - **Open source.** MIT licensed, the database library included.
 - **Small and self-contained.** Two small libraries (look and feel, logging), no database server, no
-  installation of Java needed for the packaged application. English and Czech user interface, light and dark mode, five font sizes. In Czech the moves are
-  written in Czech notation (Jf3, Dxd8+). *Settings → Figurines* writes the pieces as figurines
+  installation of Java needed for the packaged application. English, Czech and German user interface, light and dark mode, five font sizes. In Czech the moves are
+  written in Czech notation (Jf3, Dxd8+), in German in German (Sf3, Dxd8+). *Settings → Figurines* writes the pieces as figurines
   (♘f3, ♕xd8+) in either language, with a chess font of your own if you add one under
   *Settings → Font*; *Settings → Sounds* has the sounds of the board and the voice for the moves.
   A font to try: `FreeSerif` of [GNU FreeFont](https://www.gnu.org/software/freefont/), which is
@@ -156,11 +157,18 @@ file for your system from the list under *Assets*:
 | Your system | File to download | What to do with it |
 |---|---|---|
 | Windows | `OpenChessDB-…-windows-x64.msi` | Run it to install OpenChessDB |
-| Windows, without installing | `OpenChessDB-…-windows-x64.zip` | Unpack anywhere and run `OpenChessDB.exe` |
+| Windows, without installing | `OpenChessDB-…-windows-x64.zip` | Unpack anywhere and run `OpenChessDB.exe`. Portable: settings, log and downloads stay in the folder `data` beside it |
 | macOS, Apple silicon (M1 and newer) | `OpenChessDB-…-macos-arm64.dmg` | Open it and drag OpenChessDB to Applications |
 | macOS, Intel | `OpenChessDB-…-macos-x86_64.dmg` | Open it and drag OpenChessDB to Applications |
 | Debian, Ubuntu, Mint | `openchessdb_…_amd64.deb` (`arm64` for ARM) | `sudo apt install ./openchessdb_….deb` |
-| Any other Linux | `OpenChessDB-…-linux-x86_64.tar.gz` (`aarch64` for ARM) | Unpack anywhere and run `OpenChessDB/bin/OpenChessDB` |
+| Any other Linux | `OpenChessDB-…-linux-x86_64.tar.gz` (`aarch64` for ARM) | Unpack anywhere and run `OpenChessDB/bin/OpenChessDB`. Portable, as the Windows `.zip` |
+
+The Windows `.zip` and the Linux `.tar.gz` are portable: the file `portable` in the folder of the program makes it keep
+its settings, its log and what it downloads (games of the sources, engines) in the folder `data`
+beside it - nothing goes to the registry or to `AppData` - and a database or an engine kept inside
+the folder of the program is found again on another disc or computer. Delete the file to have all
+that in the usual places of the system; create one beside the jar to have the program run as a
+jar behave the same way. The application for macOS keeps its settings where macOS has them.
 | Any system with Java 25 or newer | `OpenChessDB-….jar` | `java -jar OpenChessDB-….jar` |
 
 Every package but the last contains its own Java runtime, so Java does not have to be installed.
@@ -223,7 +231,7 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-2.0.0.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-2.0.1.jar [database.tby]
 ```
 
 `mvn -DskipCloud package` leaves out the service of the lessons (`openchessdb-cloud`, a Spring
