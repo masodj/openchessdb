@@ -46,10 +46,15 @@ public final class LessonProtocol {
      * @return false if the line says nothing that is understood
      */
     public static boolean receive(LessonService lessons, String connection, String line, long now) {
+        return receive(lessons, connection, "", line, now);
+    }
+
+    /** As above, with the address of the internet the connection comes from; empty if that is not known. */
+    public static boolean receive(LessonService lessons, String connection, String address, String line, long now) {
         int space = line.indexOf(' ');
         String word = space < 0 ? line : line.substring(0, space), rest = space < 0 ? "" : line.substring(space + 1);
         switch (word) {
-            case "create" -> lessons.create(connection, rest, now);
+            case "create" -> lessons.create(connection, address, rest, now);
             case "resume" -> {
                 String[] parts = rest.split(" ", 3);
                 lessons.resume(connection, parts[0], parts.length > 1 ? parts[1] : "", parts.length > 2 ? parts[2] : "", now);

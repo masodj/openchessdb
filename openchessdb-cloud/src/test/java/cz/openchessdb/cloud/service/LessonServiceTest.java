@@ -51,7 +51,7 @@ class LessonServiceTest {
 
     private static LessonProperties limits(int maxPeople, int maxLessons) {
         return new LessonProperties(maxPeople, maxLessons, 3000, Duration.ofMinutes(5), Duration.ofHours(12), 60, Duration.ofSeconds(3),
-                DataSize.ofKilobytes(256), 256, Duration.ofSeconds(25), Duration.ofSeconds(75));
+                DataSize.ofKilobytes(256), 256, Duration.ofSeconds(25), Duration.ofSeconds(75), 2, 100);
     }
 
     private LessonService service() {
@@ -557,6 +557,24 @@ class LessonServiceTest {
         assertEquals(List.of(new Refused("unknown")), take("stranger"));
         assertEquals(List.of(1.0, 1.0), List.of(refused("flood"), refused("unknown")));
         assertEquals(3, lessons.people(), "letting the connection go is the matter of the one who holds it");
+    }
+
+    @Test
+    void fromOneAddressOnlySoManyLessonsGoOnAtATime() {
+        lessons.create("a", "203.0.113.7", "Anna", 1000);
+        lessons.create("b", "203.0.113.7", "Bob", 1000);
+        lessons.create("c", "203.0.113.7", "Cyril", 1000);
+        assertEquals(List.of(new Refused("busy")), take("c"));
+        assertEquals(2, lessons.count());
+        // from elsewhere a lesson begins, and one from nobody knows where
+        lessons.create("d", "198.51.100.1", "Dana", 1000);
+        lessons.create("e", "", "Eva", 1000);
+        lessons.create("f", "Filip", 1000);
+        assertEquals(5, lessons.count());
+        // when one of them is over, there is room for another
+        lessons.end("a", 2000);
+        lessons.create("c", "203.0.113.7", "Cyril", 3000);
+        assertTrue(take("c").get(0) instanceof Created);
     }
 
     @Test

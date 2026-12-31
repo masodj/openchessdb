@@ -2,6 +2,24 @@
 
 All notable changes to OpenChessDB are listed here, newest first. [Česky](CHANGELOG.cs.md)
 
+## 2.0.2 – 2026-12-31
+
+- The tab of the main database names the strongest players of a move by surname and initial.
+- The tabs beside the board - the notation, the opening tree, a book, the main database, the
+  tablebase - can each be taken out into a pane of its own, to see the notation and the tree at
+  once: right click on a tab, "In a pane of its own". The panes line up from the right.
+- The tab of the endgame tablebase is always there; for a position the tables do not know it
+  says so.
+- The tabs beside the board are put in another order by dragging them, like the tabs of the games.
+- Fixed: the side with the notation and the tree could not be made narrower than the header of
+  the game above it.
+- The service of the lessons can keep them in PostgreSQL (profile `database`; schema by Flyway,
+  jOOQ): the lessons going on are there again after the service was started anew, and their
+  people come back by themselves. `DATABASE=1 dist/deploy-cloud.sh` sets it up on the server.
+  Building the service needs Docker now.
+- The service of the lessons lets one address of the internet have only so many lessons (10) and
+  connections (100) at a time, so that nobody takes it for themselves.
+
 ## 2.0.1 – 2026-12-30
 
 - German: the program speaks German (*Settings → Language*), with the German letters of the

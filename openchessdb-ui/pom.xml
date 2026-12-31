@@ -7,7 +7,7 @@
     <parent>
         <groupId>cz.openchessdb</groupId>
         <artifactId>openchessdb</artifactId>
-        <version>2.0.1</version>
+        <version>2.0.2</version>
     </parent>
 
     <artifactId>openchessdb-ui</artifactId>

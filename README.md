@@ -231,12 +231,13 @@ Requirements: JDK 25 and Maven.
 
 ```
 mvn package
-java -jar openchessdb-ui/target/openchessdb-ui-2.0.1.jar [database.tby]
+java -jar openchessdb-ui/target/openchessdb-ui-2.0.2.jar [database.tby]
 ```
 
 `mvn -DskipCloud package` leaves out the service of the lessons (`openchessdb-cloud`, a Spring
 Boot application with dependencies of its own) and the tests that talk to it; the packages of a
-release are built that way.
+release are built that way. Building the service needs Docker: its database classes are generated
+from a throwaway PostgreSQL in a container (see `openchessdb-cloud/README.md`).
 
 ## A short tour
 

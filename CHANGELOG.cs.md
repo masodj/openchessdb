@@ -2,6 +2,21 @@
 
 Všechny podstatné změny v OpenChessDB, od nejnovějších. [English](CHANGELOG.md)
 
+## 2.0.2 – 2026-12-31
+
+- Záložka hlavní databáze uvádí nejsilnější hráče tahu příjmením s iniciálou.
+- Záložky vedle šachovnice – notaci, strom zahájení, knihu, hlavní databázi, tablebase – jde
+  jednotlivě osamostatnit do vlastního panelu, takže je vidět notace i strom současně: pravým
+  tlačítkem na záložku, „Ve vlastním panelu“. Panely se řadí zprava.
+- Záložka tablebáze koncovek je zobrazená stále; u pozice, kterou tabulky neznají, to napíše.
+- Pořadí záložek vedle šachovnice jde měnit tažením myší, stejně jako u záložek partií.
+- Opraveno: panel s notací a stromem nešel zúžit pod šířku hlavičky partie nad ním.
+- Služba lekcí je umí držet v PostgreSQL (profil `database`; schéma přes Flyway, jOOQ): běžící
+  lekce jsou po novém startu služby zpět a jejich účastníci se vrátí sami.
+  `DATABASE=1 dist/deploy-cloud.sh` to na serveru nastaví. Sestavení služby teď potřebuje Docker.
+- Služba lekcí dovolí z jedné internetové adresy jen omezený počet lekcí (10) a spojení (100)
+  naráz, aby si ji nikdo nezabral pro sebe.
+
 ## 2.0.1 – 2026-12-30
 
 - Němčina: program mluví německy (*Nastavení → Jazyk*), s německými písmeny figur v notaci;

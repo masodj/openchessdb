@@ -1874,8 +1874,7 @@ class MainViewTest {
             Thread.sleep(400);
             assertEquals(before, server.requestCount());
 
-            // with seven men or fewer a tab of its own offers the endgame tablebase: every move and what it leads to
-            assertFalse(view.tablebaseOffered());
+            // with seven men or fewer the tab of the endgame tablebase has every move and what it leads to
             server.page("/standard", cz.openchessdb.source.SourceDownloadTest.PAWN_ENDING);
             before = server.requestCount();
             int tabsBefore = view.gamePanes().size();
@@ -1885,7 +1884,6 @@ class MainViewTest {
             OpeningTreePanel tablebase = view.tablebase(); // that of the new game
             javax.swing.SwingUtilities.invokeAndWait(() -> view.validate());
             board = view.board();
-            assertTrue(view.tablebaseOffered());
             Thread.sleep(400);
             assertEquals(before, server.requestCount(), "the tab is not showing yet: nobody is asked anything");
             javax.swing.SwingUtilities.invokeAndWait(() -> {
@@ -1922,30 +1920,32 @@ class MainViewTest {
                 MainView.forgetUpdate();
             }
 
-            // a position with more men has no such tab; back among seven men, who was looking at it sees it again
-            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().setGame(cz.openchessdb.model.GameTree.newGame(
-                    cz.openchessdb.db.chess.Board.fromFen("4k3/ppp3KP/5n2/8/8/8/7p/8 w - - 0 1"), false), -1, null));
-            assertFalse(view.tablebaseOffered());
-            assertFalse(tablebase.loading());
-            drag("g7", "f6"); // the king takes the knight: seven men
-            assertTrue(view.tablebaseOffered());
+            // a position with more men is not in the tables: the tab stays, says so and asks nobody
+            int asked = server.requestCount();
             javax.swing.SwingUtilities.invokeAndWait(() -> {
-                view.showTablebase();
+                view.game().setGame(cz.openchessdb.model.GameTree.newGame(
+                        cz.openchessdb.db.chess.Board.fromFen("4k3/ppp3KP/5n2/8/8/8/7p/8 w - - 0 1"), false), -1, null);
+                tablebase.refreshNow();
+            });
+            assertTrue(view.tablebaseShowing(), "the tab is where it was");
+            assertEquals("Not in the tablebase", tablebase.titleText());
+            assertFalse(tablebase.loading());
+            assertEquals(asked, server.requestCount());
+            drag("g7", "f6"); // the king takes the knight: seven men
+            javax.swing.SwingUtilities.invokeAndWait(tablebase::refreshNow);
+            awaitTree(tablebase);
+            assertEquals(4, tablebase.endTable().getRowCount());
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.goBack();
+                tablebase.refreshNow();
+            });
+            assertEquals("Not in the tablebase", tablebase.titleText());
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                view.goForward();
                 tablebase.refreshNow();
             });
             awaitTree(tablebase);
-            javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
-            assertFalse(view.tablebaseOffered());
-            javax.swing.SwingUtilities.invokeAndWait(() -> view.goForward());
-            assertTrue(view.tablebaseShowing());
             assertEquals(4, tablebase.endTable().getRowCount(), "and the answer is remembered");
-
-            // in another game the tab is offered again, but does not push itself in front of the notation
-            javax.swing.SwingUtilities.invokeAndWait(() -> view.goBack());
-            javax.swing.SwingUtilities.invokeAndWait(() -> view.game().setGame(cz.openchessdb.model.GameTree.newGame(
-                    cz.openchessdb.db.chess.Board.fromFen("4k3/6KP/8/8/8/8/7p/8 w - - 0 1"), false), -1, null));
-            assertTrue(view.tablebaseOffered());
-            assertFalse(view.tablebaseShowing());
         } finally {
             stop.invoke(server);
         }
@@ -1996,9 +1996,9 @@ class MainViewTest {
         Path book = tmp.resolve("mine.bin"), missing = tmp.resolve("gone.bin");
         Files.write(book, bytes.array());
         try {
-            assertEquals(List.of("*Notation", "Opening tree", "Main database"), tabs());
+            assertEquals(List.of("*Notation", "Opening tree", "Main database", "Tablebase"), tabs());
             javax.swing.SwingUtilities.invokeAndWait(() -> view.game().addBook(book));
-            assertEquals(List.of("Notation", "Opening tree", "*mine.bin", "Main database"), tabs(), "the book is a tab of its own, and it is showing");
+            assertEquals(List.of("Notation", "Opening tree", "*mine.bin", "Main database", "Tablebase"), tabs(), "the book is a tab of its own, and it is showing");
             OpeningTreePanel tree = view.bookTree(book);
             awaitTree(tree);
             assertEquals("Moves in the book: 3", tree.titleText());
@@ -2058,13 +2058,13 @@ class MainViewTest {
                     onBook.add(((javax.swing.JMenuItem) item).getText());
                 }
             });
-            assertEquals(List.of("Add an opening book\u2026"), onTree);
-            assertEquals(List.of("Add an opening book\u2026", "Remove the book mine.bin"), onBook);
+            assertEquals(List.of("Add an opening book\u2026", "In a pane of its own"), onTree);
+            assertEquals(List.of("Add an opening book\u2026", "Remove the book mine.bin", "In a pane of its own"), onBook);
 
             // the books are remembered, each a tab again, after the opening tree; one whose file is gone says so
             assertEquals(book + "\n" + missing + "\n", roundTrip(book + "\n" + missing + "\n"));
             javax.swing.SwingUtilities.invokeAndWait(() -> {});
-            assertEquals(List.of("*Notation", "Opening tree", "mine.bin", "gone.bin", "Main database"), tabs().stream().map(t -> t.replace("*", "")).map(
+            assertEquals(List.of("*Notation", "Opening tree", "mine.bin", "gone.bin", "Main database", "Tablebase"), tabs().stream().map(t -> t.replace("*", "")).map(
                     t -> t.equals("Notation") ? "*Notation" : t).toList());
             javax.swing.SwingUtilities.invokeAndWait(() -> view.game().addBook(missing));
             OpeningTreePanel gone = view.bookTree(missing);
@@ -2077,7 +2077,7 @@ class MainViewTest {
                 Books.shared().remove(book);
             });
             javax.swing.SwingUtilities.invokeAndWait(() -> {});
-            assertEquals(List.of("Notation", "*Opening tree", "Main database"), tabs());
+            assertEquals(List.of("Notation", "*Opening tree", "Main database", "Tablebase"), tabs());
             assertNull(view.bookTree(book));
             Files.delete(book);
         } finally {
@@ -2856,6 +2856,15 @@ class MainViewTest {
             pane.reference.lookNow();
             assertEquals(3, pane.reference.table().getRowCount());
             assertEquals("Games with this position: 3", pane.reference.titleText());
+            // the strongest who played a move are named by surname and initial
+            assertEquals("Carlsen M.", ReferencePanel.shortName("Carlsen, Magnus"));
+            assertEquals("\u0160tohl I.", ReferencePanel.shortName("\u0160tohl,Igor"));
+            assertEquals("Stockfish 17", ReferencePanel.shortName("Stockfish 17"));
+            assertEquals("Nov\u00e1k", ReferencePanel.shortName("Nov\u00e1k, "));
+            for (int row = 0; row < 3; row++) {
+                String best = String.valueOf(pane.reference.table().getValueAt(row, 4));
+                assertTrue(best.isEmpty() || best.matches("([^,]+ \\p{L}\\.|[^,]+)(, ([^,]+ \\p{L}\\.|[^,]+))*"), best);
+            }
             String first = String.valueOf(pane.reference.table().getValueAt(0, 0));
             // the arrow to the right plays the move picked out, the first one where the game has none; another can be picked
             assertEquals(first, cz.openchessdb.Texts.san(pane.reference.pickedMove()));
@@ -3010,6 +3019,189 @@ class MainViewTest {
         } finally {
             java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove("split.kibitzer");
         }
+    }
+
+    @Test
+    void tabsAreTakenOutIntoPanesOfTheirOwnFromTheRight() throws Exception {
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        try {
+            GamePane game = onEdt(view::game);
+            assertEquals(List.of("*Notation", "Opening tree", "Main database", "Tablebase"), onEdt(game::tabTitles));
+            // the user asks for it in the menu of the tab
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                for (java.awt.Component item : game.tabMenu(1).getComponents()) {
+                    if (item instanceof javax.swing.JCheckBoxMenuItem box && box.getText().equals("In a pane of its own")) {
+                        box.doClick();
+                    }
+                }
+            });
+            assertEquals("tree", prefs.get(GamePane.PANES_APART, ""));
+            assertEquals(List.of("*Notation", "Main database", "Tablebase"), onEdt(game::tabTitles), "the notation stays among the tabs, and shows");
+            assertEquals(List.of("Opening tree"), onEdt(game::paneTitles));
+            javax.swing.JSplitPane split = onEdt(() -> (javax.swing.JSplitPane) javax.swing.SwingUtilities.getAncestorOfClass(javax.swing.JSplitPane.class, game.gameTabs));
+            assertEquals(javax.swing.JSplitPane.HORIZONTAL_SPLIT, split.getOrientation());
+            assertSame(game.gameTabs, split.getLeftComponent());
+            assertTrue(onEdt(() -> game.openingTree().isVisible()
+                    && javax.swing.SwingUtilities.isDescendingFrom(game.openingTree(), split.getRightComponent())), "the tree is right of the tabs");
+            // another: it is left of the first, the tabs left of both
+            javax.swing.SwingUtilities.invokeAndWait(() -> game.paneApart(game.reference, true));
+            assertEquals(List.of("Main database", "Opening tree"), onEdt(game::paneTitles), "from the right to the left");
+            javax.swing.SwingUtilities.invokeAndWait(() -> game.paneApart(game.tablebase(), true));
+            assertEquals(List.of("Tablebase", "Main database", "Opening tree"), onEdt(game::paneTitles));
+            assertTrue(onEdt(game::tablebaseShowing));
+            assertEquals(List.of("*Notation"), onEdt(game::tabTitles));
+            // the only tab left is not offered a pane of its own: it would be where it is
+            assertEquals(1, (int) onEdt(() -> game.tabMenu(0).getComponentCount()));
+            // the menu of a pane puts it back
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                javax.swing.JCheckBoxMenuItem box = (javax.swing.JCheckBoxMenuItem) game.paneMenu(game.openingTree()).getComponent(1);
+                assertTrue(box.isSelected());
+                box.doClick();
+            });
+            assertEquals(List.of("*Notation", "Opening tree"), onEdt(game::tabTitles), "back where it belongs among the tabs; the one that showed still shows");
+            assertEquals(List.of("Tablebase", "Main database"), onEdt(game::paneTitles));
+            // a game opened then is laid out the same
+            GamePane second = onEdt(view::newGameTab);
+            assertEquals(List.of("Tablebase", "Main database"), onEdt(second::paneTitles));
+            // everything out of the tabs: no tabs are left, and what asks for one of them does no harm
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                second.paneApart(second.openingTree(), true);
+                second.paneApart(second.notation.getParent().getParent(), true);
+                second.showOpeningTree(false);
+                second.showOpeningTree(true);
+            });
+            assertEquals(List.of(), onEdt(second::tabTitles));
+            assertEquals(List.of("Notation", "Opening tree", "Tablebase", "Main database"), onEdt(second::paneTitles));
+            // all back among the tabs, in their order
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                prefs.remove(GamePane.PANES_APART);
+                second.paneApart(second.reference, false);
+            });
+            assertEquals(List.of("Notation", "Opening tree", "Main database", "Tablebase"), onEdt(second::tabTitles).stream().map(t -> t.replace("*", "")).toList());
+            assertEquals(List.of(), onEdt(second::paneTitles));
+        } finally {
+            prefs.remove(GamePane.PANES_APART);
+            for (String key : prefs.keys()) {
+                if (key.startsWith("split.panes.")) {
+                    prefs.remove(key);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aTabFromOutsideGoesIntoAPaneOfItsOwnTooAndOneWithoutANameStaysATab() throws Exception {
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        try {
+            GamePane game = onEdt(view::game);
+            javax.swing.JPanel lesson = new javax.swing.JPanel(), nameless = new javax.swing.JPanel();
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                game.gameTabs.addTab("Nameless", nameless); // put there by somebody who knows nothing of panes
+                game.addPane("lesson", "Lesson", lesson, null);
+                game.paneApart(game.openingTree(), true); // with a nameless tab among the tabs this failed
+            });
+            assertEquals(List.of("*Notation", "Main database", "Tablebase", "Nameless", "Lesson"), onEdt(game::tabTitles));
+            assertEquals(1, (int) onEdt(() -> game.paneMenu(nameless).getComponentCount()), "nothing to choose for it");
+            // the tab of the lesson, by its menu
+            javax.swing.SwingUtilities.invokeAndWait(() -> ((javax.swing.JCheckBoxMenuItem) game.paneMenu(lesson).getComponent(1)).doClick());
+            assertEquals(List.of("Lesson", "Opening tree"), onEdt(game::paneTitles));
+            assertTrue(onEdt(() -> game.hasPane(lesson) && game.paneInSight(lesson) && lesson.isShowing() == game.gameTabs.isShowing()));
+            javax.swing.SwingUtilities.invokeAndWait(() -> game.retitlePane(lesson, "Lesson (2)"));
+            assertEquals(List.of("Lesson (2)", "Opening tree"), onEdt(game::paneTitles));
+            // it goes to another game, into a pane of its own there as well
+            GamePane second = onEdt(view::newGameTab);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                game.removePane(lesson);
+                second.addPane("lesson", "Lesson", lesson, null);
+            });
+            assertFalse(onEdt(() -> game.hasPane(lesson)));
+            assertEquals(List.of("Opening tree"), onEdt(game::paneTitles));
+            assertEquals(List.of("Lesson", "Opening tree"), onEdt(second::paneTitles));
+            // and when it is over it is gone, with its pane
+            javax.swing.SwingUtilities.invokeAndWait(() -> second.removePane(lesson));
+            assertEquals(List.of("Opening tree"), onEdt(second::paneTitles));
+        } finally {
+            prefs.remove(GamePane.PANES_APART);
+            for (String key : prefs.keys()) {
+                if (key.startsWith("split.panes.")) {
+                    prefs.remove(key);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aPaneOfItsOwnKeepsItsPlaceAmongTheTabsWhileTheOthersAreMoved() throws Exception {
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        try {
+            GamePane game = onEdt(view::game);
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                game.paneApart(game.openingTree(), true);
+                game.moveGameTab(game.tablebase(), 1); // before the main database
+            });
+            assertEquals(List.of("*Notation", "Tablebase", "Main database"), onEdt(game::tabTitles));
+            assertEquals("notation\ntree\ntablebase\nreference", prefs.get(GamePane.TABS_ORDER, ""));
+            javax.swing.SwingUtilities.invokeAndWait(() -> game.paneApart(game.openingTree(), false));
+            assertEquals(List.of("*Notation", "Opening tree", "Tablebase", "Main database"), onEdt(game::tabTitles), "the tree is the second, as it was");
+            // a book that is no more is not kept among the names
+            prefs.put(GamePane.TABS_ORDER, "notation\nbook:/gone/away.bin\ntree\ntablebase\nreference");
+            javax.swing.SwingUtilities.invokeAndWait(() -> game.moveGameTab(game.reference, 0));
+            assertEquals("reference\nnotation\ntree\ntablebase", prefs.get(GamePane.TABS_ORDER, ""));
+        } finally {
+            prefs.remove(GamePane.TABS_ORDER);
+            prefs.remove(GamePane.PANES_APART);
+        }
+    }
+
+    @Test
+    void theTabsBesideTheBoardAreInTheOrderTheUserDraggedThemInto() throws Exception {
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        try {
+            GamePane game = onEdt(view::game);
+            assertEquals(List.of("*Notation", "Opening tree", "Main database", "Tablebase"), onEdt(game::tabTitles));
+            // the main database before the tree; the notation still shows
+            javax.swing.SwingUtilities.invokeAndWait(() -> game.moveGameTab(game.reference, 1));
+            assertEquals(List.of("*Notation", "Main database", "Opening tree", "Tablebase"), onEdt(game::tabTitles));
+            assertEquals("notation\nreference\ntree\ntablebase", prefs.get(GamePane.TABS_ORDER, ""));
+            // a game opened then has them in that order, and one that was open has when it is shown again
+            GamePane second = onEdt(view::newGameTab);
+            assertEquals(List.of("*Notation", "Main database", "Opening tree", "Tablebase"), onEdt(second::tabTitles));
+            javax.swing.SwingUtilities.invokeAndWait(() -> second.moveGameTab(second.openingTree(), 0));
+            assertEquals(List.of("Opening tree", "*Notation", "Main database", "Tablebase"), onEdt(second::tabTitles));
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                game.setShowing(false);
+                game.setShowing(true);
+            });
+            assertEquals(List.of("Opening tree", "*Notation", "Main database", "Tablebase"), onEdt(game::tabTitles));
+            // one that was in a pane of its own is back at its place
+            javax.swing.SwingUtilities.invokeAndWait(() -> {
+                game.paneApart(game.notation.getParent().getParent(), true);
+                game.paneApart(game.notation.getParent().getParent(), false);
+            });
+            assertEquals(List.of("*Opening tree", "Notation", "Main database", "Tablebase"), onEdt(game::tabTitles),
+                    "at its place; the tab that showed while it was away still shows");
+        } finally {
+            prefs.remove(GamePane.TABS_ORDER);
+            prefs.remove(GamePane.PANES_APART);
+        }
+    }
+
+    @Test
+    void theNotationGivesWayToTheBoard() throws Exception {
+        GamePane game = onEdt(view::game);
+        int least = onEdt(() -> game.boardSplit.pane().getRightComponent().getMinimumSize().width);
+        assertTrue(least <= 240, "the side with the notation can be made narrow, whatever the header of the game says: " + least);
+        // and the divider goes there
+        int at = onEdt(() -> {
+            javax.swing.JSplitPane split = game.boardSplit.pane();
+            split.setSize(1000, 600);
+            split.doLayout();
+            split.setDividerLocation(740);
+            split.doLayout();
+            return split.getDividerLocation();
+        });
+        assertEquals(740, at);
+        java.util.prefs.Preferences.userRoot().node("cz/openchessdb").remove("split.board");
     }
 
     @Test

@@ -2,59 +2,85 @@ package cz.openchessdb.cloud.repository;
 
 import cz.openchessdb.cloud.domain.Lesson;
 import cz.openchessdb.cloud.domain.Member;
-import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 /**
- * The lessons in memory: nothing is written to disk, and a lesson is gone with the service. The
- * service of the lessons calls it one at a time.
+ * The lessons in memory: nothing is written to disk, and a lesson is gone with the service. It
+ * may be called from many threads and holds none of them up; a lesson is saved and deleted by
+ * the one that is alone in it. This is how the lessons are kept unless the
+ * service runs with a database (the profile {@code database}, {@link DatabaseLessonRepository}).
  */
 @Repository
+@Profile("!database")
 public class InMemoryLessonRepository implements LessonRepository {
-    private final Map<String, Lesson> byCode = new HashMap<>();
-    /** The code of the lesson that the one of a connection is in. */
-    private final Map<String, String> byConnection = new HashMap<>();
+    private final Map<String, Lesson> byCode = new ConcurrentHashMap<>();
+    /** The lesson that the one of a connection is in. */
+    private final Map<String, Lesson> byConnection = new ConcurrentHashMap<>();
+    /** The connections of each lesson as it was saved last: what is to be forgotten when it is saved again. */
+    private final Map<Lesson, Set<String>> connections = new ConcurrentHashMap<>();
 
     @Override
-    public synchronized Optional<Lesson> findByCode(String code) {
+    public Optional<Lesson> findByCode(String code) {
         return Optional.ofNullable(byCode.get(code));
     }
 
     @Override
-    public synchronized Optional<Lesson> findByConnection(String connection) {
-        return Optional.ofNullable(byConnection.get(connection)).map(byCode::get);
+    public Optional<Lesson> findByConnection(String connection) {
+        return Optional.ofNullable(byConnection.get(connection));
     }
 
     @Override
-    public synchronized List<Lesson> findAll() {
+    public List<Lesson> findAll() {
         return List.copyOf(byCode.values());
     }
 
     @Override
-    public synchronized void save(Lesson lesson) {
-        byCode.put(lesson.code(), lesson);
-        byConnection.values().removeIf(lesson.code()::equals);
+    public void save(Lesson lesson) {
+        Lesson other = byCode.put(lesson.code(), lesson);
+        if (other != null && other != lesson) {
+            forget(other, Set.of()); // another lesson had the code
+        }
+        Set<String> now = new HashSet<>();
         for (Member member : lesson.members()) {
-            byConnection.put(member.connection(), lesson.code());
+            now.add(member.connection());
+            byConnection.put(member.connection(), lesson);
+        }
+        forget(lesson, now);
+        connections.put(lesson, now);
+    }
+
+    @Override
+    public void delete(Lesson lesson) {
+        byCode.remove(lesson.code(), lesson);
+        forget(lesson, Set.of());
+    }
+
+    /** The connections the lesson was saved with are of it no more, but for those that stay. */
+    private void forget(Lesson lesson, Set<String> stay) {
+        Set<String> before = connections.remove(lesson);
+        if (before != null) {
+            for (String connection : before) {
+                if (!stay.contains(connection)) {
+                    byConnection.remove(connection, lesson);
+                }
+            }
         }
     }
 
     @Override
-    public synchronized void delete(Lesson lesson) {
-        byCode.remove(lesson.code());
-        byConnection.values().removeIf(lesson.code()::equals);
-    }
-
-    @Override
-    public synchronized int count() {
+    public int count() {
         return byCode.size();
     }
 
     @Override
-    public synchronized int people() {
+    public int people() {
         return byConnection.size();
     }
 }

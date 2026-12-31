@@ -40,8 +40,9 @@ import javax.swing.table.TableCellRenderer;
 /**
  * The opening tree: for the position on the board, the moves masters played in it and how those
  * games ended, from the opening explorer of Lichess, and the best-known games with the position.
- * Made for the endgame tablebase instead, it is the tab that shows, once so few men are left that the tables know the position
- * and nobody may castle, every move that can be played and how the game ends after it with perfect play.
+ * Made for the endgame tablebase instead, it is the tab that shows every move that can be played and how the
+ * game ends after it with perfect play - once so few men are left that the tables know the position and nobody
+ * may castle; before that it says that the position is not in the tables, and asks nobody.
  * It asks the server only while it is shown, and not for every position that is passed in a hurry.
  * Made for an opening book in a file the user added - see {@link Books} - it is the tab of that book:
  * the moves the book has for the position, with what it says of them, read from the disk.

@@ -6,7 +6,7 @@ import java.util.Optional;
 
 /**
  * Where the lessons that are going on are kept. The service of the lessons knows this and nothing
- * of how they are kept: today in memory, another day in a database.
+ * of how they are kept: in memory only, or written down in a database as well.
  */
 public interface LessonRepository {
     Optional<Lesson> findByCode(String code);

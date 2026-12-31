@@ -15,6 +15,8 @@ import org.springframework.validation.annotation.Validated;
  * @param maxPeople so many people in a lesson, the trainer among them
  * @param maxLessons so many lessons at a time
  * @param maxConnections so many connections at a time, in a lesson or on the way into one
+ * @param maxLessonsPerAddress so many lessons at a time begun from one address of the internet
+ * @param maxConnectionsPerAddress so many connections at a time from one address: a classroom behind one is that many
  * @param withoutTrainer a lesson waits so long for a trainer whose connection broke
  * @param idle a lesson in which nothing happens is over after so long
  * @param burst so many messages from one client within {@code burstWindow}, and no more
@@ -37,5 +39,7 @@ public record LessonProperties(
         @DefaultValue("256KB") @NotNull DataSize maxMessageSize,
         @DefaultValue("256") @Min(8) int sendQueue,
         @DefaultValue("25s") @NotNull Duration ping,
-        @DefaultValue("75s") @NotNull Duration silence) {
+        @DefaultValue("75s") @NotNull Duration silence,
+        @DefaultValue("10") @Min(1) int maxLessonsPerAddress,
+        @DefaultValue("100") @Min(1) int maxConnectionsPerAddress) {
 }

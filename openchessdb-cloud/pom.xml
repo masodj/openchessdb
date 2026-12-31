@@ -14,7 +14,7 @@
 
     <groupId>cz.openchessdb</groupId>
     <artifactId>openchessdb-cloud</artifactId>
-    <version>2.0.1</version>
+    <version>2.0.2</version>
     <name>OpenChessDB Cloud</name>
     <description>The service behind what OpenChessDB does over the internet: lessons on a shared board</description>
     <url>https://openchessdb.cz</url>
@@ -29,6 +29,12 @@
     <properties>
         <java.version>25</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <!-- the throwaway PostgreSQL the jOOQ classes are generated from on every build; db.url is set by the build itself -->
+        <db.image>postgres:18-alpine</db.image>
+        <db.username>postgres</db.username>
+        <db.password>generated-at-build-only</db.password>
+        <db.schema>cloud</db.schema>
+        <testcontainers-classic.version>1.21.4</testcontainers-classic.version>
     </properties>
 
     <dependencies>
@@ -44,6 +50,24 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- the database: PostgreSQL, its schema by Flyway, read and written with jOOQ -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jooq</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
         <dependency>
             <!-- describes the settings of the service for an editor -->
             <groupId>org.springframework.boot</groupId>
@@ -55,10 +79,151 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <!-- The jOOQ classes are generated on every build and not committed: a throwaway PostgreSQL is started in
+                 a container, Flyway applies the migrations to it and jOOQ reads the schema from it. So what the code
+                 is compiled against is what the migrations make. Docker is required to build this module. -->
+            <plugin>
+                <groupId>org.codehaus.gmaven</groupId>
+                <artifactId>groovy-maven-plugin</artifactId>
+                <version>2.1.1</version>
+                <executions>
+                    <execution>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>execute</goal>
+                        </goals>
+                        <configuration>
+                            <source>
+                                // cleaned up by a container of its own, not by a hook of this JVM: Maven has closed
+                                // the class loader of the plugin by the time such a hook would run
+                                System.setProperty('TESTCONTAINERS_RYUK_DISABLED', 'false');
+                                System.setProperty('testcontainers.ryuk.disabled', 'false');
+
+                                db = new org.testcontainers.containers.PostgreSQLContainer("${db.image}")
+                                        .withUsername("${db.username}")
+                                        .withDatabaseName("openchessdb")
+                                        .withPassword("${db.password}")
+                                        .waitingFor(org.testcontainers.containers.wait.strategy.Wait.forListeningPort());
+                                db.start();
+                                project.properties.setProperty('db.url', db.getJdbcUrl());
+                            </source>
+                        </configuration>
+                    </execution>
+                </executions>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.testcontainers</groupId>
+                        <artifactId>postgresql</artifactId>
+                        <version>${testcontainers-classic.version}</version>
+                    </dependency>
+                </dependencies>
+            </plugin>
+            <plugin>
+                <groupId>org.flywaydb</groupId>
+                <artifactId>flyway-maven-plugin</artifactId>
+                <version>${flyway.version}</version>
+                <executions>
+                    <execution>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>migrate</goal>
+                        </goals>
+                        <configuration>
+                            <driver>org.postgresql.Driver</driver>
+                            <url>${db.url}</url>
+                            <user>${db.username}</user>
+                            <password>${db.password}</password>
+                            <schemas>
+                                <schema>${db.schema}</schema>
+                            </schemas>
+                            <createSchemas>true</createSchemas>
+                            <locations>
+                                <location>filesystem:src/main/resources/db/migration</location>
+                            </locations>
+                        </configuration>
+                    </execution>
+                </executions>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.flywaydb</groupId>
+                        <artifactId>flyway-database-postgresql</artifactId>
+                        <version>${flyway.version}</version>
+                    </dependency>
+                    <dependency>
+                        <groupId>org.postgresql</groupId>
+                        <artifactId>postgresql</artifactId>
+                        <version>${postgresql.version}</version>
+                    </dependency>
+                </dependencies>
+            </plugin>
+            <plugin>
+                <groupId>org.jooq</groupId>
+                <artifactId>jooq-codegen-maven</artifactId>
+                <dependencies>
+                    <dependency>
+                        <groupId>org.postgresql</groupId>
+                        <artifactId>postgresql</artifactId>
+                        <version>${postgresql.version}</version>
+                    </dependency>
+                </dependencies>
+                <executions>
+                    <execution>
+                        <id>jooq-codegen</id>
+                        <phase>generate-sources</phase>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                        <configuration>
+                            <jdbc>
+                                <driver>org.postgresql.Driver</driver>
+                                <url>${db.url}</url>
+                                <user>${db.username}</user>
+                                <password>${db.password}</password>
+                            </jdbc>
+                            <generator>
+                                <database>
+                                    <includes>${db.schema}\..*</includes>
+                                    <excludes>${db.schema}\.flyway_schema_history</excludes>
+                                </database>
+                                <target>
+                                    <packageName>cz.openchessdb.cloud.repository.entity</packageName>
+                                </target>
+                                <strategy>
+                                    <matchers>
+                                        <tables>
+                                            <table>
+                                                <tableClass>
+                                                    <transform>PASCAL</transform>
+                                                    <expression>J_$0</expression>
+                                                </tableClass>
+                                            </table>
+                                        </tables>
+                                    </matchers>
+                                </strategy>
+                            </generator>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <!-- the service: java -jar target/openchessdb-cloud-(version)-exec.jar; the jar without
                      "exec" stays an ordinary one, for the tests of the application -->

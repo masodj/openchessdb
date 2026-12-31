@@ -14,12 +14,20 @@ public final class LessonServer implements AutoCloseable {
 
     /** Starts the service at the address; a port of 0 takes one that is free. */
     public LessonServer(String address, int port) {
+        this(address, port, new String[0]);
+    }
+
+    /** As above, with more settings as arguments ({@code --name=value}): a database to keep the lessons in, for one. */
+    public LessonServer(String address, int port, String... more) {
+        java.util.List<String> arguments = new java.util.ArrayList<>(java.util.List.of(
+                // as arguments: they go before what the settings of the service say
+                "--server.address=" + address, "--server.port=" + port, "--management.server.port=-1",
+                "--spring.main.banner-mode=off", "--server.shutdown=immediate",
+                "--logging.file.name=")); // a service started for a test writes no log file
+        arguments.addAll(java.util.List.of(more));
         context = new SpringApplicationBuilder(CloudApplication.class)
                 .web(WebApplicationType.SERVLET)
-                // as arguments: they go before what the settings of the service say
-                .run("--server.address=" + address, "--server.port=" + port, "--management.server.port=-1",
-                        "--spring.main.banner-mode=off", "--server.shutdown=immediate",
-                        "--logging.file.name="); // a service started for a test writes no log file
+                .run(arguments.toArray(String[]::new));
     }
 
     public int port() {

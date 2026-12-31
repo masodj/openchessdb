@@ -64,15 +64,12 @@ final class LessonSession implements Lesson.Listener {
         }
         ask(false);
         // the talk stays in front if it was: the trainer goes on looking at what they looked at
-        boolean front = pane.gameTabs.getSelectedComponent() == panel;
-        int tab = pane.gameTabs.indexOfComponent(panel);
-        if (tab >= 0) {
-            pane.gameTabs.removeTabAt(tab);
-        }
+        boolean front = pane.paneInSight(panel);
+        pane.removePane(panel);
         pane = other;
-        pane.gameTabs.addTab(tabTitle(), null, panel, t("lesson.tab.tip"));
+        pane.addPane(TAB, tabTitle(), panel, t("lesson.tab.tip"));
         if (front) {
-            pane.gameTabs.setSelectedComponent(panel);
+            pane.frontPane(panel);
         }
         showBoard();
     }
@@ -82,26 +79,27 @@ final class LessonSession implements Lesson.Listener {
      * out of them: the same game, so nothing goes to the others, and the tab of the lesson goes with it.
      */
     void rehome(GamePane to) {
-        boolean there = pane.gameTabs.indexOfComponent(panel) >= 0, front = pane.gameTabs.getSelectedComponent() == panel;
+        boolean there = pane.hasPane(panel), front = pane.paneInSight(panel);
         if (there) {
-            pane.gameTabs.remove(panel);
+            pane.removePane(panel);
         }
         pane = to;
         if (there) {
-            pane.gameTabs.addTab(tabTitle(), null, panel, t("lesson.tab.tip"));
+            pane.addPane(TAB, tabTitle(), panel, t("lesson.tab.tip"));
             if (front) {
-                pane.gameTabs.setSelectedComponent(panel);
+                pane.frontPane(panel);
             }
         }
     }
 
     /** Brings the tab of the lesson to the front of its game: what was said meanwhile is read. */
     void showTab() {
-        if (pane.gameTabs.indexOfComponent(panel) >= 0) {
-            pane.gameTabs.setSelectedComponent(panel);
-        }
+        pane.frontPane(panel);
         seen();
     }
+
+    /** What the tab of the lesson is called where the user's choice of the tabs is kept. */
+    private static final String TAB = "lesson";
 
     /** What others said while the tab of the lesson was not to be seen. */
     private int unread;
@@ -134,10 +132,7 @@ final class LessonSession implements Lesson.Listener {
     }
 
     private void retitle() {
-        int tab = pane.gameTabs.indexOfComponent(panel);
-        if (tab >= 0) {
-            pane.gameTabs.setTitleAt(tab, tabTitle());
-        }
+        pane.retitlePane(panel, tabTitle());
     }
 
     /** The game of the lesson; the trainer can go on with another one. */
@@ -681,10 +676,7 @@ final class LessonSession implements Lesson.Listener {
         over = true;
         on = false;
         reader.close();
-        int tab = pane.gameTabs.indexOfComponent(panel);
-        if (tab >= 0) {
-            pane.gameTabs.removeTabAt(tab);
-        }
+        pane.removePane(panel);
     }
 
     // what the connection says, on its thread
@@ -699,8 +691,8 @@ final class LessonSession implements Lesson.Listener {
             room = lessonRoom;
             on = true;
             head.setText(head());
-            pane.gameTabs.addTab(tabTitle(), null, panel, t("lesson.tab.tip"));
-            pane.gameTabs.setSelectedComponent(panel);
+            pane.addPane(TAB, tabTitle(), panel, t("lesson.tab.tip"));
+            pane.frontPane(panel);
             outside.changed();
             if (trainer) {
                 showBoard();

@@ -289,6 +289,16 @@ public final class MainView extends JPanel {
         }
 
         @Override
+        public void panesChanged(GamePane changed) {
+            // those that show now - in a window of their own, among the boards of a multiboard; the others follow when they are shown
+            for (GamePane other : games) {
+                if (other != changed && other.inSight()) {
+                    other.arrangePanes();
+                }
+            }
+        }
+
+        @Override
         public Window windowOf(GamePane pane) {
             return pane.window != null ? pane.window : window();
         }
@@ -2713,10 +2723,6 @@ public final class MainView extends JPanel {
 
     String saveStateText() {
         return game().saveStateText();
-    }
-
-    boolean tablebaseOffered() {
-        return game().tablebaseOffered();
     }
 
     boolean tablebaseShowing() {

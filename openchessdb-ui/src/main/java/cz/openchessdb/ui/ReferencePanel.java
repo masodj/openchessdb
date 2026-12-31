@@ -32,6 +32,22 @@ import org.slf4j.LoggerFactory;
 final class ReferencePanel extends JPanel {
     private static final long serialVersionUID = 1L;
     private static final int REMEMBERED = 5000;
+
+    /**
+     * A player as the list of the strongest names them: "Carlsen M." for "Carlsen, Magnus" - whole
+     * names, with commas of their own, do not read well in a list. A name without a first name stays.
+     */
+    static String shortName(String name) {
+        int comma = name.indexOf(',');
+        if (comma <= 0) {
+            return name.strip();
+        }
+        String surname = name.substring(0, comma).strip(), first = name.substring(comma + 1).strip();
+        if (first.isEmpty() || !Character.isLetter(first.codePointAt(0))) {
+            return surname;
+        }
+        return surname + " " + new String(Character.toChars(first.codePointAt(0))) + ".";
+    }
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "reference moves");
         thread.setDaemon(true);
@@ -389,7 +405,7 @@ final class ReferencePanel extends JPanel {
                         + (total > 0 ? "  (" + Math.round(100.0 * m.games() / total) + " %)" : "");
                 case 2 -> m.score() < 0 ? "" : Math.round(100 * m.score()) + " %";
                 case 3 -> m.elo() == 0 ? "" : String.valueOf(m.elo());
-                default -> String.join(", ", m.best());
+                default -> String.join(", ", m.best().stream().map(ReferencePanel::shortName).toList());
             };
         }
     }

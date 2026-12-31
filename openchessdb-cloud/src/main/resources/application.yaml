@@ -1,6 +1,10 @@
 spring:
   application:
     name: openchessdb-cloud
+  autoconfigure:
+    # Without a database - the way the service runs unless told otherwise - the lessons are kept in
+    # memory and nothing of a database is set up. See the profile "database" at the end of this file.
+    exclude: org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
   threads:
     virtual:
       enabled: true          # requests, connections of lessons and the clock of the service run on virtual threads
@@ -14,7 +18,17 @@ server:
   port: 8787
   address: 127.0.0.1         # behind a web server that does the encryption
   shutdown: graceful
-  forward-headers-strategy: native
+  request:
+    header:
+      forwarded:
+        strategy: web-server    # by Tomcat itself: the address and the scheme are those the web server in front names
+  tomcat:
+    remoteip:
+      # Only the web server on this machine is believed when it says whom it passes on: the limits
+      # by address count on it. (By default every private address would be believed.) With a web
+      # server on another machine - in another container, say - name it in OPENCHESSDB_PROXIES, as a
+      # regular expression or a list of networks (172.18.0.0/16): or everybody is one address.
+      internal-proxies: ${OPENCHESSDB_PROXIES:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|0:0:0:0:0:0:0:1|::1}
   compression:
     enabled: true
     mime-types: text/html,text/css,text/javascript,image/svg+xml
@@ -40,6 +54,10 @@ openchessdb:
     max-people: 50
     max-lessons: 500
     max-connections: 3000
+    # From one address of the internet (an IPv6 one: from its /64), so that nobody takes the service
+    # for themselves. A school behind one address is many connections, but few lessons.
+    max-lessons-per-address: 10
+    max-connections-per-address: 100
     without-trainer: 5m
     idle: 12h
     burst: 60
@@ -73,3 +91,33 @@ logging:
       max-file-size: 10MB
       max-history: 30
       total-size-cap: 300MB
+
+---
+# With a database: the lessons going on are written to PostgreSQL and are there again after the
+# service was started anew. Its schema is made, and kept up to date, by Flyway at the start.
+#   SPRING_PROFILES_ACTIVE=database
+#   OPENCHESSDB_DB_URL=jdbc:postgresql://127.0.0.1:5432/openchessdb
+#   OPENCHESSDB_DB_USER, OPENCHESSDB_DB_PASSWORD   - in the environment of the service, never in a repository
+spring:
+  config:
+    activate:
+      on-profile: database
+  autoconfigure:
+    exclude: ""
+  datasource:
+    url: ${OPENCHESSDB_DB_URL:jdbc:postgresql://127.0.0.1:5432/openchessdb}
+    username: ${OPENCHESSDB_DB_USER:openchessdb}
+    password: ${OPENCHESSDB_DB_PASSWORD:}
+    hikari:
+      connection-timeout: 10000     # ms: a database that is away is said so in the log, not waited for
+      data-source-properties:
+        connectTimeout: 10          # s
+        socketTimeout: 30           # s: one that takes a statement and never answers is away too
+      maximum-pool-size: 5          # the lessons are in memory; the database is written to now and then
+      pool-name: lessons
+  flyway:
+    schemas: cloud
+    default-schema: cloud
+    create-schemas: true
+  jooq:
+    sql-dialect: postgres

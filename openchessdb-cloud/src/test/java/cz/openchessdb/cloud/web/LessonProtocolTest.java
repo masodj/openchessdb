@@ -23,7 +23,7 @@ class LessonProtocolTest {
     @Test
     void aLineOfAClientIsAThingToDoInTheService() {
         receive("create Anna Q");
-        verify(lessons).create("c", "Anna Q", 5);
+        verify(lessons).create("c", "", "Anna Q", 5);
         receive("resume ABCDEF KEY Anna Q");
         verify(lessons).resume("c", "ABCDEF", "KEY", "Anna Q", 5);
         receive("join abcdef Petr P");
@@ -62,7 +62,7 @@ class LessonProtocolTest {
         receive("join ABCDEF");
         verify(lessons).join("c", "ABCDEF", "", 5);
         receive("create");
-        verify(lessons).create("c", "", 5);
+        verify(lessons).create("c", "", "", 5);
         receive("hand off");
         receive("hand");
         receive("hand maybe");

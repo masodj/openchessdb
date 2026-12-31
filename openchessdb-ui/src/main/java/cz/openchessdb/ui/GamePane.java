@@ -57,6 +57,10 @@ final class GamePane extends JPanel {
         default void boardSplitMoved(GamePane game) {
         }
 
+        /** The user took a tab out into a pane of its own, put one back or moved one among the tabs: the other games that show follow now. */
+        default void panesChanged(GamePane game) {
+        }
+
         /** The window that dialogs about the game belong to. */
         Window windowOf(GamePane game);
 
@@ -104,7 +108,34 @@ final class GamePane extends JPanel {
     final BoardPanel board = new BoardPanel();
     final NotationPane notation = new NotationPane();
     /** The notation and, on a second tab, the opening tree of the position on the board. */
-    final JTabbedPane gameTabs = new JTabbedPane();
+    final JTabbedPane gameTabs = new JTabbedPane() {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        public void paint(java.awt.Graphics g) {
+            super.paint(g);
+            java.awt.Rectangle marker = tabMarker;
+            if (marker != null) {
+                // where the tab that is dragged would go
+                java.awt.Color accent = javax.swing.UIManager.getColor("TabbedPane.underlineColor");
+                g.setColor(accent == null ? new java.awt.Color(0x2675BF) : accent);
+                g.fillRect(marker.x, marker.y, marker.width, marker.height);
+            }
+        }
+    };
+    /** The line at the place a tab that is being dragged would take among the tabs, or null. */
+    private java.awt.Rectangle tabMarker;
+    /** Under this the order the user gave the tabs is kept: their names, one a line. */
+    static final String TABS_ORDER = "tabs.order";
+    /** Holds the tabs and, to their right, the panes the user took out of them. */
+    private final JPanel tabsArea = new JPanel(new BorderLayout());
+    private JScrollPane notationScroll;
+    /** Under this the user's choice of what shows in a pane of its own is kept: names of tabs, one a line, in the order they were taken out. */
+    static final String PANES_APART = "panes.apart";
+    /** What is out of the tabs in this game, each in what holds it with its title. */
+    private final java.util.Map<java.awt.Component, JPanel> apart = new java.util.LinkedHashMap<>();
+    /** What the row beside the board is made of now, from the left. */
+    private List<java.awt.Component> row = List.of();
     final OpeningTreePanel openingTree;
     /** The tab of the endgame tablebase; it is among the tabs only while the tables know the position on the board. */
     final OpeningTreePanel tablebase;
@@ -112,8 +143,6 @@ final class GamePane extends JPanel {
     private final java.util.Map<java.nio.file.Path, OpeningTreePanel> bookTabs = new java.util.LinkedHashMap<>();
     /** Told by {@link Books} when a book is added or removed; a field, for the list holds it weakly. */
     private final Runnable booksChanged = () -> SwingUtilities.invokeLater(this::showBooks);
-    /** The user was looking at the tablebase when its tab went away: it is shown again when it comes back. */
-    private boolean tablebaseWanted;
     /** Set while the tabs beside the board are changed by the program rather than by the user. */
     private boolean arrangingTabs;
     /** The kibitzers of the game; the games of a multiboard share those of their tab. */
@@ -239,7 +268,7 @@ final class GamePane extends JPanel {
         });
         headerPanel.add(underHeader, BorderLayout.SOUTH);
         headerPanel.add(button(t("header.gameData"), t("header.gameData.tip"), this::editGameData), BorderLayout.EAST);
-        JScrollPane notationScroll = new JScrollPane(notation);
+        notationScroll = new JScrollPane(notation);
         notationScroll.setBorder(BorderFactory.createEmptyBorder());
         notation.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
         JPanel gameArea = new JPanel(new BorderLayout());
@@ -248,14 +277,12 @@ final class GamePane extends JPanel {
             kibitzers.onCountChange(this::fitKibitzers);
             kibitzers.onLine(this::addEngineLine);
         }
-        gameTabs.addTab(t("tab.notation"), notationScroll);
         gameTabs.addTab(t("tab.tree"), null, openingTree, t("tab.tree.tip"));
+        // always there, also for a position the tables do not know: a tab, or a pane, that comes and goes makes the others jump
+        gameTabs.addTab(t("tab.tablebase"), null, tablebase, t("tab.tablebase.tip"));
         gameTabs.setFocusable(false);
         gameTabs.addChangeListener(e -> {
             activateTrees(showing);
-            if (!arrangingTabs) {
-                tablebaseWanted = false; // the user chose a tab
-            }
         });
         tablebase.onMove(this::playTreeMove);
         openingTree.onMove(this::playTreeMove);
@@ -265,15 +292,54 @@ final class GamePane extends JPanel {
             host.status(t("copy.done", ids.size()));
         }));
         openingTree.copyTargets(() -> host.masterGameTargets(this));
-        // a right click on the tabs: an opening book is added as a tab of its own, and removed on its tab
-        gameTabs.addMouseListener(new java.awt.event.MouseAdapter() {
+        // a right click on the tabs: an opening book is added as a tab of its own, and removed on its tab;
+        // a tab that is dragged along the tabs takes the place it is dropped at
+        java.awt.event.MouseAdapter tabMouse = new java.awt.event.MouseAdapter() {
+            private java.awt.Component pressed;
+            private java.awt.Point pressedAt;
+
+            /** Where the tab that is dragged would go: the tab it is over, the last one after the tabs; -1 if nowhere else. */
+            private int target(java.awt.event.MouseEvent e) {
+                int from = pressed == null ? -1 : gameTabs.indexOfComponent(pressed);
+                if (from < 0 || pressedAt == null || pressedAt.distance(e.getPoint()) < 12) {
+                    return -1;
+                }
+                int index = gameTabs.indexAtLocation(e.getX(), e.getY()), last = gameTabs.getTabCount() - 1;
+                if (index < 0) {
+                    java.awt.Rectangle end = gameTabs.getBoundsAt(last);
+                    index = end != null && e.getY() >= end.y && e.getY() <= end.y + end.height && e.getX() > end.x ? last : -1;
+                }
+                return index == from ? -1 : index;
+            }
+
             @Override
             public void mousePressed(java.awt.event.MouseEvent e) {
+                int index = gameTabs.indexAtLocation(e.getX(), e.getY());
+                pressed = index >= 0 && SwingUtilities.isLeftMouseButton(e) ? gameTabs.getComponentAt(index) : null;
+                pressedAt = e.getPoint();
                 popup(e);
             }
 
             @Override
+            public void mouseDragged(java.awt.event.MouseEvent e) {
+                int to = target(e);
+                java.awt.Rectangle at = to < 0 ? null : gameTabs.getBoundsAt(to);
+                // moved to the right it comes after the tab it is dropped on, moved to the left before it
+                tabMarker = at == null ? null
+                        : new java.awt.Rectangle((to > gameTabs.indexOfComponent(pressed) ? at.x + at.width : at.x) - 2, at.y, 4, at.height);
+                gameTabs.repaint();
+            }
+
+            @Override
             public void mouseReleased(java.awt.event.MouseEvent e) {
+                int to = target(e);
+                java.awt.Component tab = pressed;
+                pressed = null;
+                tabMarker = null;
+                gameTabs.repaint();
+                if (to >= 0 && SwingUtilities.isLeftMouseButton(e)) {
+                    moveGameTab(tab, to);
+                }
                 popup(e);
             }
 
@@ -283,7 +349,9 @@ final class GamePane extends JPanel {
                     tabMenu(tab).show(gameTabs, e.getX(), e.getY());
                 }
             }
-        });
+        };
+        gameTabs.addMouseListener(tabMouse);
+        gameTabs.addMouseMotionListener(tabMouse);
         Books.shared().listen(booksChanged);
         showBooks();
         reference.onMove(this::playTreeMove);
@@ -297,15 +365,21 @@ final class GamePane extends JPanel {
         reference.onChoose(() -> host.chooseReference(reference.chooser()));
         showReference(host.referenceDatabase(), host.referenceName());
         gameArea.add(headerPanel, BorderLayout.NORTH);
+        tabsArea.setMinimumSize(new Dimension(0, 0));
+        gameTabs.insertTab(t("tab.notation"), null, notationScroll, null, 0);
+        gameTabs.setSelectedIndex(0);
+        arrangePanes();
         gameArea.setPreferredSize(new Dimension(560, 520));
+        // the header of a game - long names, a long tournament - does not say how narrow the side may be made
+        gameArea.setMinimumSize(new Dimension(240, 120));
         if (multiboard != null) {
             // the board is among the boards of the tab; what else shows the game is beside them while it has the focus
-            gameArea.add(gameTabs, BorderLayout.CENTER);
+            gameArea.add(tabsArea, BorderLayout.CENTER);
             gameArea.add(navigation, BorderLayout.SOUTH);
             add(gameArea, BorderLayout.CENTER);
             board.putClientProperty(MultiBoard.GAME, this);
         } else {
-            analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, gameTabs, kibitzers);
+            analysis = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabsArea, kibitzers);
             analysis.setResizeWeight(1.0); // extra height goes to the notation
             SplitMemory.onUserMove(analysis, this::kibitzersResized);
             analysis.setBorder(null);
@@ -436,12 +510,15 @@ final class GamePane extends JPanel {
 
     /** The colours changed: what is part of no window, or of a tab that is not showing, is told as well. */
     void themeChanged() {
+        if (gameTabs.getParent() == null) {
+            SwingUtilities.updateComponentTreeUI(gameTabs); // every tab is in a pane of its own: the tabs are in no window now
+        }
         SwingUtilities.updateComponentTreeUI(openingTree.gameMenu());
         if (gameTabs.getSelectedComponent() != openingTree) {
             SwingUtilities.updateComponentTreeUI(openingTree); // the tab that is not showing
         }
-        if (gameTabs.indexOfComponent(tablebase) < 0) {
-            SwingUtilities.updateComponentTreeUI(tablebase); // not among the tabs now, but it will be
+        if (gameTabs.getSelectedComponent() != tablebase) {
+            SwingUtilities.updateComponentTreeUI(tablebase);
         }
         for (OpeningTreePanel book : bookTabs.values()) {
             if (gameTabs.getSelectedComponent() != book) {
@@ -459,6 +536,9 @@ final class GamePane extends JPanel {
     void setShowing(boolean on) {
         if (on == showing) {
             return;
+        }
+        if (on) {
+            arrangePanes(); // the user may have changed it in another game
         }
         showing = on;
         if (multiboard != null) {
@@ -708,69 +788,33 @@ final class GamePane extends JPanel {
         tablebase.setPosition(current.board());
         bookTabs.values().forEach(book -> book.setPosition(current.board(), next));
         reference.setPosition(current.board(), next);
-        offerTablebase(cz.openchessdb.source.Tablebase.covers(current.board().toFen()));
         if (multiboard != null) {
             multiboard.positionChanged();
         }
         host.positionShown(GamePane.this);
     }
 
-    /**
-     * Puts the tab of the endgame tablebase among the tabs beside the board, or takes it away: it
-     * is there only for positions the tables know. Who was looking at it when it went gets the
-     * notation, and the tablebase again as soon as it is back.
-     */
-    void offerTablebase(boolean offer) {
-        boolean there = gameTabs.indexOfComponent(tablebase) >= 0;
-        if (offer == there) {
-            return;
-        }
-        arrangingTabs = true;
-        try {
-            if (offer) {
-                gameTabs.addTab(t("tab.tablebase"), null, tablebase, t("tab.tablebase.tip"));
-                if (tablebaseWanted) {
-                    gameTabs.setSelectedComponent(tablebase);
-                }
-                tablebaseWanted = false;
-            } else {
-                tablebaseWanted = gameTabs.getSelectedComponent() == tablebase;
-                if (tablebaseWanted) {
-                    gameTabs.setSelectedIndex(0);
-                }
-                gameTabs.remove(tablebase);
-            }
-        } finally {
-            arrangingTabs = false;
-        }
-    }
-
     OpeningTreePanel tablebase() {
         return tablebase;
     }
 
-    /** Whether the tab of the endgame tablebase is offered, and whether it is the one showing. */
-    boolean tablebaseOffered() {
-        return gameTabs.indexOfComponent(tablebase) >= 0;
-    }
-
+    /** Whether the endgame tablebase is to be seen: its tab is the one showing, or it is in a pane of its own. */
     boolean tablebaseShowing() {
-        return gameTabs.getSelectedComponent() == tablebase;
+        return inSight(tablebase);
     }
 
     void showTablebase() {
-        gameTabs.setSelectedComponent(tablebase);
+        front(tablebase);
     }
 
     // --- the opening tree ---
 
     /** The tree, the tablebase and the books look their position up only while their tab is the one showing. */
     private void activateTrees(boolean on) {
-        java.awt.Component selected = gameTabs.getSelectedComponent();
-        openingTree.setActive(on && selected == openingTree);
-        tablebase.setActive(on && selected == tablebase);
-        bookTabs.forEach((file, book) -> book.setActive(on && selected == book));
-        reference.setActive(on && selected == reference);
+        openingTree.setActive(on && inSight(openingTree));
+        tablebase.setActive(on && inSight(tablebase));
+        bookTabs.forEach((file, book) -> book.setActive(on && inSight(book)));
+        reference.setActive(on && inSight(reference));
     }
 
     /** The tab of the database kept for comparing: what its games played in the position on the board. */
@@ -787,8 +831,10 @@ final class GamePane extends JPanel {
             // the tab is always there: without a database it offers to choose one
             String title = db == null ? t("tab.reference.unset") : t("tab.reference", name);
             String tip = db == null ? t("tab.reference.unset.tip") : t("tab.reference.tip", name);
-            if (at < 0) {
-                gameTabs.insertTab(title, null, reference, tip, gameTabs.indexOfComponent(openingTree) + 1 + bookTabs.size());
+            if (apart.containsKey(reference)) {
+                title(reference, title, tip);
+            } else if (at < 0) {
+                insertTab(title, reference, tip);
             } else {
                 gameTabs.setTitleAt(at, title);
                 gameTabs.setToolTipTextAt(at, tip);
@@ -796,6 +842,7 @@ final class GamePane extends JPanel {
         } finally {
             arrangingTabs = false;
         }
+        arrangePanes();
         reference.setDatabase(db);
         if (current != null) {
             reference.setPosition(current.board(), current.next() == null ? null : current.next().san());
@@ -812,10 +859,10 @@ final class GamePane extends JPanel {
                 var tab = gone.next();
                 if (!files.contains(tab.getKey())) {
                     if (gameTabs.getSelectedComponent() == tab.getValue()) {
-                        gameTabs.setSelectedComponent(openingTree);
+                        front(openingTree);
                     }
                     tab.getValue().setActive(false);
-                    gameTabs.remove(tab.getValue());
+                    take(tab.getValue());
                     gone.remove();
                 }
             }
@@ -826,26 +873,41 @@ final class GamePane extends JPanel {
                     if (current != null) {
                         book.setPosition(current.board(), current.next() == null ? null : current.next().san());
                     }
-                    gameTabs.insertTab(file.getFileName().toString(), null, book, t("tab.book.tip", file),
-                            gameTabs.indexOfComponent(openingTree) + 1 + bookTabs.size());
                     bookTabs.put(file, book);
+                    insertTab(file.getFileName().toString(), book, t("tab.book.tip", file));
                 }
             }
         } finally {
             arrangingTabs = false;
         }
+        arrangePanes();
         activateTrees(showing);
     }
 
     /** The menu of a right click on a tab: adds an opening book, and on the tab of a book removes it. */
     javax.swing.JPopupMenu tabMenu(int tab) {
+        return paneMenu(gameTabs.getComponentAt(tab));
+    }
+
+    /**
+     * The menu of a tab, or of a pane that was taken out of the tabs: adds an opening book, removes
+     * the one it is of, and takes it out of the tabs into a pane of its own - or puts it back.
+     */
+    javax.swing.JPopupMenu paneMenu(java.awt.Component pane) {
         javax.swing.JPopupMenu menu = new javax.swing.JPopupMenu();
         menu.add(t("tab.book.add")).addActionListener(e -> chooseBook());
         bookTabs.forEach((file, book) -> {
-            if (gameTabs.getComponentAt(tab) == book) {
+            if (pane == book) {
                 menu.add(t("tab.book.remove", file.getFileName())).addActionListener(e -> Books.shared().remove(file));
             }
         });
+        String name = nameOf(pane);
+        // the only tab left stays one: alone in a pane of its own it would be where it is
+        if (name != null && (apart.containsKey(pane) || gameTabs.getTabCount() > 1)) {
+            javax.swing.JCheckBoxMenuItem own = new javax.swing.JCheckBoxMenuItem(t("tab.apart"), panesApart().contains(name));
+            own.addActionListener(e -> paneApart(pane, own.isSelected()));
+            menu.add(own);
+        }
         return menu;
     }
 
@@ -862,7 +924,7 @@ final class GamePane extends JPanel {
     void addBook(java.nio.file.Path file) {
         java.nio.file.Path book = Books.shared().add(file);
         showBooks(); // now, and not when this game is told of the list
-        gameTabs.setSelectedComponent(bookTabs.get(book));
+        front(bookTabs.get(book));
     }
 
     /** The tab of an opening book, or null if the book is not among the tabs. */
@@ -885,7 +947,377 @@ final class GamePane extends JPanel {
 
     /** Shows the opening tree (true) or the notation in the tabs beside the board. */
     void showOpeningTree(boolean tree) {
-        gameTabs.setSelectedComponent(tree ? openingTree : gameTabs.getComponentAt(0));
+        front(tree ? openingTree : notationScroll);
+    }
+
+    // --- tabs taken out into panes of their own ---
+
+    /** What a tab is called where the user's choice is kept; null for one that stays among the tabs whatever the user wants. */
+    private String nameOf(java.awt.Component pane) {
+        if (pane == notationScroll) {
+            return "notation";
+        } else if (pane == openingTree) {
+            return "tree";
+        } else if (pane == reference) {
+            return "reference";
+        } else if (pane == tablebase) {
+            return "tablebase";
+        }
+        for (var book : bookTabs.entrySet()) {
+            if (book.getValue() == pane) {
+                return "book:" + book.getKey();
+            }
+        }
+        // one that was put among the tabs from outside, under the name it was given
+        return pane instanceof javax.swing.JComponent given && given.getClientProperty(PANE_NAME) instanceof String name ? name : null;
+    }
+
+    private static final String PANE_NAME = "cz.openchessdb.pane";
+
+    /** Whether the user wants it in a pane of its own; a tab without a name is wanted nowhere but among the tabs. */
+    private boolean wanted(List<String> apartNames, java.awt.Component pane) {
+        String name = nameOf(pane);
+        return name != null && apartNames.contains(name);
+    }
+
+    // --- a tab from outside: that of a lesson ---
+
+    /** Puts a tab of another's among the tabs - or into a pane of its own, if that is where the user wants the one of the name. */
+    void addPane(String name, String title, javax.swing.JComponent pane, String tip) {
+        pane.putClientProperty(PANE_NAME, name);
+        arrangingTabs = true;
+        try {
+            take(pane);
+            insertTab(title, pane, tip);
+        } finally {
+            arrangingTabs = false;
+        }
+        arrangePanes();
+    }
+
+    /** Takes it away, wherever it is. */
+    void removePane(java.awt.Component pane) {
+        arrangingTabs = true;
+        try {
+            take(pane);
+        } finally {
+            arrangingTabs = false;
+        }
+        arrangePanes();
+    }
+
+    /** Whether it is there: among the tabs, or in a pane of its own. */
+    boolean hasPane(java.awt.Component pane) {
+        return offered(pane);
+    }
+
+    /** Whether the user sees it: the tab that shows, or a pane of its own. */
+    boolean paneInSight(java.awt.Component pane) {
+        return inSight(pane);
+    }
+
+    /** Brings it to the front of the tabs; in a pane of its own it shows anyway. */
+    void frontPane(java.awt.Component pane) {
+        front(pane);
+    }
+
+    /** What its tab, or its pane, is called. */
+    void retitlePane(java.awt.Component pane, String title) {
+        int tab = gameTabs.indexOfComponent(pane);
+        if (tab >= 0) {
+            gameTabs.setTitleAt(tab, title);
+        } else if (apart.containsKey(pane)) {
+            ((JLabel) apart.get(pane).getClientProperty("title")).setText(title);
+        }
+    }
+
+    /**
+     * Where a tab is among the others: where the user put it by dragging; and one the user never
+     * moved after those, in the order of the program - the notation, the opening tree, the books,
+     * the main database, the tablebase, the rest.
+     */
+    private int rank(java.awt.Component pane) {
+        List<String> order = tabsOrder();
+        String name = nameOf(pane);
+        int at = name == null ? -1 : order.indexOf(name);
+        if (at >= 0) {
+            return at;
+        }
+        return order.size()
+                + (pane == notationScroll ? 0 : pane == openingTree ? 1 : bookTabs.containsValue(pane) ? 2 : pane == reference ? 3 : pane == tablebase ? 4 : 5);
+    }
+
+    /** The order the user gave the tabs, by name; empty if they are as the program puts them. */
+    static List<String> tabsOrder() {
+        String kept = java.util.prefs.Preferences.userRoot().node("cz/openchessdb").get(TABS_ORDER, "");
+        return kept.isEmpty() ? List.of() : List.of(kept.split("\n"));
+    }
+
+    /**
+     * Moves a tab to another place among the tabs, as the user drags it: the tabs of every game
+     * are in that order from then on - the other games when they are shown.
+     */
+    void moveGameTab(java.awt.Component pane, int to) {
+        int from = gameTabs.indexOfComponent(pane);
+        if (from < 0 || to < 0 || to >= gameTabs.getTabCount() || from == to) {
+            return;
+        }
+        java.awt.Component selected = gameTabs.getSelectedComponent();
+        String title = gameTabs.getTitleAt(from), tip = gameTabs.getToolTipTextAt(from);
+        // all of them as they were ordered, those in panes of their own too: they keep their places among the tabs
+        List<java.awt.Component> all = new java.util.ArrayList<>(apart.keySet());
+        for (int i = 0; i < gameTabs.getTabCount(); i++) {
+            all.add(gameTabs.getComponentAt(i));
+        }
+        all.sort(java.util.Comparator.comparingInt(this::rank));
+        arrangingTabs = true;
+        try {
+            gameTabs.removeTabAt(from);
+            gameTabs.insertTab(title, null, pane, tip, to);
+            gameTabs.setSelectedComponent(selected);
+        } finally {
+            arrangingTabs = false;
+        }
+        List<String> order = new java.util.ArrayList<>();
+        int tab = 0;
+        for (java.awt.Component one : all) {
+            String name = nameOf(apart.containsKey(one) ? one : gameTabs.getComponentAt(tab++)); // a tab's place has the tab that is there now
+            if (name != null) {
+                order.add(name);
+            }
+        }
+        // and what the user ordered before and is not offered now
+        for (String name : tabsOrder()) {
+            if (!order.contains(name)) {
+                order.add(name);
+            }
+        }
+        keep(TABS_ORDER, order);
+        host.panesChanged(this);
+    }
+
+    /** Keeps names of tabs under the key - without the books that are no more, and no more of them than can be kept. */
+    private static void keep(String key, List<String> names) {
+        List<String> kept = new java.util.ArrayList<>();
+        List<java.nio.file.Path> books = Books.shared().files();
+        int length = 0;
+        for (String name : names) {
+            boolean gone = name.startsWith("book:") && books.stream().noneMatch(book -> name.equals("book:" + book));
+            if (!gone && length + name.length() + 1 <= java.util.prefs.Preferences.MAX_VALUE_LENGTH) {
+                kept.add(name);
+                length += name.length() + 1;
+            }
+        }
+        java.util.prefs.Preferences prefs = java.util.prefs.Preferences.userRoot().node("cz/openchessdb");
+        if (kept.isEmpty()) {
+            prefs.remove(key);
+        } else {
+            prefs.put(key, String.join("\n", kept));
+        }
+    }
+
+    /** Puts the tabs in their order, if they are not: the user changed it in another game. */
+    private void orderTabs() {
+        boolean inOrder = true;
+        for (int i = 1; i < gameTabs.getTabCount(); i++) {
+            inOrder &= rank(gameTabs.getComponentAt(i - 1)) <= rank(gameTabs.getComponentAt(i));
+        }
+        if (inOrder) {
+            return;
+        }
+        java.awt.Component selected = gameTabs.getSelectedComponent();
+        record Tab(String title, String tip, java.awt.Component pane) {
+        }
+        List<Tab> tabs = new java.util.ArrayList<>();
+        for (int i = 0; i < gameTabs.getTabCount(); i++) {
+            tabs.add(new Tab(gameTabs.getTitleAt(i), gameTabs.getToolTipTextAt(i), gameTabs.getComponentAt(i)));
+        }
+        tabs.sort(java.util.Comparator.comparingInt(tab -> rank(tab.pane()))); // those of one rank stay as they were
+        gameTabs.removeAll();
+        for (Tab tab : tabs) {
+            gameTabs.addTab(tab.title(), null, tab.pane(), tab.tip());
+        }
+        gameTabs.setSelectedComponent(selected);
+    }
+
+    /** Puts a tab among the tabs, where it belongs among those that are there. */
+    private void insertTab(String title, java.awt.Component pane, String tip) {
+        int at = 0;
+        while (at < gameTabs.getTabCount() && rank(gameTabs.getComponentAt(at)) <= rank(pane)) {
+            at++;
+        }
+        gameTabs.insertTab(title, null, pane, tip, at);
+    }
+
+    /** Whether it is there for the user: among the tabs, or in a pane of its own. */
+    private boolean offered(java.awt.Component pane) {
+        return apart.containsKey(pane) || gameTabs.indexOfComponent(pane) >= 0;
+    }
+
+    /** Whether the user sees it: the tab that shows, or a pane of its own. */
+    private boolean inSight(java.awt.Component pane) {
+        return apart.containsKey(pane) || gameTabs.getSelectedComponent() == pane;
+    }
+
+    /** Brings it to the front of the tabs; in a pane of its own it shows anyway. */
+    private void front(java.awt.Component pane) {
+        if (gameTabs.indexOfComponent(pane) >= 0) {
+            gameTabs.setSelectedComponent(pane);
+        }
+    }
+
+    /** Takes it away, from the tabs or from its pane. The user's choice stays: when it is back, it is where it was. */
+    private void take(java.awt.Component pane) {
+        if (apart.remove(pane) == null) {
+            gameTabs.remove(pane);
+        }
+    }
+
+    /** The title of a pane of its own. */
+    private void title(java.awt.Component pane, String title, String tip) {
+        JLabel label = (JLabel) apart.get(pane).getClientProperty("title");
+        label.setText(title);
+        label.setToolTipText(tip);
+    }
+
+    /** The tabs the user wants in panes of their own, by name, in the order they were taken out. */
+    static List<String> panesApart() {
+        String kept = java.util.prefs.Preferences.userRoot().node("cz/openchessdb").get(PANES_APART, "");
+        return kept.isEmpty() ? List.of() : List.of(kept.split("\n"));
+    }
+
+    /** The user takes a tab out into a pane of its own, or puts it back; the other games follow when they are shown. */
+    void paneApart(java.awt.Component pane, boolean own) {
+        String name = nameOf(pane);
+        if (name == null) {
+            return;
+        }
+        List<String> names = new java.util.ArrayList<>(panesApart());
+        names.remove(name);
+        if (own) {
+            names.add(name);
+        }
+        keep(PANES_APART, names);
+        arrangePanes();
+        host.panesChanged(this);
+    }
+
+    /** What is in panes of its own, from the left as it is laid out. */
+    private List<java.awt.Component> apartInRow() {
+        List<String> wanted = panesApart();
+        List<java.awt.Component> panes = new java.util.ArrayList<>(apart.keySet());
+        // the first that was taken out is at the right edge, each later one left of it
+        panes.sort(java.util.Comparator.comparingInt((java.awt.Component pane) -> wanted.indexOf(nameOf(pane))).reversed());
+        return panes;
+    }
+
+    /**
+     * Lays the tabs and the panes out as the user wants them: what was taken out of the tabs is to
+     * their right, the first that was taken out at the right edge and each later one left of it.
+     */
+    void arrangePanes() {
+        List<String> wanted = panesApart();
+        arrangingTabs = true;
+        try {
+            orderTabs();
+            // into panes of their own
+            for (int i = gameTabs.getTabCount() - 1; i >= 0; i--) {
+                java.awt.Component pane = gameTabs.getComponentAt(i);
+                if (wanted(wanted, pane)) {
+                    String title = gameTabs.getTitleAt(i), tip = gameTabs.getToolTipTextAt(i);
+                    boolean showed = gameTabs.getSelectedIndex() == i;
+                    gameTabs.removeTabAt(i);
+                    if (showed && gameTabs.getTabCount() > 0) {
+                        gameTabs.setSelectedIndex(0);
+                    }
+                    pane.setVisible(true); // a tab that was not showing is hidden
+                    apart.put(pane, holder(pane, title, tip));
+                }
+            }
+            // and back among the tabs
+            for (var held = apart.entrySet().iterator(); held.hasNext();) {
+                var one = held.next();
+                if (!wanted(wanted, one.getKey())) {
+                    JLabel label = (JLabel) one.getValue().getClientProperty("title");
+                    held.remove();
+                    insertTab(label.getText(), one.getKey(), label.getToolTipText()); // the tab that shows goes on showing
+                }
+            }
+        } finally {
+            arrangingTabs = false;
+        }
+        List<java.awt.Component> now = new java.util.ArrayList<>();
+        if (gameTabs.getTabCount() > 0) {
+            now.add(gameTabs);
+        }
+        for (java.awt.Component pane : apartInRow()) {
+            now.add(apart.get(pane));
+        }
+        if (!now.equals(row)) {
+            row = List.copyOf(now);
+            tabsArea.removeAll();
+            gameTabs.setMinimumSize(new Dimension(0, 0));
+            java.awt.Component all = null;
+            // from the right: each split has one of them on its left and the rest on its right
+            for (int i = row.size() - 1; i >= 0; i--) {
+                if (all == null) {
+                    all = row.get(i);
+                    continue;
+                }
+                JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, row.get(i), all);
+                split.setResizeWeight(1.0 / (row.size() - i));
+                split.setBorder(null);
+                split.setMinimumSize(new Dimension(0, 0));
+                SplitMemory.keep(split, "split.panes." + row.size() + "." + i, null);
+                all = split;
+            }
+            if (all != null) {
+                tabsArea.add(all, BorderLayout.CENTER);
+            }
+            tabsArea.revalidate();
+            tabsArea.repaint();
+        }
+        activateTrees(showing);
+    }
+
+    /** What holds a pane of its own: its title above it, with the menu of its tab on a right click. */
+    private JPanel holder(java.awt.Component pane, String title, String tip) {
+        JPanel holder = new JPanel(new BorderLayout());
+        JLabel label = new JLabel(title);
+        label.setToolTipText(tip);
+        label.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        label.setFont(label.getFont().deriveFont(java.awt.Font.BOLD));
+        label.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override
+            public void mousePressed(java.awt.event.MouseEvent e) {
+                popup(e);
+            }
+
+            @Override
+            public void mouseReleased(java.awt.event.MouseEvent e) {
+                popup(e);
+            }
+
+            private void popup(java.awt.event.MouseEvent e) {
+                if (e.isPopupTrigger()) {
+                    paneMenu(pane).show(label, e.getX(), e.getY());
+                }
+            }
+        });
+        holder.putClientProperty("title", label);
+        holder.add(label, BorderLayout.NORTH);
+        holder.add(pane, BorderLayout.CENTER);
+        holder.setMinimumSize(new Dimension(0, 0));
+        return holder;
+    }
+
+    /** The panes that are out of the tabs, from the left as they are laid out, by their titles; for tests. */
+    List<String> paneTitles() {
+        List<String> titles = new java.util.ArrayList<>();
+        for (java.awt.Component pane : apartInRow()) {
+            titles.add(((JLabel) apart.get(pane).getClientProperty("title")).getText());
+        }
+        return titles;
     }
 
     /** Plays a move picked in the opening tree, given in English notation, as if it was made on the board. */
@@ -1899,6 +2331,15 @@ final class GamePane extends JPanel {
             playTreeMove(tree.pickedMove());
         } else if (gameTabs.getSelectedComponent() == reference && reference.pickedMove() != null) {
             playTreeMove(reference.pickedMove()); // the main database is a tree of its own
+        } else {
+            // none among the tabs: a tree in a pane of its own, the one nearest to the tabs first
+            for (java.awt.Component pane : apartInRow()) {
+                String picked = pane instanceof OpeningTreePanel tree ? tree.pickedMove() : pane == reference ? reference.pickedMove() : null;
+                if (picked != null) {
+                    playTreeMove(picked);
+                    return;
+                }
+            }
         }
     }
 
@@ -2274,7 +2715,6 @@ final class GamePane extends JPanel {
             stopAutoplay();
         }
         loaded++;
-        tablebaseWanted = false; // that was about the game that is left
         gameTab = from;
         tree = newTree;
         current = tree.root();
@@ -2293,7 +2733,6 @@ final class GamePane extends JPanel {
      */
     void takeOver(GamePane from) {
         loaded++;
-        tablebaseWanted = false;
         gameTab = from.gameTab;
         tree = from.tree;
         current = from.current;

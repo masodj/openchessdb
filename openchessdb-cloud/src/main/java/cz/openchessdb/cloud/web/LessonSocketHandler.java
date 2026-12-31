@@ -4,6 +4,9 @@ import cz.openchessdb.cloud.config.LessonProperties;
 import cz.openchessdb.cloud.service.LessonEvent;
 import cz.openchessdb.cloud.service.LessonService;
 import java.io.IOException;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -95,11 +98,39 @@ public class LessonSocketHandler extends TextWebSocketHandler {
     private final LessonProperties limits;
     private final AsyncTaskExecutor executor;
     private final Map<String, Line> lines = new ConcurrentHashMap<>();
+    /** The address each connection comes from, and how many come from each. */
+    private final Map<String, String> addresses = new ConcurrentHashMap<>();
+    private final Map<String, Integer> fromAddress = new ConcurrentHashMap<>();
 
     LessonSocketHandler(LessonService lessons, LessonProperties limits, AsyncTaskExecutor applicationTaskExecutor) {
         this.lessons = lessons;
         this.limits = limits;
         this.executor = applicationTaskExecutor;
+    }
+
+    private void release(String address) {
+        fromAddress.computeIfPresent(address, (key, count) -> count > 1 ? count - 1 : null);
+    }
+
+    /**
+     * What stands for where a connection comes from: its address, of an IPv6 one the first half -
+     * the other half is the visitor's to choose. Empty for the machine itself: behind a web
+     * server that does not say whom it passes on, everybody would be one, so nobody is counted.
+     */
+    static String address(InetSocketAddress remote) {
+        InetAddress address = remote == null ? null : remote.getAddress();
+        if (address == null || address.isLoopbackAddress()) {
+            return "";
+        }
+        if (address instanceof Inet6Address) {
+            byte[] bytes = address.getAddress();
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < 8; i += 2) {
+                text.append(Integer.toHexString((bytes[i] & 0xff) << 8 | bytes[i + 1] & 0xff)).append(':');
+            }
+            return text + ":/64";
+        }
+        return address.getHostAddress();
     }
 
     /** How many connections are open. */
@@ -113,6 +144,17 @@ public class LessonSocketHandler extends TextWebSocketHandler {
             LOG.warn("Connection {} refused: {} are open already", session.getId(), lines.size());
             session.close(CloseStatus.SERVICE_OVERLOAD);
             return;
+        }
+        String address = address(session.getRemoteAddress());
+        if (!address.isEmpty()) {
+            if (fromAddress.merge(address, 1, Integer::sum) > limits.maxConnectionsPerAddress()) {
+                release(address);
+                // the address is not said: the log tells of nobody
+                LOG.warn("Connection {} refused: {} are open from its address already", session.getId(), limits.maxConnectionsPerAddress());
+                session.close(CloseStatus.POLICY_VIOLATION);
+                return;
+            }
+            addresses.put(session.getId(), address);
         }
         Line line = new Line(session);
         lines.put(session.getId(), line);
@@ -130,7 +172,7 @@ public class LessonSocketHandler extends TextWebSocketHandler {
         if (line.floods(now)) {
             lessons.refuse(session.getId(), "flood");
             line.offer(END);
-        } else if (!LessonProtocol.receive(lessons, session.getId(), message.getPayload(), now)) {
+        } else if (!LessonProtocol.receive(lessons, session.getId(), addresses.getOrDefault(session.getId(), ""), message.getPayload(), now)) {
             lessons.refuse(session.getId(), "unknown");
         }
     }
@@ -160,6 +202,10 @@ public class LessonSocketHandler extends TextWebSocketHandler {
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        String address = addresses.remove(session.getId());
+        if (address != null) {
+            release(address);
+        }
         Line line = lines.remove(session.getId());
         if (line != null) {
             if (CloseStatus.TOO_BIG_TO_PROCESS.equalsCode(status)) {

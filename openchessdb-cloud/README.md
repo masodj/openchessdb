@@ -114,6 +114,16 @@ the command line (`--server.port=9000`), in the environment (`SERVER_PORT=9000`,
 | `openchessdb.lessons.max-people` | 50 | people in a lesson, the trainer among them |
 | `openchessdb.lessons.max-lessons` | 500 | lessons at a time |
 | `openchessdb.lessons.max-connections` | 3000 | connections at a time |
+| `openchessdb.lessons.max-lessons-per-address` | 10 | lessons at a time begun from one address of the internet |
+| `openchessdb.lessons.max-connections-per-address` | 100 | connections at a time from one address (a classroom behind one counts as one) |
+
+The address is the one the web server in front names in `X-Forwarded-For`; only a web server on
+the same machine is believed - a web server elsewhere (another container, say) is named in
+`OPENCHESSDB_PROXIES`, as a regular expression or a list of networks such as `172.18.0.0/16`;
+without that everybody behind it counts as one address. Connections straight from the machine
+itself are not counted. An
+address is neither logged nor written down - so the lessons that were going on before the service
+was started anew count for no address.
 | `openchessdb.lessons.without-trainer` | 5m | how long a lesson waits for a trainer whose connection broke |
 | `openchessdb.lessons.idle` | 12h | a lesson in which nothing happens is over after so long |
 | `openchessdb.lessons.burst`, `.burst-window` | 60, 3s | more messages than that from one client end its connection |
@@ -125,6 +135,39 @@ the command line (`--server.port=9000`), in the environment (`SERVER_PORT=9000`,
 | `openchessdb.video.api` | http://127.0.0.1:7880 | where this service reaches it |
 | `openchessdb.video.students-publish` | true | false: those who follow only watch and listen |
 | `openchessdb.lessons.tidy-every`, `.report-every` | 30s, 15m | how often lessons that are over are cleared, and the log says how busy the service is |
+
+## The database
+
+Unless told otherwise the service keeps the lessons in memory, and a lesson is gone when the
+service stops. With the profile `database` the lessons are written to PostgreSQL as well, and those
+going on are there again after the service was started anew - after a deploy, for one: the
+application and the page come back by themselves, the trainer with the key of the lesson, the
+others with their passes, also into a locked lesson. The trainer's board comes with the trainer; a
+hand that was up, the word and a question that was asked are not kept.
+
+```
+SPRING_PROFILES_ACTIVE=database
+OPENCHESSDB_DB_URL=jdbc:postgresql://127.0.0.1:5432/openchessdb
+OPENCHESSDB_DB_USER=openchessdb
+OPENCHESSDB_DB_PASSWORD=...        # in the environment of the service, never in a repository
+```
+
+`DATABASE=1 dist/deploy-cloud.sh` sets all of this up on the server. The schema (`cloud`) is made
+and kept up to date by Flyway when the service starts, from `src/main/resources/db/migration`; the
+code reads and writes with jOOQ, whose classes are generated from that schema at every build.
+
+What is in the database: the code of a lesson, its video room, whether it is locked, when it began
+and when something happened in it last, how busy it was - and, as a SHA-256 only and only while
+the lesson goes on, what its trainer and the others come back with. No names, nothing that was
+said, no boards. A lesson that is over stays as a row of numbers. No lesson waits for the
+database: what is to be written is handed to one thread that writes behind, so a database that is
+slow or does not answer does not stop a lesson - the log says what could not be written. A service
+that is stopped as it should be writes what waits first; one that is killed may lose the last
+changes.
+
+Building this module needs Docker: the jOOQ classes are generated from a throwaway PostgreSQL
+started in a container, and the tests of the database run against one too. The rest of the project
+is built without it by `mvn -DskipCloud ...`.
 
 ## Watching it
 
